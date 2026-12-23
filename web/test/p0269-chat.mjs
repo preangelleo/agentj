@@ -142,6 +142,8 @@ try {
         // Codex device code: shown big, no paste field needed; Esc closes the sheet
         await fake.addTurn({ k: 'phone', text: 'codex?' }, 'Codex: please sign in.', 'done', null, {});
         const cx = fake.st.turns.at(-1).id; await fake.updateTurn(cx, { card: { login: { agent: 'codex', why: 'device' } } });
+        // addTurn / updateTurn await the encrypted write, not the page's receipt: 「latest」 before this turn arrived stays on the old page
+        await waitFor(p, `import('./js/relay.js').then(r=>r.loadedTurns().some(t=>t.id===${cx} && t.card?.login?.agent==='codex'))`);
         await goLast(p);
         await waitFor(p, `!!document.querySelector('#cmdx [data-login-btn="codex"]')`);
         await evaluate(p, `document.querySelector('#cmdx [data-login-btn]').click()`);

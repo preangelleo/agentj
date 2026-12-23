@@ -741,7 +741,13 @@ class PeerSessions:
             detail = "feature_missing" if (kind, exe) in _probe else "probe_failed"   # only a successful probe is cached
             self.st.log("peer_no_tool_off", agent=kind, reason=detail)
             return _fail("no_tool_off", detail)
+        if kind == "claude":
+            from . import quota
+            started, signed_in = time.time(), await asyncio.to_thread(quota.signed_in, self.st, env)
         out, err, rc = await self._execute(exe, argv, str(sandbox), env, wrapped, gen, cfg, ro_dirs, sid)
+        if kind == "claude":
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(quota.book_output, self.st.root, signed_in, out, started)
         if rc == "shared_proc_prompt":
             self.st.log("peer_fence_fail", reason="shared_proc_prompt", agent=kind)
             return _fail("fence", "shared_proc_prompt")

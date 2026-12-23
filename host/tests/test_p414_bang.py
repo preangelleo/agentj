@@ -412,10 +412,11 @@ class Bang(BangRig):
         self.assertEqual(len(self.host.agent.got), 1)
 
     def test_120s_running(self):
-        clock = [5000.0]
-
         async def go():
             await self.open()
+            # x.expires was set from the real clock (time since boot): the fake one goes on from there. A fixed 5000 s was past
+            # it on a machine booted less than about an hour before, and the first tick closed the terminal ("timeout").
+            clock = [self.desk.clock()]
             self.desk.clock = lambda: clock[0]
             x = self.desk.term
             x.last = clock[0]

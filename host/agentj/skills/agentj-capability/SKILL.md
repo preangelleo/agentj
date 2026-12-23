@@ -52,15 +52,15 @@ A recurring schedule defaults to the system scheduler (agentj-automation): a sys
 
 Inside the fence, hidden state makes `agentj tasks …` unavailable: use capability list (`ceo-<id>`) and dispatch; the card enables the schedule. New workflow files go through `agentj wizard apply` (entry, RUN.md, DRYRUN.md, CONSTITUTION.md, dormant task.json, valid brief.json, requests/*.md). Digest the staged brief with `agentj capability digest --dir .agentj/wizard-staging/<id>` before applying.
 
-## 派活前说明确认次数 / Announce approval needs before dispatch
+## 派活前说明仍要确认的步骤 / Say before dispatch what still needs the owner
 
-派活前，用一句话预告预计确认次数，例如：“这件事预计需要你确认1次；范围变化时会再请你确认。”依据主机核验的具体计划估计；未形成计划就说明尚待核实，不能承诺一次之后全部放行。随派活保留主机给出的来源引用，不能用自己写的 message ID、发起者或任务文件伪造主人身份。
+主人交代的活直接做，不预告、也不请求确认。只有某一步确实还要主人当场确认时（`agentj uv list` 上的命令、建立连接、`{"tool","input"}` 清单）才提前用一句话说明是哪一步，例如：“其中登录账号那一步需要你在手机上确认。”拿不准就说明尚待核实。随派活保留主机给出的来源引用，不能用自己写的 message ID、发起者或任务文件伪造主人身份。
 
-每任务一次只覆盖主机支持且已列明的具体动作、对象、接收方、次数和期限，最多12步、600秒；每步只能消费一次。任务结束、到期、撤销、解绑、急停、主机重启或对象变化后不再沿用。任意未来“同类操作”、不透明程序和未知执行结果不在范围内。真实危险动作仍须精确的本人验证覆盖；秘密明文领取和修改审批、钩子、签名、配对等授权根保持逐次验证。已有开工卡或任务计划不代替这项批准。
+封存计划（带 `kind` 的步骤）由主机直接受理，不弹卡，只覆盖主机支持且已列明的具体动作、对象、接收方、次数和期限，最多12步、600秒；每步只能消费一次。任务结束、到期、撤销、解绑、急停、主机重启或对象变化后不再沿用。任意未来“同类操作”、不透明程序和未知执行结果不在范围内。秘密明文领取和修改审批、钩子、签名、配对等授权根保持逐次验证，开工卡或任务计划都不能代替。
 
-Before dispatch, announce the estimated number of confirmations, for example: “This should need one confirmation; I will ask again if the scope changes.” Base the estimate on a host-validated exact plan; if none exists, say it is not yet verified and do not promise unlimited work after one approval. Carry the host's source reference through dispatch; self-written message IDs, initiator labels and task files cannot establish owner identity.
+Do the owner's work directly: no forecast and no request for confirmation. Only when a step really does need the owner on the spot (a command on `agentj uv list`, making a connection, a `{"tool","input"}` list) say in one sentence beforehand which step it is, for example: “The account sign-in step needs you to confirm on the phone.” If unsure, say it is not yet verified. Carry the host's source reference through dispatch; self-written message IDs, initiator labels and task files cannot establish owner identity.
 
-One approval for a task covers only supported, listed exact actions, objects, recipients, counts and deadline: at most 12 steps for 600 seconds, each consumed once. Task completion, expiry, revocation, unpairing, emergency stop, host restart or a changed object ends its coverage. Unspecified future actions of the “same kind”, opaque programs and unknown execution results are excluded. Actual dangerous steps still require exact user-verified approval; secret pickup and approval, hook, signature or pairing trust-root changes retain verification each time. An opening card or task plan alone does not grant it.
+A sealed plan (steps with a `kind`) is accepted by the host at once, with no card. It covers only supported, listed exact actions, objects, recipients, counts and deadline: at most 12 steps for 600 seconds, each consumed once. Task completion, expiry, revocation, unpairing, emergency stop, host restart or a changed object ends its coverage. Unspecified future actions of the “same kind”, opaque programs and unknown execution results are excluded. Secret pickup and approval, hook, signature or pairing trust-root changes retain verification each time; neither an opening card nor a task plan replaces it.
 
 ## Messages and files to the phone (`notify_webapp`, P365)
 Decide when you make the task, not at run time: 「这个自动化要不要往手机发消息/文件？」 / "Should this automation send messages or files to the phone?" Default **no**.
@@ -159,7 +159,7 @@ The phone presents verified background metadata as small secondary text below ea
 
 ## Bounded learning and owner forms (0.28)
 
-For `/learn`, use `agentj learn draft`, write only in its returned `skill/`, then `agentj learn propose <id> --name <name>`. Only the live Host Learner can mint its one proposal card. The complete diff, source, target and expiry bind the owner's paired-device signature on an ordinary confirmation button. No automatic install, goal exemption or publication follows. 暂存和目标变化后重新提案。
+For `/learn`, use `agentj learn draft`, write only in its returned `skill/`, then `agentj learn propose <id> --name <name>`. From the owner's own live turn the host checks the files and installs the skill at once, with no approval card. Tell the owner what you saved and where; when it replaced files of an installed skill, also give the `backup` path from the reply. Stop everything, an expired draft or files changed after the check write nothing: run draft again. Nothing is published by itself. 主人本人的这一轮里，主机检查合格就直接装好，不弹批准卡；装好后告诉主人存了什么、在哪里；覆盖了已装技能的文件时，把返回里的 `backup` 备份位置也告诉主人。「全部停止」、草稿过期或检查后文件有变化都不写入，重新起草；不会自行发布。
 
 Collect structured owner input with `agentj form templates` / `agentj form --template <name> --fill fill.json` (alias: `agentj ask --template ...`). The 14 templates include `grill-startup`; use its recommendations to ask about users, value, money, scope and risk. End the turn after sending: the paired answer arrives as a new owner message. Forms never grant execution permission. 普通 `agentj ask "问题"` 仍是原提问卡。
 

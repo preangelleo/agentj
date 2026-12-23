@@ -60,7 +60,7 @@ test('every kind declares a valid placement; pages and exceptions say why; reply
     else assert.ok(typeof c.surface === 'string' && c.surface, kind + ' surface');
   }
   // only what the platform / the owner forces full screen is an exception
-  assert.deepEqual(Object.entries(CP.CARDS).filter(([, c]) => c.place === 'exception').map(([k]) => k).sort(), ['faceid', 'offline', 'secret_full', 'version_notice']);
+  assert.deepEqual(Object.entries(CP.CARDS).filter(([, c]) => c.place === 'exception').map(([k]) => k).sort(), ['faceid', 'offline', 'secret_full']);
   assert.equal(CP.CARDS.faceid.surface, null, 'Face ID is drawn by the operating system');
   // #500 rollback (chairman 11-05): the cards the owner acts on are drawn where 0.26.8a2 drew them; notices / banners stay in the slot
   for (const k of ['approval', 'question', 'sudo', 'secret_out', 'login_qr', 'login_sheet', 'goal_opening', 'confirm', 'contact_card', 'peer_approval', 'help_card'])

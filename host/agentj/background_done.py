@@ -8,13 +8,16 @@ import secrets
 import time
 from pathlib import Path
 
-from . import host_turns, preference_values as preferences, privacy, provenance
+from . import preference_values as preferences, privacy, provenance
 from .compose import Send
 from .state import _write_private
 
 WINDOW = 60
 NATIVE_EXIT_WAIT = 12     # allow one serve transcript-reconciliation cycle after a terminal status
 HOLD = 300
+PENDING_MAX = 256         # past this the oldest results that need no notice go (told, or the owner had notices off); untold ones never do
+TAIL_FULL = 64            # newest untold results that keep their whole log tail; older ones keep the last TAIL_OLD characters
+TAIL_OLD = 200
 VERDICT_MAX = 200
 VERDICT_FILE_MAX = 256 * 1024
 HARNESS_ENDS = ("task_updated", "task_notification", "stop_hook", "task_stop")   # Claude itself tells the main Agent
@@ -26,6 +29,16 @@ def one_line(text) -> str:
     import unicodedata
     marked = "".join("\x00" if c in _FILLERS or unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") else c for c in str(text or ""))
     return re.sub("\x00+", " ", marked).strip()
+
+
+def shows_tail(value):
+    """The one notice that quotes the log: unfinished, for another reason than a missing report."""
+    return value.get("delivery") == "unfinished" and value.get("delivery_reason") != "report_missing_or_empty"
+
+
+def needs_no_notice(value):
+    """No notice will ever be made of it: the main Agent was told, or it ended while the owner had notices turned off."""
+    return bool(value.get("notice_readback") or value.get("notice_suppressed"))
 
 
 def status_only(value, archived):
@@ -85,12 +98,38 @@ class Notifier:
         except (OSError, ValueError, TypeError):
             pass
 
+    def _shrink(self):
+        """Bound the queue in place (vr-cloud-host-loop-stall-1222: 1674 rows, 4 MB, most of it log tails)."""
+        changed = False
+        full = 0
+        for value in reversed(self.pending.values()):
+            if not isinstance(value, dict) or not (tail := value.get("log_tail")):
+                continue
+            if needs_no_notice(value) or not shows_tail(value):
+                value.pop("log_tail")
+                changed = True
+                continue
+            full += 1
+            if full > TAIL_FULL and len(tail) > TAIL_OLD:
+                value["log_tail"] = tail[-TAIL_OLD:]
+                changed = True
+        if (over := len(self.pending) - PENDING_MAX) > 0:
+            # One the recovery book also holds leaves in collect(), which settles both sides together.
+            gone = [k for k, v in self.pending.items() if isinstance(v, dict) and needs_no_notice(v) and k not in self.recovery.rows][:over]
+            for key in gone:
+                del self.pending[key]
+            changed = changed or bool(gone)
+        return changed
+
     def save(self):
+        self._unsaved = True               # until the write is done: a failed one is tried again by the next poll
+        self._shrink()
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.harness = dict(list(self.harness.items())[-128:])
         _write_private(self.path, json.dumps({"pending": self.pending, "seen": self.seen[-512:],
                                              "last_sent": self.last_sent, "starts": self.starts, "stalls": self.stalls,
                                              "harness": self.harness}, ensure_ascii=False).encode())
+        self._unsaved = False
 
     def enabled(self):
         return preferences.get(getattr(self.host, "preferences", {}) or {}, "background_done.enabled", True) is not False
@@ -143,10 +182,32 @@ class Notifier:
                 "后台任务十分钟没有可核对的进展，请核对；不会自动重跑或终止。 / Background work has no verified progress for ten minutes; inspect it; no automatic replay or termination.",
                 card={"busy_stalled": [{"key": key, "label": label} for key, label in notices[:16]]})
 
+    @staticmethod
+    def _texts(v):
+        """The redacted texts of one finished job: (label, report, report_path, task_id, log_tail)."""
+        report, tail = v.get("report") or "", ""
+        if shows_tail(v):
+            tail = privacy.redact(v.get("log_tail") or "", paths=True)[-2048:]
+        return (privacy.redact(v.get("label") or v.get("who") or "后台活", paths=True), privacy.redact(report, paths=True),
+                report if privacy.owner_text(report) == report else "", privacy.owner_text(v["key"]), tail)
+
+    @staticmethod
+    def _texts_of(v):
+        return tuple(repr(v.get(k)) for k in ("label", "who", "report", "key", "log_tail", "delivery", "delivery_reason"))
+
+    def _redact_ahead(self):
+        """In a worker thread: many jobs ending together are seconds of redaction, which collect() must not do on the loop."""
+        ready = {}
+        for v in list(self.host.busy.finished):
+            if not (v.get("fg") or v.get("exit_backfill")):
+                ready[self._texts_of(v)] = self._texts(v)
+        self._ready = ready
+
     def collect(self):
         board = self.host.busy
         self.collect_stalls()
-        changed = False
+        ready = self.__dict__.pop("_ready", {})
+        changed = self._shrink() or self.__dict__.get("_unsaved", False)     # also the file an older version let grow: small from the first poll on
         # Both running entries and receipts record starts: a replacement can finish between polls.
         events = board.drain_finished()
         for v in list(board.outside) + list(getattr(board, "units", [])) + events:
@@ -191,18 +252,20 @@ class Notifier:
                     and not any(o.get("report") == path for o in list(board.outside) + events if o.get("key") != v["key"])):
                 self.__dict__.setdefault("_verdicts", []).append((v["key"], path, v["since"], first.get("label") or first.get("who") or ""))
             if (self.enabled() or v.get("foreign") is not False) and not v.get("fg"):
+                label, report, report_path, task_id, tail = ready.get(self._texts_of(v)) or self._texts(v)
                 self.pending[key] = {
-                    "label": privacy.redact(v.get("label") or v.get("who") or "后台活", paths=True),
+                    "label": label,
                     **({"todo": v["todo"]} if isinstance(v.get("todo"), str) and re.fullmatch(r"t[1-9][0-9]{0,17}", v["todo"]) else {}),
                     "since": v["since"], "ended": v["ended"], "exit_code": v.get("exit_code"),
-                    "report": privacy.redact(v.get("report") or "", paths=True), "foreign": v.get("foreign"),
+                    "report": report, "foreign": v.get("foreign"),
                     **({"delivery": v["delivery"], "delivery_reason": v.get("delivery_reason"),
-                        "log_tail": privacy.redact(v.get("log_tail") or "", paths=True)[-2048:]}
+                        **({"log_tail": tail} if tail else {})}
                        if v.get("delivery") in ("unfinished", "delivered") else {}),
-                    "report_path": (v.get("report") or "") if privacy.owner_text(v.get("report") or "") == (v.get("report") or "") else "", "task_id": privacy.owner_text(v["key"]), "generation": v.get("generation"), "ended": v["ended"],
+                    "report_path": report_path, "task_id": task_id, "generation": v.get("generation"), "ended": v["ended"],
                     **self.restart_identity(v), **ending(v),
                     **({"completion_source": v["completion_source"]} if v.get("completion_source") in ("inspect", "dispatch-ceo") else {}),
                     **({"notice_suppressed": True} if not self.enabled() else {}),
+                    **({"agent": True} if v.get("agent") else {}),
                     **({"stop_reason": "oomd"} if v.get("stop_reason") == "oomd" and v.get("exit_code") == -9 else {}),
                     **({"stop_reason": "sigterm"} if v.get("stop_reason") == "sigterm" and (v.get("exit_code") in (-15, 143, None) or (v.get("exit_code") == 0 and v.get("stop_signal") == 15)) else {}),
                     **({"chain": str(v["chain"])[:32]} if v.get("foreign") is False and v.get("chain") else {}),
@@ -226,6 +289,7 @@ class Notifier:
                 dropped(self.inflight)  # close the history page as well as cancelling the unsent prompt
             else:
                 self.inflight.state = "cancelled"
+        before = self.pending
         if not self.enabled() and self.pending:
             for key, value in self.pending.items():
                 if not self.recovery.capture_due():
@@ -234,7 +298,7 @@ class Notifier:
                     self.recovery.capture(key, value, snapshot=False)
             self.pending = {k:{**v, "notice_suppressed": True} for k,v in self.pending.items()
                             if v.get("foreign") is not False and k not in self.recovery.rows}
-            changed = True
+            changed |= self.pending != before          # an idle poll writes nothing
         if changed or receipts:
             self.save()
         # Receipts remain until durable dedup/pending state exists (short jobs need no live scan).
@@ -289,6 +353,8 @@ class Notifier:
         return meta
 
     def restarted(self, value):
+        if not (value.get("restart_label") or value.get("unit")):
+            return False
         for key, other in self.starts.items():
             if key == value.get("task_id") and other.get("started") == value.get("started"):
                 continue
@@ -311,6 +377,8 @@ class Notifier:
 
     async def prepare(self):
         import asyncio
+        if getattr(getattr(self.host, "busy", None), "finished", None):
+            await asyncio.to_thread(self._redact_ahead)
         self.collect()
         for key, path, since, label in self.__dict__.pop("_verdicts", []):
             if line := await asyncio.to_thread(verdict, path, since):
@@ -462,13 +530,11 @@ class Notifier:
                                  ('Linked to-do ' + todo + ': verify evidence before marking done; exit code is not acceptance.'))
                 continue
             seconds = max(0, int(v["ended"] - v["since"]))
-            code = code_text(v, zh)
             label = one_line(v["label"])
             if v["exit_code"] is None and v.get("outcome") != "completed":
                 lines.extend(unknown_lines(label, seconds, v, zh, autonomous=bool(autonomous)))
             else:
-                lines.append(f"后台活『{label}』已结束（用时 {seconds} 秒，退出码 {code}）。" if zh else
-                             f"Background job '{label}' ended ({seconds}s, exit code {code}).")
+                lines.append(ended_text(v, zh, seconds, f"『{label}』" if zh else f" '{label}'"))
             if v.get("stop_reason") == "oomd":
                 lines.append(_oom_notice(zh))
             if isinstance(refused := v.get("host_refused"), str) and re.fullmatch(r"[a-z_]{1,48}", refused):
@@ -489,7 +555,7 @@ class Notifier:
             elif v.get("delivery") == "unfinished":
                 lines.append("未交付；先核对退出原因与日志，不自动重放未知结果任务。" if zh else
                              "Unfinished; inspect exit evidence and logs; never automatically replay an unknown outcome.")
-                if v.get("log_tail"):
+                if shows_tail(v) and v.get("log_tail"):
                     lines.append(("〔日志尾〕 " if zh else "[Log tail] ") + one_line(v["log_tail"]))
             if v["report"]:
                 lines.append(("〔报告〕" if zh else "[Report] ") + one_line(v["report"]))
@@ -529,18 +595,11 @@ class Notifier:
                          "Dispatch fixes and continue the original work as needed. Make technical decisions yourself and "
                          "give the owner a brief update afterward. Check delivery evidence before retrying an unknown "
                          "outcome. Existing signed approvals and fingerprint checks apply.")
-        else:            # 0311-systurn: no follow-up grant — say exactly what this turn can run
-            lines.append("核对归你，不推给主人：读实际报告与证据，再用一两句向主人汇报结论。只有主机核实本轮来源、路径和文件安全后，这一轮可以直接读报告。"
-                         f"只读核对可用 {host_turns.READ_HINT}。管道、&& 和 ; 的每一段都须只读，禁止写重定向和命令替换。"
-                         "写入、联网和其他命令主机会拦下。读取受阻就说明哪些结果未核实，不换工具重试。"
-                         "不凭退出码判断成功。报告缺失也要说明；"
+        else:            # no follow-up grant
+            lines.append("核对归你，不推给主人：先读实际报告与证据，再用一两句向主人汇报结论。不凭退出码判断成功。报告缺失也要说明；"
                          "未知结果不自动重放，先向原执行者核对交付证据。" if zh else
                          "Checking this is your job, not the owner's: read the actual reports and evidence, then report the result "
-                         "to the owner in one or two sentences. Read the registered report only if the host verifies "
-                         f"the source of this turn, the path and file safety. Read-only checks include {host_turns.READ_HINT}. "
-                         "Every stage of a pipeline or chain must be read-only. No output files or command substitution. "
-                         "Stay within scope because the host refuses writes, network and other commands. "
-                         "If blocked, say what remains unverified without retrying via another tool. Never "
+                         "to the owner in one or two sentences. Never "
                          "infer success from an exit code. Say when a report is missing; never automatically replay unknown outcomes, "
                          "and ask the original worker to reconcile delivery evidence first.")
         lines.append("用中文转述核对结论或要主人处理的事，不照抄助手原话。还在核对或尝试下一步时，过程留在内部。" if zh else
@@ -620,11 +679,8 @@ def status_line(value, zh):
         status = ("派单票据核验失败，命令未启动。排队期间重启 Agent 或换会话会让票据失效，仍需要的话请重新派单。" if zh else
                   "Dispatch ticket verification failed, command not started. Restarting the Agent or changing session while it "
                   "was queued ends its ticket; dispatch it again if it is still needed.")
-    elif type(code) is int:
-        code = code_text(value, zh)
-        status = f"后台活已结束（用时 {seconds} 秒，退出码 {code}）。" if zh else f"Background job ended ({seconds}s, exit code {code})."
-    elif value.get("outcome") == "completed":
-        status = "后台活已结束（退出码未知）。" if zh else "Background job ended (exit code unknown)."
+    elif type(code) is int or value.get("outcome") == "completed":
+        status = ended_text(value, zh, seconds)
     else:
         status = "后台活结果不明。" if zh else "Background job outcome is unknown."
     if value.get("stop_reason") == "oomd":
@@ -665,11 +721,21 @@ def end_meta(v):
     return end_meta(v)
 
 
+def ended_text(v, zh, seconds, label=""):
+    code = code_text(v, zh)
+    if v["exit_code"] is None and v.get("agent"):
+        return f"后台活{label}已完成，{code}（用时 {seconds} 秒）。" if zh else f"Background job{label} completed; {code} ({seconds}s)."
+    return (f"后台活{label}已结束（用时 {seconds} 秒，退出码 {code}）。" if zh else
+            f"Background job{label} ended ({seconds}s, exit code {code}).")
+
+
 def code_text(v, zh):
-    """The exit code as the notice writes it: 未知 only without one; a code declared at dispatch (--ok-exit) says so."""
+    """The exit code as the notice writes it; a code declared at dispatch (--ok-exit) says so."""
     code = v.get("exit_code")
     if code is None:
-        return "未知" if zh else "unknown"
+        if v.get("agent"):
+            return "此类任务没有退出码" if zh else "this kind of task has no exit code"
+        return "未知（完成事件没带退出码）" if zh else "unknown (its completion event carried none)"
     if code and code in v.get("ok_exit", ()):
         return f"{code}（派活时声明为预期）" if zh else f"{code} (declared expected at dispatch)"
     return str(code)
@@ -700,12 +766,13 @@ def unknown_lines(label, seconds, v, zh, *, autonomous=False) -> list:
         zh_r, en_r = "它报告失败", "it reported a failure"
     else:
         zh_r, en_r = "没有收到它的完成事件", "no completion event arrived for it"
+    code = code_text(v, zh) if v.get("agent") else "退出码未知" if zh else "exit code unknown"
     if zh:
-        return [f"后台活『{label}』结果不明（用时 {seconds} 秒，退出码未知）：{zh_r}。不要当作完成，也不会自动重放。",
+        return [f"后台活『{label}』结果不明（用时 {seconds} 秒，{code}）：{zh_r}。不要当作完成，也不会自动重放。",
                 ("先核对原派单约定的报告或产物，以及原执行者留下的交付证据，再决定返修或改打法。" if autonomous else
                  "下一步：先只读核对派单约定的报告或产物；不存在就告诉主人「未交付」并说明缺什么，由主人决定是否重派；"
                  "需要立即交付的小事在主线程前台做完。")]
-    return [f"Background job '{label}' has an unknown result ({seconds}s, exit code unknown): {en_r}. Do not treat it as "
+    return [f"Background job '{label}' has an unknown result ({seconds}s, {code}): {en_r}. Do not treat it as "
             "done; it will not be replayed automatically.",
             ("Check the agreed report or output and the original worker's delivery evidence before choosing a repair or "
              "another approach." if autonomous else

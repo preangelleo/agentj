@@ -652,7 +652,7 @@ async def _handle(host, req, emit, mark, peer) -> dict:
             return _refused(host, "busy")
         tool_input = card_input(core, files)
         say({"stage": "card"})
-        ask = asyncio.ensure_future(host.ask(TOOL, tool_input, batch=False, grant_info=True, always_ask=True,
+        ask = asyncio.ensure_future(host.ask(TOOL, tool_input, batch=False, grant_info=True,
                                              require_passkey=True))
         try:
             while not ask.done():

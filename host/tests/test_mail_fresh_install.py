@@ -201,7 +201,7 @@ class FreshInstall(policy.HostExecution):
         with patch.object(self.h, "ask", new=AsyncMock(return_value={"behavior": "allow"})) as ask, \
                 patch.object(self.h, "_ctl_send", new=AsyncMock()) as reply:
             await self.h._ctl_mail(None, {"cfg": {"enabled": True}}, claimed=True)
-        self.assertTrue(ask.await_args.kwargs["always_ask"])
+        ask.assert_awaited_once()
         self.assertTrue(reply.await_args.args[1]["applied"])
         self.assertEqual(mail.read_state(self.st)["last_uid"], 1)
         self.letter("after-cli")

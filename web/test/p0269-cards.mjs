@@ -234,7 +234,8 @@ try {
         await ev(p, `navigator.credentials.get = () => { window.__fa = (window.__fa || 0) + 1; const b = (s) => new TextEncoder().encode(s).buffer;
           return Promise.resolve({ rawId: b('cred-1'), response: { clientDataJSON: b('{}'), authenticatorData: b('ad'), signature: b('sig') } }); }`);
         await ev(p, `(()=>{const i=document.getElementById('set-budget-month');i.value='400';i.dispatchEvent(new Event('input'));return true})()`);
-        { const lb = await ev(p, `document.getElementById('set-budget-save').textContent`); check(new RegExp(L('^用 (Face|Touch) ID 调高预算$', '^Raise with (Face|Touch) ID$')).test(lb), `raising: the button names Face ID / Touch ID ${id} [${lb}]`); }
+        { const lb = await ev(p, `document.getElementById('set-budget-save').textContent`); // P559 / 0284: the button names THIS system's own unlock — a Linux touch browser (390) is the Android family, 1440 is desktop Linux
+          check(lb === (w < 600 ? L('用指纹或面容调高预算', 'Raise with fingerprint or face') : L('用 Touch ID 调高预算', 'Raise with Touch ID')), `raising: the button names this system's unlock ${id} [${lb}]`); }
         await ev(p, `document.getElementById('set-budget-save').click()`);
         await waitFor(p, `!document.getElementById('confirm').hidden&&document.getElementById('confirm-title').textContent===${J(L('调高预算', 'Raise the budget'))}`);
         await sleep(250);

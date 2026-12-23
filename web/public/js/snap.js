@@ -324,9 +324,11 @@ function usage() {
     // P433 (#196): when each reading was measured (the host stamps `at`; a status-line reading has source_at) and whether a
     // confirmed limit made it stale — never the moment this phone happened to receive it
     h5_at: measured(m.h5, m.source_at), week_at: measured(m.week, m.source_at), h5_stale: !!(m.h5 && m.h5.stale), week_stale: !!(m.week && m.week.stale),
+    week_account: label(m.week && m.week.account), week_session: label(m.week && m.week.session),   // whose old number this is; the account this conversation still runs on
     h5_expired: !!(m.h5 && m.h5.expired), week_expired: !!(m.week && m.week.expired),   // P565 \u8ffd\u52a0 B: the status line stopped reporting
     age_s: oldest(m) != null ? Math.max(0, Date.now() / 1000 - oldest(m)) : (Date.now() - S.meterAt) / 1000 };
 }
+const label = (s) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f]/g, ' ').slice(0, 64) : null);
 const measured = (w, src) => (w && Number.isFinite(w.at) && w.at > 0 ? w.at : w && Number.isFinite(src) && src > 0 ? src : null);
 function oldest(m) {
   const xs = [measured(m.h5, m.source_at), measured(m.week, m.source_at)].filter((x) => x != null);
@@ -400,7 +402,7 @@ export function toPage(t) {
   const trigger = triggerOf(src);
   return {
     id: t.id, ts: typeof t.ts === 'number' ? t.ts / 1000 : null,
-    source: { k, ...(typeof src.source_kind === 'string' && typeof src.source_role === 'string' ? {source_kind:src.source_kind.slice(0,32),source_role:src.source_role.slice(0,24)} : {}), ...(src.k === 'sys' && ['reconnect', 'upgrade_guide'].includes(src.repair) ? {repair:src.repair} : {}), ...(k === 'sys' && ['wsl', 'loop'].includes(src.guide) ? { guide: src.guide } : {}), dev: typeof src.dev === 'string' ? src.dev : null, name: typeof src.name === 'string' ? src.name.slice(0, 64) : '',
+    source: { k, ...(typeof src.source_kind === 'string' && typeof src.source_role === 'string' ? {source_kind:src.source_kind.slice(0,32),source_role:src.source_role.slice(0,24)} : {}), ...(k === 'telegram' && src.owner_id === true ? {owner_id:true} : {}), ...(src.k === 'sys' && ['reconnect', 'upgrade_guide'].includes(src.repair) ? {repair:src.repair} : {}), ...(k === 'sys' && ['wsl', 'loop'].includes(src.guide) ? { guide: src.guide } : {}), dev: typeof src.dev === 'string' ? src.dev : null, name: typeof src.name === 'string' ? src.name.slice(0, 64) : '',
       ...(updateSource && src.forward ? {forward: true} : {}), ...(updateSource && src.via ? {via: 'forwarded'} : {}),
       text: typeof src.text !== 'string' ? '' : k === 'telegram' ? src.text.replace(TG_SOURCE_LINE, '') : src.text, quote: q, att, local: src.local === true, ...(k === 'sys' && typeof src.notice_id === 'string' && /^[A-Za-z0-9_-]{22}$/.test(src.notice_id) ? {notice_id:src.notice_id} : {}), ...(src.via === 'hook' ? {via:'hook'} : {}), ...(k === 'agent' && ['loop', 'task', 'quota', 'auto', 'hook', 'heartbeat', 'api', 'mcp', 'background_done'].includes(src.via) ? {via: src.via} : {}), ...(k === 'task' && src.via === 'same-owner' ? {via: src.via} : {}),
       ...(src.form && typeof src.form.id === "string" ? {form: {id: src.form.id.slice(0, 18), title: String(src.form.title || "").slice(0, 80)}} : {}),

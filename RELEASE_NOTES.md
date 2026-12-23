@@ -1,4 +1,4 @@
-# Agent J v0.33.2
+# Agent J v0.33.3
 
 One-tap buttons in replies, Opus 5.6 and Sonnet 5.6 on the phone, a fix for sign-in spinning, fewer pauses with long history, large files split.
 

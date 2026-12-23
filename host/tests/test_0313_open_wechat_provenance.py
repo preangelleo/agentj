@@ -88,7 +88,7 @@ class WechatHandoffResidual(offlist._Matrix):
 
         async def spy(tool, inp, *args, **kw):
             res = await real(tool, inp, *args, **kw)
-            self.asked.append((tool, bool(kw.get("always_ask")), (res or {}).get("behavior"), (res or {}).get("reason")))
+            self.asked.append((tool, (res or {}).get("behavior"), (res or {}).get("reason")))
             return res
         self.h.ask = spy
 
@@ -143,7 +143,7 @@ class WechatHandoffResidual(offlist._Matrix):
                 # Host.ask answers it on the ordinary host-command path (ADR-0307: not on the card list): no live
                 # authenticated application request → refused, nothing changed, no card.
                 self.assertEqual((got["ok"], got["why"]), (False, "denied"))
-                self.assertEqual(self.asked[-1], ("AgentJSameOwnerAction", False, "deny", "application_ingress_unverified"))
+                self.assertEqual(self.asked[-1], ("AgentJSameOwnerAction", "deny", "application_ingress_unverified"))
         self.assertEqual(self.h.asks, {})
 
     async def test_outbound_sends_stay_refused_and_tainted(self):
@@ -174,7 +174,7 @@ class WechatHandoffResidual(offlist._Matrix):
         with mock.patch.object(cs, "mail_state", return_value=(cfg, "synthetic", None)):
             got = await cs.agent_send({"to": ["someone@example.com"], "subject": "s", "body": "b"})
         self.assertEqual((got["ok"], got["why"]), (False, "denied"))
-        self.assertEqual(self.asked, [("agentj mail send", False, "deny", "application_ingress_unverified")])
+        self.assertEqual(self.asked, [("agentj mail send", "deny", "application_ingress_unverified")])
         self.assertEqual(self.h.asks, {})
 
     def test_owner_sudo_grant_is_never_reused(self):

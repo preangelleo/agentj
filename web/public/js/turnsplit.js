@@ -9,9 +9,9 @@
 //     A segment sits right after the owner message that cut it — or right before it once that message has a reply of its
 //     own (T ended and the message was answered after it: the answer stays the newest page).
 // A reply the host rewrote (not an extension of what the head showed) is shown whole in the continuation: nothing is lost.
-export const OWNER_KINDS = ['phone', 'telegram', 'wechat'];
+import { ownerPage } from './phone-activity.js';
 
-const said = (p) => !!p && !!p.source && OWNER_KINDS.includes(p.source.k) && (!!(p.source.text || '').trim() || !!(p.source.att || []).length);
+const said = (p) => ownerPage(p) && (!!(p.source.text || '').trim() || !!(p.source.att || []).length);
 const words = (p) => (typeof p?.reply === 'string' ? p.reply : '');
 
 export function createSplit() {

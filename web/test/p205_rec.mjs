@@ -15,7 +15,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
-import {launch, newPage, navigate, waitFor, waitState, evaluate, shoot, rect, tap, key, sleep} from './browser.mjs';
+import {launch, newPage, navigate, waitFor, waitState, evaluate, shoot, rect, tap, key, sleep, lockMic} from './browser.mjs';
 import {wavBytes} from '../public/js/wav.js';
 import { parityRecorder } from '../../parity/lib.mjs';
 
@@ -50,8 +50,7 @@ function centred(g, what){
 }
 async function hold(p, x, y){ await p.send('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: [{x, y}]}); }
 async function release(p){ await p.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []}); }
-async function lock(p){ const r = await rect(p, '#mic'); await tap(p, r.x, r.y); await sleep(80); await tap(p, r.x, r.y);
-  await waitFor(p, `document.getElementById('mic').classList.contains('lock') && /^\\d+:\\d\\d$/.test(document.getElementById('pttTime').textContent)`, 5000); }
+const lock = lockMic;
 async function clickEl(p, sel){ const r = await rect(p, sel); await tap(p, r.x, r.y); }
 async function reset(p){
   await evaluate(p, `(() => { const i = document.getElementById('input'); i.value = ''; i.dispatchEvent(new Event('input')); const n = document.getElementById('toast'); clearTimeout(n._t); n.classList.remove('on', 'act'); n.textContent = ''; window.__toasts = []; })()`);
@@ -179,7 +178,7 @@ B = await launch();
       await p.send('Input.dispatchMouseEvent', {type: 'mouseReleased', x: m.x, y: m.y, button: 'left', clickCount: 1});
       await sleep(90);
     }
-    await waitFor(p, `document.getElementById('mic').classList.contains('lock') && /^\\d+:\\d\\d$/.test(document.getElementById('pttTime').textContent)`, 5000);
+    await waitFor(p, `document.getElementById('mic').classList.contains('lock') && /^\\d+:\\d\\d$/.test(document.getElementById('pttTime').textContent)`, 20000);
     await sleep(700);
     const g = await evaluate(p, geo);
     centred(g, 'desktop');

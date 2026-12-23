@@ -2933,7 +2933,7 @@ def add_parser(sub) -> None:
     p.add_argument("--max", dest="workflow_max", type=int, default=100, help="compatibility only; total message-count limit removed")
     p.add_argument("--per-day", type=int, default=0, help="compatibility only; daily limit removed")
     p.add_argument("--retry-original-manifest", help="workflow-retry replacement: exact previous manifest; remove attachments and optionally narrow original CC; keep original subject/R2-link body")
-    p.add_argument("--delivery", help="workflow-retry: exact delivery key from failed send; owner approval required")
+    p.add_argument("--delivery", help="workflow-retry: exact delivery key from failed send; runs at once from the owner's live turn, no card")
     p.add_argument("--address", dest="address_opt", help="setup：Agent 用的邮箱地址 / the mailbox address")
     p.add_argument("--preset", choices=sorted(PRESETS), help="setup：邮箱预设（默认按域名猜）/ preset (guessed from the domain)")
     p.add_argument("--username", help="setup：登录名（默认 = 邮箱地址）/ sign-in name (default: the address)")

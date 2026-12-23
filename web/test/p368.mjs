@@ -44,7 +44,7 @@ const IDENT = readFileSync(ROOT + 'host/agentj/main_identity.py', 'utf8');
 const REPLY_ZH = IDENT.match(/REPLY_LINE = \{\s*"zh": "([^"]+)"/)[1];
 const EXAMPLES = [...REPLY_ZH.matchAll(/「([^」]*\(reply:[^」]*)」/g)].map((m) => m[1]);
 
-async function paired({ w = 390, h = 844, scheme = 'light', lang = 'zh', turns = [] } = {}) {
+async function paired({ w = 390, h = 844, scheme = 'light', lang = 'zh', turns = [], pages = turns.length } = {}) {
   fake.reset();
   for (const [src, reply, end] of turns) await fake.addTurn(src, reply, end || 'done');
   const p = await newPage(B, w, h, scheme, { allow: [web.url, fake.relay + '/'], touch: w < 500 });
@@ -53,7 +53,7 @@ async function paired({ w = 390, h = 844, scheme = 'light', lang = 'zh', turns =
   await fake.approve();
   await waitState(p, 'ready');
   await fake.send({ t: 'status', s: 'idle', agent: 'claude', name: 'Agent J' });
-  if (turns.length) await waitFor(p, `document.getElementById('pg').textContent.trim().endsWith('/ ${turns.length}')`, 12000);
+  if (turns.length) await waitFor(p, `document.getElementById('pg').textContent.trim().endsWith('/ ${pages}')`, 12000);
   await sleep(200);
   return p;
 }
@@ -155,9 +155,11 @@ try {
       [{ k: 'task', text: '每日巡检' }, '巡检完成。[重跑](reply:重跑)'],
       [{ ...ME, text: '还在写' }, '写到一半 [派](reply:派)', 'open'],
     ];
-    const p = await paired({ turns });
+    // The reply pages hold the owner's own turns only: a system turn and a scheduled task's turn belong to 「后台动态」 (/background —
+    // ARCHITECTURE 「/background」, js/phone-activity.js activityKind), so 2 of the 4 turns are pages here and the other 2 are read there.
+    const p = await paired({ turns, pages: 2 });
     try {
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 2; i++) {
         if (i) { await ev(p, `document.getElementById('pgPrev').click()`); await sleep(250); }
         const b = await btns(p);
         if (i === 0) {                                       // the open page: the button exists but cannot be tapped yet
@@ -165,11 +167,21 @@ try {
           const n = phoneSays().length;
           await ev(p, `(document.querySelector('#words button.rbtn') || {click(){}}).click()`); await sleep(200);
           assert.equal(phoneSays().length, n);
-        } else assert.deepEqual(b, [], `page ${4 - i}: no button`);
+        } else assert.deepEqual(b, [], `page ${2 - i}: no button`);
       }
       const w = await ev(p, `document.getElementById('words').textContent`);
       for (const s of ['删库', '批准', '运行', '停', '多行', '长长长']) assert.ok(w.includes(s), s + ' stays as words');
       assert.equal(await ev(p, `document.querySelectorAll('#words a[href^="reply:"], #words [href*="reply:"]').length`), 0);
+      // the other two, opened under /background: their words are there, nothing in them can be tapped to answer
+      const says = phoneSays().length;
+      await ev(p, `document.getElementById('slashBtn').click(); document.getElementById('backgroundCommandEntry').click()`);
+      await waitFor(p, `!document.getElementById('silent').hidden && document.querySelectorAll('#silentList details').length >= 2`);
+      await ev(p, `document.querySelectorAll('#silentList details').forEach((d) => { d.open = true; })`);
+      await waitFor(p, `['电脑提示', '巡检完成'].every((s) => document.getElementById('silentList').textContent.includes(s))`);
+      const bg = await ev(p, `({ text: document.getElementById('silentList').textContent, n: document.querySelectorAll('#silentList button.rbtn, #silentList [data-say], #silentList a[href^="reply:"], #silentList [href*="reply:"]').length })`);
+      for (const s of ['批准', '重跑']) assert.ok(bg.text.includes(s), s + ' stays as words under /background');
+      assert.equal(bg.n, 0, 'no reply button under /background');
+      assert.equal(phoneSays().length, says, 'opening it says nothing for the owner');
       noProblems(p);
     } finally { await p.dispose(); }
   });

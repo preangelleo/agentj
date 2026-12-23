@@ -119,15 +119,17 @@ test('review M2: host_moved never switches silently — 「切过去」 / 「留
   for (const k of ['hmv.askTitle', 'hmv.ask', 'hmv.go', 'hmv.stay']) { assert.equal(src[k], zh[k], k); assert.equal(ov[k], zh[k], k); }
   const app = read('../public/app.js');
   const body = app.slice(app.indexOf('async function hostMoved(m)'), app.indexOf('function moveFailed()'));
-  const ask = body.indexOf("confirmSheet(t('hmv.askTitle'), t('hmv.ask', {"), put = body.indexOf("dbPut('host', movedRecord(h, mv))");
+  const ask = body.indexOf("confirmSheet(t('hmv.askTitle'), t('hmv.ask', {"), put = body.indexOf("dbEditHost((cur) => same(cur) && movedRecord(cur, mv))");
   assert.ok(ask > 0 && put > ask, 'the sheet comes before the stored pairing is touched');
   assert.match(body, /t\('hmv\.go'\), false, t\('hmv\.stay'\)\)/);
   // 0.26.9 #434: 「留在这里」 changes nothing of the pairing — it only remembers the answer (withStay: moveStayed), so a reload does not ask again
   assert.ok(body.includes('if (!go) { moveStayed.add(key); await updHost((h) => h && h.channel === h0.channel && withStay(h, key)).catch(() => {}); return; }'), '「留在这里」 changes nothing but the remembered answer');
   // P550 (P545 × P547): a seat's page writes the move into the new seat's page instead (copyToSeat + this page's movedTo)
   const stay = body.indexOf('if (!go) { moveStayed.add(key); await updHost((h) => h && h.channel === h0.channel && withStay(h, key)).catch(() => {}); return; }');
-  const writes = [...body.matchAll(/dbPut\(|copyToSeat\(|ticketQueue\(/g)].map((x) => x.index);
-  assert.equal((body.match(/dbPut\(/g) || []).length, 2, 'writes: the moved record, or (seat page) movedTo');
+  const writes = [...body.matchAll(/dbPut\(|dbEditHost\(|copyToSeat\(|ticketQueue\(/g)].map((x) => x.index);
+  // both check the record they replace: unpaired or paired elsewhere meanwhile → nothing is written back (a plain dbPut did)
+  assert.ok(!/dbPut\(/.test(body) && (body.match(/dbEditHost\(\(cur\) => same\(cur\) && /g) || []).length === 2, 'writes: the moved record, or (seat page) movedTo');
+  assert.match(body, /const same = \(cur\) => cur && cur\.approved && cur\.channel === h\.channel;/);
   assert.ok(stay > ask && writes.length >= 4 && writes.every((i) => i > stay), 'every write after 「切过去」');
   assert.ok(body.indexOf('resume()') > put && body.lastIndexOf('ticketQueue(renew.clear)') > put, 'reconnect only after 「切过去」');
   assert.match(body, /const h = await dbGet\('host'\);[^\n]*re-read/);

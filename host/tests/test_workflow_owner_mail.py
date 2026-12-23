@@ -49,7 +49,7 @@ class Delivery(_Svc):
 
     async def sign(self, tool, inp, **kw):
         self.assertEqual(tool, wm.TOOL)
-        self.assertTrue(kw['always_ask'] and kw['require_passkey'] and kw['grant_info'])
+        self.assertTrue(kw['require_passkey'] and kw['grant_info'])
         summary = inp['summary']; channel = self.st.config()['channel']; rid = 'request-id'
         d = approvals.shown_digest(tool, summary)
         ch = passkey.elevate_challenge(channel, 'dev1', rid, 'sandbox', rid, d)
@@ -328,7 +328,7 @@ class Delivery(_Svc):
         host.agent.cur_send=SimpleNamespace(source=provenance.phone(),
             approval_origin=approval_review.remember(host,turn,provenance.phone()))
         pending = asyncio.create_task(host.ask(wm.TOOL, {'summary':wm.shown(core)}, batch=False,
-            grant_info=True, always_ask=True, require_passkey=True,
+            grant_info=True, require_passkey=True,
             _company_proposal=policy_registry.HOST_CARD))
         for _ in range(100):
             if host.asks: break

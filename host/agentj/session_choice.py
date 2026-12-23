@@ -27,6 +27,7 @@ import time
 from pathlib import Path
 
 from . import preferences
+from .state_present import _present
 
 KEY = "agent.session_mode"
 PIN = "agent.shared_session_id"
@@ -80,7 +81,7 @@ def legacy_shared(st) -> bool:
     Evidence, strongest first: the owner's recorded choice; the mode the last Agent start actually ran with (host.log);
     otherwise a configured Agent on a state that already ran config migrations (0.12+; shared was the default 0.13–0.19)."""
     try:
-        if (st.root / "config-migrations" / (LEGACY_MIGRATION + ".json")).exists() or not st.exists():
+        if _present(st.root / "config-migrations" / (LEGACY_MIGRATION + ".json")) or not st.exists():
             return False
         if user_value() is not None or recorded(st) == "independent" or not st.config().get("agent"):
             return False

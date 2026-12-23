@@ -23,16 +23,22 @@ try{for(const width of [390,1280])for(const lang of ['zh','en']){
  };
  await fake.addTurn({k:'phone',text:'Question'},'One [A](reply:A) [B](reply:B)\n\nTwo [C](reply:C) [D](reply:D)\n\n- Three [E](reply:E) [F](reply:F)','done');
  const p=await newPage(B,width,844,'light',{allow:[web.url,fake.relay+'/'],touch:width<600});
+ // A card page is redrawn from an empty body once the host answers jcard_get (jcards.js render), so its buttons do not exist in
+ // between. Each step waits for the state it needs next, never for a span of time: mark the body on screen, act, wait for its successor.
+ const stale=()=>ev(p,"document.querySelector('.jc-body').dataset.stale='1'");
+ const redrawn=(id)=>waitFor(p,`document.querySelector('.jc-body[data-card=${id}]:not([data-stale]) [data-act=collaborate]')`);
+ const mutated=async(n)=>{for(let i=0;i<160&&mutations.length<n;i++)await sleep(50);assert.equal(mutations.length,n,'exactly one card change reached the host');};
  try{
   await navigate(p,fake.newPairing(web.url+(lang==='en'?'?lang=en':'')));await waitState(p,'awaiting-approval');await fake.approve();await waitState(p,'ready');
   await ev(p,"document.getElementById('phone-env-dismiss')?.click();if(!document.getElementById('a2hs').hidden)document.getElementById('a2hs-ok').click();");
   await fake.send({t:'status',s:'idle',agent:'claude',name:'Agent J'});await sleep(200);
   await waitFor(p,"document.querySelectorAll('#words .rbtn').length===6");
   for(const [idx,say] of ['A','C','E'].entries()){
+   await waitFor(p,`!!document.querySelector('#words button[data-say="${say}"]')`);
    await ev(p,`document.querySelector('#words button[data-say="${say}"]').click()`);
    for(let i=0;i<60&&fake.st.says.length<idx+1;i++)await sleep(50);
    assert.equal(fake.st.says.at(-1).text,say);checks++;
-   await ev(p,"import('./js/relay.js').then(m=>{while(m.debug().pageAt>0)m.remoteMessage(-1)})");await sleep(200);
+   await ev(p,"import('./js/relay.js').then(m=>{while(m.debug().pageAt>0)m.remoteMessage(-1)})");await waitFor(p,"document.querySelectorAll('#words .rbtn').length===6");
   }
   check(await ev(p,"document.querySelectorAll('#words .rb-note').length===3"),'all groups retain their choices');
   await ev(p,"document.activeElement.blur();document.body.focus()");await key(p,'@',{code:'Digit2',shift:true});
@@ -51,21 +57,22 @@ try{for(const width of [390,1280])for(const lang of ['zh','en']){
    await ev(p,`import('./js/five-pages.js').then(m=>m.openTarget('${id}'))`);await waitFor(p,`document.querySelector('.jc-body[data-card=${id}] .jc-action')`);
    await ev(p,"document.querySelector('.jc-action[data-act=add]').click()");await waitFor(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText')");
    if(id==='notes') {
-    await ev(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText').value='邮箱登录密码记在这里'");await key(p,'Enter',{code:'Enter',meta:true});await sleep(150);
+    await ev(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText').value='邮箱登录密码记在这里'");await key(p,'Enter',{code:'Enter',meta:true});await mutated(1);
+    await waitFor(p,`document.body.innerText.includes(${JSON.stringify(lang==='en'?'This looks like a key. Remove it before saving.':'内容像密钥，请移除后再保存')})`);
     check(await ev(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText').value==='邮箱登录密码记在这里'"),'refused save retains draft');
    }
    writeFileSync(out+`dialog-${id}-${width}-${lang}.png`,await shoot(p));
-   await ev(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText').value='';Object.defineProperty(navigator,'clipboard',{configurable:true,value:{readText:async()=> 'clipboard memo'}});document.querySelector('#fsEd #fsSlash').click()");await sleep(30);
-   check(await ev(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText').value==='clipboard memo'"),'one tap clipboard');
-   await key(p,'Enter',{code:'Enter',ctrl:true});await waitFor(p,"document.getElementById('fsEd').hidden");
+   await ev(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText').value='';Object.defineProperty(navigator,'clipboard',{configurable:true,value:{readText:async()=> 'clipboard memo'}});document.querySelector('#fsEd #fsSlash').click()");
+   check(await waitFor(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText').value==='clipboard memo'"),'one tap clipboard');
+   await stale();await key(p,'Enter',{code:'Enter',ctrl:true});await waitFor(p,"document.getElementById('fsEd').hidden");
    check(mutations.at(-1).op==='add'&&mutations.at(-1).id===id,'direct add channel');check(fake.st.says.length===3,'no agent message for direct save');
-   await sleep(100);await ev(p,`import('./js/five-pages.js').then(m=>m.openTarget('${id}'))`);await sleep(150);
+   await redrawn(id);await stale();await ev(p,`import('./js/five-pages.js').then(m=>m.openTarget('${id}'))`);await redrawn(id);
    await ev(p,"document.getElementById('cardPlus').click()");await waitFor(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden])')");await key(p,'Escape',{code:'Escape'});await waitFor(p,"document.getElementById('fsEd').hidden");checks++;
    const sel=id==='notes'?'[data-note-op=edit]':'[data-todo-op=edit]';
    await ev(p,`document.querySelector('${sel}').click()`);await waitFor(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText')");
-   await ev(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText').value='Edited directly'");await key(p,'Enter',{code:'Enter',ctrl:true});await waitFor(p,"document.getElementById('fsEd').hidden");
-   check(mutations.at(-1).op==='edit'&&mutations.at(-1).revision==='rev','direct edit with revision');await sleep(150);
-   await ev(p,`document.querySelector('${id==='notes'?'[data-note-op=delete]':'[data-todo-op=delete]'}').click()`);await waitFor(p,"!document.getElementById('confirm').hidden");await ev(p,"document.getElementById('confirm-yes').click()");await sleep(150);
+   await ev(p,"document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText').value='Edited directly'");await stale();await key(p,'Enter',{code:'Enter',ctrl:true});await waitFor(p,"document.getElementById('fsEd').hidden");
+   check(mutations.at(-1).op==='edit'&&mutations.at(-1).revision==='rev','direct edit with revision');await redrawn(id);await stale();const before=mutations.length;
+   await ev(p,`document.querySelector('${id==='notes'?'[data-note-op=delete]':'[data-todo-op=delete]'}').click()`);await waitFor(p,"!document.getElementById('confirm').hidden");await ev(p,"document.getElementById('confirm-yes').click()");await mutated(before+1);await redrawn(id);
    check(mutations.at(-1).op==='delete','direct confirmed delete');
    await ev(p,"document.querySelector('[data-act=collaborate]').click()");await waitFor(p,`document.getElementById('input').value==='/agentj-add-${id==='notes'?'note':'todo'} '`);checks++;
   }

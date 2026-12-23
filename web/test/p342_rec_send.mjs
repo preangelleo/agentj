@@ -13,7 +13,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
-import {launch, newPage, navigate, waitFor, waitState, evaluate, shoot, rect, tap, sleep} from './browser.mjs';
+import {launch, newPage, navigate, waitFor, waitState, evaluate, shoot, rect, tap, sleep, lockMic} from './browser.mjs';
 import {wavBytes} from '../public/js/wav.js';
 
 const out = fileURLToPath(new URL('../../../reports/qa/p342/', import.meta.url)); mkdirSync(out, {recursive: true});
@@ -24,8 +24,7 @@ const row = `(() => { const ids = ['pttCancel', 'pttEnd', 'pttSend'];
   const r = ids.map(i => document.getElementById(i).getBoundingClientRect());
   return {r: r.map(x => ({l: x.left, r: x.right, t: x.top, w: x.width})), vw: innerWidth, circle: document.querySelector('#ptt .pttc').getBoundingClientRect().bottom,
     label: document.getElementById('pttSend').getAttribute('aria-label'), title: document.getElementById('pttSend').title}; })()`;
-async function lock(p){ const r = await rect(p, '#mic'); await tap(p, r.x, r.y); await sleep(80); await tap(p, r.x, r.y);
-  await waitFor(p, `document.getElementById('mic').classList.contains('lock') && /^\\d+:\\d\\d$/.test(document.getElementById('pttTime').textContent)`, 5000); }
+const lock = lockMic;
 async function clickEl(p, sel){ const r = await rect(p, sel); await tap(p, r.x, r.y); }
 const sent = (S) => S.fake.st.says.filter((x) => (x.text || '').includes(WORDS)).length;
 

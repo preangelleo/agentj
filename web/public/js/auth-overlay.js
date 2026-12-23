@@ -2,7 +2,7 @@
 import { registerLayer, TOP_RANK } from './layers.js';
 let active = false, homes = [];
 export function floatAuthAsk() {
-  if (active) return;
+  if (active || document.getElementById('sheet')?.closest('dialog')) return;   // ontop.js already put it into the modal <dialog> on top: that is no home to come back to
   active = true;
   for (const id of ['scrim','sheet']) {
     const n = document.getElementById(id); if (!n) continue;

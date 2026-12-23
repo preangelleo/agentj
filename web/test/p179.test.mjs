@@ -39,6 +39,32 @@ test('P179 hold ≥ 500 ms opens once; shorter, moved, cancelled or extra-finger
   } finally { f.restore(); }
 });
 
+test('P179 a hold the system takes away (pointercancel / touchcancel) leaves the next touchend alone', () => {
+  for (const end of ['pointercancel', 'touchcancel']) {
+    const f = fixture();
+    try {
+      f.fire('pointerdown'); f.advance(600); assert.equal(f.holds(), 1);
+      f.fire(end); f.advance(1000);
+      f.fire('pointerdown', { isPrimary: false, pointerId: 2 });   // not a press of its own: it does not reset the state either
+      assert.equal(f.fire('touchend').prevented, false, end + ' must end the hold');
+      f.fire('pointerdown'); f.advance(600); f.advance(2400);   // the dialog opens at 500 ms, the finger lifts long after
+      assert.equal(f.fire('touchend').prevented, true, 'a long hold still swallows its own lift');
+    } finally { f.restore(); }
+  }
+});
+
+test('P179 another finger lifting first does not end the hold: its own lift is still swallowed (vr-0333-integ2-1223)', () => {
+  const f = fixture();
+  try {
+    f.fire('pointerdown'); f.advance(600); assert.equal(f.holds(), 1);
+    f.fire('pointerdown', { isPrimary: false, pointerId: 2 }); f.advance(1000);
+    assert.equal(f.fire('touchend', { touches: [{}] }).prevented, true, 'the second finger, the holding one still down');
+    f.advance(1000);
+    assert.equal(f.fire('touchend', { touches: [] }).prevented, true, 'the holding finger: no click lands on the backdrop');
+    assert.equal(f.fire('touchend', { touches: [] }).prevented, false, 'no finger left: the next touch is its own');
+  } finally { f.restore(); }
+});
+
 test('P179 the hold swallows its own click / touchend / context menu; the double tap still jumps', () => {
   const f = fixture();
   try {

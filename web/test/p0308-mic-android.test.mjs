@@ -7,8 +7,9 @@ import { readFileSync } from 'node:fs';
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const relay = read('../public/js/relay.js'), app = read('../public/app.js');
 
-test('0.30.8: a touch take whose microphone is still opening waits for the prompt blur when the press is taken away', () => {
-  assert.match(relay, /const micOpening = p => !!p && p\.touch && !p\.cancel && !p\.rec && !p\.stream && !p\.over && typeof p\.id !== "string";/);
+test('0.30.8: a take (finger, mouse or key) whose microphone is still opening waits for the prompt blur when the press is taken away', () => {
+  assert.match(relay, /const micOpening = p => !!p && !p\.cancel && !p\.rec && !p\.stream && !p\.over;/, 'waiting for the grant is the same state for every kind of press');
+  assert.match(relay, /mic\.addEventListener\("blur", \(\) => \{\n    if \(micOpening\(ptt\) && document\.activeElement === mic\) return;/, 'the window losing focus is not the button losing it');
   const end = relay.slice(relay.indexOf('const pressEnd = (how, e) => {'), relay.indexOf('mic.addEventListener("pointerup"'));
   assert.match(end, /\(how === "pointercancel" \|\| how === "lostpointercapture"\) && !ptt\.locked && micOpening\(ptt\) && document\.visibilityState === "visible"\)\{/);
   // the prompt's blur / hide locks (window blur #508 rule, microphoneAway); a plain cancel still cancels after the short wait (P272)

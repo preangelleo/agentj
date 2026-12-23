@@ -7,17 +7,15 @@ import _hermetic  # noqa: F401
 
 from agentj import compactprep, handoff, host_turns
 import test_autonomy_journeys_1219 as journeys
-import test_p477_assistant_principle as wording
+
+# 1223: the notice stopped listing these (nothing is refused by command since 0.33.0); each one must still pass.
+READS = ("Read", "cat", "head", "tail", "ls", "grep", "sed -n", *host_turns.DUE_COMMANDS)
 
 
 class VerifiedReads(journeys.Native):
     async def test_system_prompts_match_every_advertised_read(self):
         self.system_turn()
-        for lang in ("zh", "en"):
-            notice = wording.BackgroundDone().notice(lang)
-            for command in host_turns.SYSTEM_READS:
-                self.assertIn(command, notice)
-        for index, command in enumerate(host_turns.SYSTEM_READS):
+        for index, command in enumerate(READS):
             if command == "Read":
                 await self.check(str(index), command, self.read, "host_system", "allow")
                 continue

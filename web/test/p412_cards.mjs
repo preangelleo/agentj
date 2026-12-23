@@ -72,6 +72,8 @@ try {
     // P563 追加 2: Alt+Shift+S is 紧急停止 now (app.stop_all), so 技能 (S K I L — all taken) gets a digit like the others
     check(keys['card:notes'] === 'N' && keys['card:todo'] === 'T' && keys['card:automation'] === 'I', `letters from the English titles (${q(keys)})`);
     check(keys.workflows === '1' && keys.skills === '2' && keys.memory === '3' && keys.agentj === '4' && !keys.chat, 'titles whose letters are all taken get digits; 对话 has none (Esc)');
+    // p0280: 好友 / 客服 are on the deck too: Friends' letters are all taken → the next digit, Customer service → B (of its id `bots`)
+    check(keys.friends === '5' && keys.bots === 'B' && Object.keys(keys).length === 9, `Friends and Customer service have a key too (${q(keys)})`);
     const taken = await ev(p, `import('./js/cardkeys.js').then(m => [...m.taken()].join(''))`);
     check(Object.values(keys).every((k) => !taken.includes(k)) && taken.includes('A') && taken.includes('M'), `never one of the app's own Alt+Shift keys (${taken})`);
     // the deck shows them: underlined letter in an English title, a chip otherwise
@@ -106,14 +108,21 @@ try {
     r = await page(p);
     check(!r.hidden && r.view === 'workflows', `Alt+Shift+1 opens Workflows (${q(r)})`);
     await key(p, 'Escape'); await sleep(250);
-    // a letter nobody has does nothing (and the app's own keys stay theirs: Alt+Shift+B is free, nothing opens)
-    await altShift(p, 'KeyB');
-    check((await page(p)).hidden, 'a free letter opens nothing');
+    // B is Customer service now: its own panel (controls.openPanel), not a card page
+    await altShift(p, 'KeyB', 'ı');
+    await waitFor(p, `document.body.dataset.view === 'bots'`, 3000);
+    check((await page(p)).hidden && await ev(p, `document.getElementById('bots-main').getClientRects().length > 0`), 'Alt+Shift+B opens Customer service');
+    await ev(p, `import('./js/controls.js').then(m => { m.openPanel('chat'); return true; })`); await sleep(200);
+    // a key nobody has does nothing — every letter is taken by the app or a card, so the free one is a digit
+    check(!taken.includes('9') && !Object.values(keys).includes('9'), 'Alt+Shift+9 belongs to nobody');
+    const viewBefore = await ev(p, `document.body.dataset.view`);
+    await altShift(p, 'Digit9', '·');
+    check((await page(p)).hidden && await ev(p, `document.body.dataset.view`) === viewBefore, 'a key nobody has opens nothing');
     // the shortcut sheet lists the cards' keys as they are now
     await ev(p, `document.getElementById('input').blur()`);
     await altShift(p, 'KeyH'); await waitFor(p, `!document.getElementById('keys').hidden`, 3000);
     r = await ev(p, `(() => { const s = document.querySelector('#keysCols section[data-group=cards]'); return s && {title: s.querySelector('h3').textContent, rows: [...s.querySelectorAll('dt')].map(d => d.dataset.card + '=' + d.textContent), first: s.querySelector('dd').textContent, at: [...document.querySelectorAll('#keysCols section')].indexOf(s)}; })()`);
-    check(r && r.rows.includes('card:notes=Alt+Shift+N') && r.rows.includes('workflows=Alt+Shift+1') && r.rows.length === 7 && r.at === 1, `the shortcut sheet's Cards section (${q(r)})`);
+    check(r && r.rows.includes('card:notes=Alt+Shift+N') && r.rows.includes('workflows=Alt+Shift+1') && r.rows.includes('friends=Alt+Shift+5') && r.rows.includes('bots=Alt+Shift+B') && r.rows.length === 9 && r.at === 1, `the shortcut sheet's Cards section (${q(r)})`);
     check(r.first.includes(lang === 'zh' ? '记事本' : 'Notebook'), 'each row names its card');
     await ev(p, `document.querySelector('#keysCols section[data-group=cards]').scrollIntoView()`);
     await snap(p, `keys-sheet-cards-${lang}`);

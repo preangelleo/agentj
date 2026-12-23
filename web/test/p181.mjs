@@ -89,7 +89,7 @@ await C('load-card-five-resources', async () => {
     await waitFor(p, `${$('resList')}.querySelector('[data-k=cpu] .v').textContent === '27%'`);
     assert.deepEqual(fake.st.resWatch, [true], 'opening the card asks for samples');
     const rows = await ev(p, `[...${$('resList')}.children].map((li) => [li.dataset.k, li.querySelector('.v').textContent, li.querySelector('small').hidden ? '' : li.querySelector('small').textContent, li.dataset.hot])`);
-    assert.deepEqual(rows.map((r) => r[1]), ['27%', '63%', '91%', '4%', '↓ 1.2 MB/s  ↑ 46 KB/s']);
+    assert.deepEqual(rows.map((r) => r[1]), ['27%', '63%', '91%', lang === 'zh' ? '繁忙度 4%' : 'busy 4%', '↓ 1.2 MB/s  ↑ 46 KB/s']);   // 0318 #18: the disk row says what its number is
     assert.equal(rows[2][3], '1', 'a share ≥ 85 % is marked hot');
     assert.match(rows[3][2], lang === 'zh' ? /剩余 762 GB（75%）/ : /762 GB free \(75%\)/);
     const a = await ev(p, dlgAudit('loadDlg'));
@@ -209,6 +209,7 @@ await C('menu-customize', async () => {
     await waitFor(p, `!${$('sug')}.hidden && /customize/.test(${$('sug')}.textContent)`);
     await ev(p, `(() => { const i = ${$('input')}; i.value = '/customize'; i.dispatchEvent(new Event('input')); })()`);
     await ev(p, `${$('send')}.click()`);
+    await waitFor(p, `${$('input')}.value === ''`);   // cleared once the host has taken the message (relay.js), not on a clock
     await sleep(400);
     assert.equal(says().length, n0 + 3);
     assert.match(says().at(-1), /agentj-commands/);
@@ -230,8 +231,8 @@ await C('source-card-double-tap', async () => {
     await sleep(400);
     const open = () => ev(p, `${$('om')}.classList.contains('open')`);
     assert.equal(await open(), false);
-    const r = await rect(p, '#omText');
     const dbl = async () => {
+      const r = await rect(p, '#omText');   // measured each time: the opened card shows its source line above the words
       if (touch) {
         for (let i = 0; i < 2; i++) {
           await p.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x, y: r.top + 8 }] });
@@ -344,9 +345,12 @@ await C('double-tap-lock-20x', async () => {
     const before = await locks();
     await p.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x, y: r.y }] });
     await sleep(70);
-    await p.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    // `gap` runs from the finger leaving to the finger landing. CDP answers touchEnd only after the page handled it, so waiting
+    // for that answer first added its round trip (30 – 80 ms) and pushed the 401 / 420 ms pairs past the product's 450 ms.
+    const up = p.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await sleep(gap);
-    await p.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + 3, y: r.y - 2 }] });
+    const down = p.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: r.x + 3, y: r.y - 2 }] });
+    await Promise.all([up, down]);
     await sleep(60);
     await p.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await sleep(120);
@@ -383,6 +387,90 @@ await C('double-tap-lock-20x', async () => {
     results.orders[name] = n;
     assert.ok(n >= 19, `${name}: ${n}/20`);
   }
+  // vr-cloud-red-w05-1222: the system cancels the first press while the microphone is still opening (its take waits 160 ms) and
+  // the second press lands inside that wait — it used to be swallowed: no take, no lock.
+  let quick = 0;
+  for (let i = 0; i < 10; i++) {
+    const before = await locks();
+    await ev(p, `(async () => {
+      const m = ${$('mic')}, r = m.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, id = 1900 + ${i} * 2;
+      const pe = (t, pid) => m.dispatchEvent(new PointerEvent(t, {bubbles: true, cancelable: true, pointerId: pid, isPrimary: true, button: 0, buttons: t === 'pointerdown' ? 1 : 0, pointerType: 'touch', clientX: x, clientY: y}));
+      pe('pointerdown', id); pe('pointercancel', id); await new Promise((s) => setTimeout(s, 20));
+      pe('pointerdown', id + 1); await new Promise((s) => setTimeout(s, 50)); pe('pointerup', id + 1); pe('lostpointercapture', id + 1);
+    })()`);
+    await sleep(250);                // past the first press's own wait: it must not end the take the second press holds
+    if ((await locks()) === before + 1 && (await pttNow())?.locked) quick++;
+    await endTake();
+  }
+  results.quickAfterCancel = quick;
+  assert.equal(quick, 10, `a press within the cancelled press's wait locks: ${quick}/10`);
+  // The same with the pointer id used again (1 → 1), as touch screens do. The cancelled press's own late lostpointercapture (acted on
+  // 80 ms later) must not end the second press, which is held past it here: gap = ms from the cancel to the second press.
+  // At 120 ms no lostpointercapture follows: that event starts the 160 ms wait again, and it is the plain wait that cut the take off.
+  results.quickSameId = {};
+  for (const [gap, lost] of [[20, true], [120, false]]) {
+    let n = 0;
+    for (let i = 0; i < 5; i++) {
+      const before = await locks();
+      await ev(p, `(async () => {
+        const m = ${$('mic')}, r = m.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+        const pe = (t) => m.dispatchEvent(new PointerEvent(t, {bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, button: 0, buttons: t === 'pointerdown' ? 1 : 0, pointerType: 'touch', clientX: x, clientY: y}));
+        pe('pointerdown'); pe('pointercancel'); if (${lost}) pe('lostpointercapture'); await new Promise((s) => setTimeout(s, ${gap}));
+        pe('pointerdown'); await new Promise((s) => setTimeout(s, 100)); pe('pointerup'); pe('lostpointercapture');
+      })()`);
+      await sleep(250);
+      if ((await locks()) === before + 1 && (await pttNow())?.locked) n++;
+      await endTake();
+    }
+    results.quickSameId[gap] = n;
+    assert.equal(n, 5, `same pointer id, ${gap} ms after the cancel: locks ${n}/5`);
+  }
+  // A busy page handles the finger late: 200 ms down, 200 ms apart by the events' own time, each handled 600 ms or more after it happened.
+  results.quickBusyPage = 0;
+  for (let i = 0; i < 5; i++) {
+    const before = await locks();
+    await ev(p, `(() => {
+      const m = ${$('mic')}, r = m.getBoundingClientRect(), t0 = performance.now();
+      const pe = (t, at) => { const e = new PointerEvent(t, {bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, button: 0, buttons: t === 'pointerdown' ? 1 : 0, pointerType: 'touch', clientX: r.left + r.width / 2, clientY: r.top + r.height / 2});
+        Object.defineProperty(e, 'timeStamp', {value: t0 + at}); m.dispatchEvent(e); };
+      const busy = (until) => { while (performance.now() < t0 + until); };
+      pe('pointerdown', 0); busy(800); pe('pointerup', 200); busy(1300); pe('pointerdown', 400); busy(1950); pe('pointerup', 500);
+    })()`);
+    await sleep(120);
+    if ((await locks()) === before + 1 && (await pttNow())?.locked) results.quickBusyPage++;
+    await endTake();
+  }
+  assert.equal(results.quickBusyPage, 5, `a double tap handled late by a busy page locks: ${results.quickBusyPage}/5`);
+  // Not a new press: the very same pointerdown delivered once more, before or after the cancel — the take still ends with its wait.
+  for (const order of ['down down cancel', 'down cancel down']) {
+    const before = await locks();
+    await ev(p, `(() => {
+      const m = ${$('mic')}, r = m.getBoundingClientRect(), at = performance.now();
+      for (const w of ${JSON.stringify(order)}.split(' ')) {
+        const e = new PointerEvent('pointer' + w, {bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, button: 0, buttons: w === 'down' ? 1 : 0, pointerType: 'touch', clientX: r.left + r.width / 2, clientY: r.top + r.height / 2});
+        if (w === 'down') Object.defineProperty(e, 'timeStamp', {value: at});
+        m.dispatchEvent(e);
+      }
+    })()`);
+    await sleep(400);
+    assert.ok(!(await pttNow()) && (await locks()) === before, `a repeated event is not a new press (${order}): ${JSON.stringify(await pttNow())}`);
+  }
+  // A mouse press that takes over a cancelled touch is judged as a mouse: its cancel zone, not the finger's.
+  const kinds = {};
+  for (const [a, b] of [['touch', 'mouse'], ['touch', 'touch']]) {
+    await ev(p, `(async () => {
+      const m = ${$('mic')}, r = m.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const pe = (t, kind, id) => m.dispatchEvent(new PointerEvent(t, {bubbles: true, cancelable: true, pointerId: id, isPrimary: true, button: 0, buttons: 1, pointerType: kind, clientX: x, clientY: y}));
+      pe('pointerdown', ${JSON.stringify(a)}, 1); pe('pointercancel', ${JSON.stringify(a)}, 1); await new Promise((s) => setTimeout(s, 20)); pe('pointerdown', ${JSON.stringify(b)}, 1);
+    })()`);
+    await sleep(60);
+    kinds[a + '>' + b] = (await pttNow())?.touch;
+    await ev(p, `${$('mic')}.dispatchEvent(new PointerEvent('pointerup', {bubbles: true, pointerId: 1, pointerType: ${JSON.stringify(b)}}))`);
+    await sleep(100); await endTake(); await sleep(50);
+  }
+  results.takeoverKind = kinds;
+  assert.equal(kinds['touch>mouse'], false, `touch cancelled, then a mouse: ${JSON.stringify(kinds)}`);
+  assert.equal(kinds['touch>touch'], true, `touch cancelled, then a touch: ${JSON.stringify(kinds)}`);
   noProblems(p);
   await p.dispose();
 });
@@ -396,6 +484,8 @@ await C('header-sticky', async () => {
     await waitFor(p, `${$('words')}.textContent.includes(${JSON.stringify(lang === 'zh' ? '第 40 段' : 'Paragraph 40')})`);
     await fake.send({ t: 'status', s: 'working', agent: 'claude', name: 'Agent J' });
     await fake.send({ t: 'busy', by: 'Agent J', tasks: [{ id: 'a', who: 'Explore', what: lang === 'zh' ? '读代码' : 'reading code' }], load: 0.4 });
+    // the robots are drawn 300 – 450 ms after the busy frame: the first measure needs them on the page
+    await waitFor(p, `${$('busyDots')}.children.length > 0 && ${$('busyDots')}.getBoundingClientRect().height > 0`);
     await sleep(300);
     const geo = () => ev(p, `(() => { const m = ${$('main')}, top = ${$('rmTop')}.getBoundingClientRect(), mr = m.getBoundingClientRect(),
       a = ${$('agent')}.getBoundingClientRect(), d = ${$('busyDots')}.getBoundingClientRect(), bg = getComputedStyle(${$('rmTop')}).backgroundColor;

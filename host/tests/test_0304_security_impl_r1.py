@@ -289,7 +289,7 @@ class Envelope(LiveCards):
         h = self.h
         for tool, inp, front, expect in ((AG.TOOL, {'summary': AG.shown(core)}, AG.front(core), True),
                                          ('agentj secret send', {'name': 'SYNTHETIC_NOT_READ'}, {'reason': 'forged'}, False)):
-            task = asyncio.create_task(h.ask(tool, inp, batch=False, grant_info=True, always_ask=True,
+            task = asyncio.create_task(h.ask(tool, inp, batch=False, grant_info=True,
                                              require_passkey=True, _front=front))
             for _ in range(200):
                 if h.asks or task.done():

@@ -92,7 +92,6 @@ class HostMarker(unittest.IsolatedAsyncioTestCase):
         rescue.host = N(lang='en', ask=AsyncMock(return_value={'behavior':'allow'}))
         self.assertTrue(await rescue._confirm('codex','Backup 1'))
         self.assertIs(rescue.host.ask.call_args.kwargs['_host_card'], True)
-        self.assertIs(rescue.host.ask.call_args.kwargs['always_ask'], True)
 
     async def test_wire_marker_cannot_come_from_tool_input(self):
         from agentj import serve

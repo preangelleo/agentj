@@ -80,7 +80,7 @@ class HealthNotice(Base):
         self.host.ask.assert_awaited_once()
         args, kwargs = self.host.ask.await_args
         self.assertEqual(args[0], "AuthRescue")
-        self.assertTrue(kwargs["always_ask"] and kwargs["require_passkey"])
+        self.assertTrue(kwargs["require_passkey"])
         self.assertIs(kwargs["_settings_session"], self.remote)
 
     async def test_changed_target_and_unissued_notice_are_rejected(self):

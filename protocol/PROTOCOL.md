@@ -275,7 +275,7 @@ stale 401 `stale` · then per endpoint. Vector: `protocol/vectors/host-envelope.
 | `POST /v1/host/news/email` (P393 #128) | `{"v":1,"t":"news_email","channel","ts","email","lang"}` (`lang` = `"zh"` \| `"en"`); context `agentjarvis-host-news-email-v1`; only for a seat whose person is not an account's own (DASHBOARD_API §15.1 cases 4–6) | 200 `{"ok":true,"expires_in":600}` (a 6-digit code mailed to that address; one live code per host, 10 min, ≤ 5 tries) · 400 `bad_email` / `bad_request` (lang) · 409 `account_email` (a `agentj login` host, a claimed seat or the owner installation: the address is changed on the account page) · 429 `rate_limited` + `retry-after` (per host ≤ 5 / hour; per address ≤ 5 / hour, ≤ 20 / day) · 503 `unavailable` (no mail configured) · 502 `mail_failed` · 403 `not_bound` |
 | `POST /v1/host/news/verify` (P393 #128) | `{"v":1,"t":"news_verify","channel","ts","email","code"}`; context `agentjarvis-host-news-verify-v1` | 200 = exactly the `/v1/host/news` read answer for the confirmed address (`{"ok":true,"on","queued","seats","email","sample_url"}`; the seat's person is now that address's account, created if new) · 401 `invalid_code` (wrong, expired, used up after 5 tries, never sent, not 6 digits; a code is bound to the host that asked for it) · 400 `bad_email` · 409 `account_email` · 403 `not_bound` · 503 `unavailable` |
 | `POST /v1/host/seat-bind` (seat setup) | `{"v":1,"t":"seat_bind","channel","ts","token","name"}` (`token` matches `^ajt_[A-Za-z0-9_-]{43}$`; `name` already normalised per the Agent-name rules) | 200 `{"status":"bound","host_id","tenant":{"slug","name"},"agent_name"}` (also for an idempotent **replay**: the channel is already bound by this same key through the setup this code belongs to — same answer, nothing written) · 404 `invalid_setup` (unknown, expired, revoked or already used — one answer) · 409 `{"error":"name_taken","suggestions":[…]}` · 402 `payment_required` (the company no longer pays for that seat) · 409 `already_bound` (this channel is bound) · 409 `billing_busy` (a billing change of the company is being processed; nothing used — retry in a few minutes; `agentj login` exits 6) · 500 `internal` (any other server failure; nothing used) · 400 `bad_name` / `name_required` / `bad_request` · 429 `rate_limited` (`retry-after`; ≤ 10 failed seat-binds per IP bucket per hour, ≤ 10 per channel per hour, claimed before the code is looked at) |
-| `POST /v1/host/seat-leave` (seat setup, review SS-02) | `{"v":1,"t":"seat_leave","channel","ts"}` | 200 `{"status":"left"}` · 404 `not_found` (this channel is not bound with this key, or it was bound with the 8-character code, not a seat setup) · 429 `rate_limited` (≤ 10 per channel per hour, `retry-after`) |
+| `POST /v1/host/seat-leave` (seat setup, review SS-02) | `{"v":1,"t":"seat_leave","channel","ts"}` + optional `"host"` (the host id to leave) | 200 `{"status":"left"}` · 404 `not_found` (this channel is not bound with this key, it is bound to another `host`, or it was bound with the 8-character code, not a seat setup) · 429 `rate_limited` (≤ 10 per channel per hour, `retry-after`; with `host`, a repeat and a 404 count too) |
 | `POST /v1/host/templates` (L3.5) | `{"v":1,"t":"templates","channel","ts","nonce"}` (`nonce` = 16 random bytes, b64url) | 200 `{"templates":[{"id","version","title":{"zh","en"},"sha256","files","bytes"}]}` · 403 `not_bound` · 402 `payment_required` (seat not paid / comp: grace or suspended) · 409 `replay` (this nonce was answered before) · 429 `rate_limited` (≤ 60 template requests per host per hour, list and packages together, `retry-after`) |
 | `POST /v1/host/templates/<id>` (L3.5) | `{"v":1,"t":"template","channel","ts","nonce","id"}` (`id` = the path's, `^[a-z0-9][a-z0-9-]{0,39}$`) | 200 `{"id","version","title","sha256","files":[{"path","sha256","content"}]}` · 404 `unknown_template` · the same 403 / 402 / 409 / 429 |
 | `POST /v1/host/plaza/search` (plaza P2) | `{"v":1,"t":"plaza_search","channel","ts","q"}` + optional `"limit"` (1–20) | 200 `{"note","query","items":[…]}` · 403 `not_bound` / `plaza_requires_seat` · 400 `bad_query` · 429 |
@@ -384,15 +384,47 @@ Any endpoint may answer 500 `{"error":"internal"}` (no detail); the host treats 
   has (still `bound`) — answers the same 200 without writing anything (it costs the channel allowance a success costs). Any
   other seat-bind on a bound channel is 409 `already_bound`.
 - **Seat leave (seat setup, review SS-02)** — the undo of a seat bind, for the host's human: the company was not the expected one
-  (a planted or wrong code), or the employee leaves. `agentj unlink` of a `via: "seat"` link first sends a signed `seat-leave`
-  (best effort; it prints 「已通知 Dashboard 把本机移出公司 <slug>」 or why not — then the owner must recall the seat) and then removes
-  `cloud.json` exactly as before; a `via: "code"` link is removed locally only, as before. Allowed **any time**, but only for the
+  (a planted or wrong code), or the employee leaves. `agentj unlink`, after the owner's fresh verification:
+  0. The verification card reaches the phone over the relay. When serve has no relay link the CLI says so at once, with the reason and
+     the next step, and goes on waiting (15 minutes at most; Ctrl-C stops it, nothing is changed): the card arrives when the link is back. The yes is for
+     exactly the link (or the unfinished unlink of an old seat, which the card then names) that was there when it was asked for; only the counters of this host's own reports may move on meanwhile.
+  1. **Revocations first.** The running serve does one full `credential-revoke` round (P490) and answers success only when the result
+     is synced to disk. Anything but success stops the unlink: the link stays, and remotes that a refused snapshot revoked are gone
+     all the same. It says why; only `--skip-revocation-sync`, which the owner also sees on the verification card, goes on
+     without it. 403 `not_bound` for a seat = the account page had already unbound it: link and remotes are removed, as in 4.
+  2. The marker `seat_leave_pending.json` `{api, host_id, slug}` is written and synced to disk, then `cloud.json` is removed, both
+     under `cloud.lock`. In this order a running serve never takes the 403 `not_bound` of the owner's own unlink for an unbind on
+     the account page, which removes every remote. A folder in the marker's place is moved aside; a marker that cannot be read counts
+     as none; one that cannot be written stops the unlink. A `via: "code"` link has no marker: it is removed locally only, as before,
+     and the CLI says that this host hears of no later revocation on the old page, to remove the host there, and to use
+     `agentj revoke` here.
+  3. A signed `seat-leave` with `host` = the removed link's host id. `left` or 404 with the body `{"error":"not_found"}` removes the marker;
+     anything else keeps it and the remotes, also a 404 with any other body (a proxy, a parked domain, a missing route). The next
+     `agentj unlink` (no new verification) or `agentj login` sends it again, each time after a revocation round for that binding,
+     because the account page can still revoke remotes there. Until that is done nothing is sent and `login` stops before it uses the
+     code. `agentj unlink --skip-revocation-sync`, with the owner's fresh verification, ends that: the message is tried once without
+     the round, and if it does not arrive the marker is removed all the same, the exit status is 0 and the next `login` is free. The
+     old account was then not told: its page still counts this host until an account admin removes it there (the same Dashboard answers
+     a new bind 409 `already_bound` until then), and this host hears of no revocation made there. The CLI says all of this.
+  4. That 404 = the seat was ended on the account page: every remote of this host is removed, then the marker. If a remote cannot
+     be removed (a full disk), the marker stays, also with `--skip-revocation-sync`, and notes
+     `ended` where it can be written, so that the next run finishes without the cloud. A `devices.json` that cannot be read is moved
+     aside and an empty one takes its place.
+  5. A `cloud.json` that is still there next to a marker for the same binding (killed or powered off in step 2) is not taken for an
+     unbind on the account page at the next 403: serve asks with the same `seat-leave` first; `left` keeps the remotes, 404 removes them, no answer changes nothing until the next sync.
+  6. Deploy the cloud before the host, and do not roll the cloud back to a version that does not know `host`: it answers 400, and an
+     unfinished unlink (and so `login`) then waits for the newer version, or for the owner's `--skip-revocation-sync` (3), which is also
+     the way out when the server in the marker is gone for good.
+  `host` makes the message safe to repeat: a late one never takes a newer seat, and a repeat of the host's own leave is answered
+  `left` again. **Deployment: the Dashboard first, then hosts.** A
+  Dashboard without `host` answers 400 to it, which keeps the marker until the Dashboard is updated; hosts without it work as before.
+  Allowed **any time**, but only for the
   host bound on this channel with this same key **through a seat setup** (`setup_id` not null). Effect, one D1 batch whose first
   statement — the conditional update of the host to `unbound` — carries all of that and the budget (≤ 10 per channel per hour):
   the setup becomes `revoked` (its code can never bind again), the holder's `seat_holder` membership goes unless they hold another
   seat of that company, the host's device rows are deleted and its pending unbind requests `cancelled`, one `seat_leave` ledger
   charge, one audit row `seat_left`. Answers: 200 `{"status":"left"}`; 404 `not_found` (not bound / another key / code-bound — also
-  for a repeat after a lost answer: the goal holds, nothing more is written); 429. It can only take the host *out*; it never
+  for a repeat without `host` after a lost answer: the goal holds, nothing more is written); 429. It can only take the host *out*; it never
   binds, approves or adds anything.
 - **Templates (L3.5)** — the closed template library for the workflow design wizard (`dashboard/DASHBOARD_API.md` §8). Read-only:
   an answer can only hand the host template text; the host writes it nowhere but `<work folder>/workflows/<id>/`, never runs it and
@@ -440,10 +472,12 @@ Any endpoint may answer 500 `{"error":"internal"}` (no detail); the host treats 
   up the hourly budget.
 - **Host-side state**: every `cloud.json` mutation (login write, seq update, `agentj unlink`) holds an `fcntl` lock on
   `cloud.lock` (0600) in the state dir and re-reads under it, so `serve` and the CLI never interleave and a seq update can never
-  recreate a file `agentj unlink` removed. Requests honour the standard `HTTPS_PROXY` environment (a proxy sees the API hostname
+  recreate a file `agentj unlink` removed. The owner's confirmation of `agentj unlink` is bound to the account, this host's channel,
+  the seat, `linked_at` and the ids of the remotes (`unlink_subject.py`), never to `last_seq` or another field a report writes. Requests honour the standard `HTTPS_PROXY` environment (a proxy sees the API hostname
   and timing; TLS is verified end to end); loopback never uses a proxy.
   Sent on `serve` start, on approve / revoke / pairing pending / pairing end / device online change (debounced 2 s), and every
-  300 s as a heartbeat. Best effort: a failed report is logged as metadata (`report_fail`, HTTP status class) and never blocks `serve`.
+  60 s as a heartbeat (counted from the last report of any kind; 45 s for 10 minutes after an answer brought an urgent notice).
+  A heartbeat is the same report: it raises `last_seq` in `cloud.json` and changes nothing the owner decides. Best effort: a failed report is logged as metadata (`report_fail`, HTTP status class) and never blocks `serve`.
 - **Agent name (A3.2)** — one thing, three names: an Agent = 1 seat (billing) = 1 host (physical) = a name staff talk to.
   Rules (one copy per language: `dashboard/public/agentname.js`, `host/agentj/text.py`): trim Unicode White_Space at both
   ends (the exact set is spelled out in `agentname.js`; JS `trim()` and Python `strip()` differ, so neither is used as is) and
@@ -1152,6 +1186,9 @@ nothing. Disconnect ends the pending UI request; installation continues on the h
   the init message / `set_model`, the effort agentj started it with; Codex — `thread/tokenUsage/updated` (`last` /
   `modelContextWindow`), `account/rateLimits/read|updated` (the 300-minute window → `h5`, 10 080 → `week`), thread model /
   effort; OpenCode — the newest assistant message's tokens and the model's `limit.context`; quotas `null`.
+- Optional `meter.week.account` (≤ 64, only beside `"stale":true`): the name of the Claude account in use, whose last reading
+  this is (measured at `week.at`), when nothing newer has arrived. Optional `week.session` beside it: the name of the other
+  account the open shared conversation still runs on (`""` = not registered). An older page ignores both.
 
 - Optional `meter.source_at`: source observation time in Unix seconds (shared Claude status line). The phone reports source age even after reconnect; receipt time never makes an old observation fresh. Shared Claude accepts only an exact matching `session_id`, otherwise all fields clear. Optional `ctx.pct` is the native reported context percentage (not derived token counts); old readers may use `used/max` when available. A compaction clears the old context until a newer observation arrives.
 
@@ -2783,7 +2820,7 @@ the figure, never shown where nothing was reported (「—」). Process folded, 
   same fields. `agentj usage [--days N | --week] [--json]` sums it (chat turns and background tasks apart); `agentj usage
   prices` prints the table. **Nothing of it leaves the computer** except inside §3 to the owner's own paired remotes.
 
-## 30. /learn — distil a skill, written after the owner's yes (P204, 0.21, ADR-P204)
+## 30. /learn — distil a skill, checked and written by the host (P204, 0.21, ADR-P204)
 
 - The phone's `/learn [note]` goes to the main Agent rewritten (`learn.agent_words`, never starting with "/"), pointing at the
   existing command-skill conventions. `slash.AGENT_CMDS` lists it; the menu shows it under 主 Agent.
@@ -2791,20 +2828,19 @@ the figure, never shown where nothing was reported (「—」). Process folded, 
   follows existing execution admission; no new CLI exemption is added). `draft` makes `<Agent dir>/.agentj/learn-staging/<id>/` with `context.md`
   (the note + the latest ≤ 30 pages, marked as data) and an empty `skill/`. Staging writes follow existing workspace
   authorization. One draft at a time.
-- `propose <id> --name <n> [--summary …] [--plaza] [--no-wait]`: the host reads `skill/` (≤ 12 UTF-8 files, ≤ 64 KiB each,
+- `propose <id> --name <n> [--summary …] [--plaza]`: the host reads `skill/` (≤ 12 UTF-8 files, ≤ 64 KiB each,
   ≤ 256 KiB, no symlink / hidden path, `SKILL.md` front matter `name: <n>` + `description:`, no credential — privacy layer 1
-  in owner mode), compares with `<skills root>/<n>/` (Claude `~/.claude/skills`, Codex `~/.agents/skills`, OpenCode
-  `~/.config/opencode/skills`), and opens ONE approval (`tool: "agentj learn"`, `batch` off, never a goal tier or Jev, ttl
-  5 × ask_ttl). Its summary = the card text: head (name, new / change, document / command skill), the target, every file
-  `[new|~|=] path +a -d · sha256 <12 hex>`, then the whole unified diff — a change whose card would pass 16 000 characters
-  is refused (`too_long`), so nothing written is ever off the card; files and the summary with bidi overrides / isolates,
-  zero-width characters, a BOM or C0 controls other than tab / newline are refused (`hidden_characters`). The phone signs that
-  text (§5), shows the tag 「技能提案 · 你确认后才写入」 and colours + / − lines; the `ask` message carries
-  `"learn":"proposal"`. Allow → the host writes the bytes it held since `propose` (never re-read), atomically per file,
-  inside the target's real folder only (a symlinked
-  sub-folder is refused; temp files O_EXCL | O_NOFOLLOW), an existing file keeps its mode, a new script is 0755, nothing
-  installed is deleted; then the staging folder goes. Deny / timeout → nothing is
-  written. Identical content → no card (`same`).
+  in owner mode; bidi overrides / isolates, zero-width characters, a BOM or C0 controls other than tab / newline →
+  `hidden_characters`) and compares it with `<skills root>/<n>/` (Claude `~/.claude/skills`, Codex `~/.agents/skills`,
+  OpenCode `~/.config/opencode/skills`). Then it writes at once: no approval card (vr-cloud-zero-card-tail-1223). It needs an owner
+  turn (`group_source` otherwise) and a live request frame (`application_ingress_unverified`); Stop everything, an expired
+  draft or a file that changed after the check writes nothing. The host writes the bytes it read, atomically per file,
+  inside the target's real folder only (a symlinked sub-folder is refused; temp files O_EXCL | O_NOFOLLOW), an existing file
+  keeps its mode, a new script is 0755, nothing installed is deleted; then the staging folder goes. The reply is
+  `applied` / `same` (identical content) / `refused` / `failed`; host.log gets one `learn_applied {id, name, count, backup?}`,
+  `learn_unchanged {id, name, count}` (for `same`, after the same request and Stop checks) or `learn_write_failed {id, name, why}` line. Installed files it overwrites are first
+  copied to `<state>/learn-backups/<n>-<time>-<id>/` (`backup` in the reply is the path); no copy, no overwrite. `--no-wait` is accepted and does nothing. Remotes keep the
+  `"learn":"proposal"` card style because older hosts still send it.
 - `--plaza`: after it is installed the Agent offers it through the existing plaza publish flow (two privacy layers, its own
   preview and digest the owner confirms); /learn itself never publishes.
 
@@ -3272,7 +3308,8 @@ The desk files every rescue ticket in the operator inbox as label `rescue` with 
 ones can be fixed in a release (`support-desk inbox --stats`).
 
 **Rescue watchdog.** Stdlib + websockets + the host's own `noise` / `wire` / `controls` modules only; never imports serve.
-Every 15 s it asks serve's control socket `status` (3 s timeout). Three failures in a row (≈ 45 s: serve dead or its event
+Every 15 s it asks serve's control socket `status` and listens for the answer until the next question is due (15 s), so a serve
+that only paused for some seconds answers late and is not taken over. Three failures in a row (≈ 45 s: serve dead or its event
 loop starved) → it opens the relay **host** socket for this channel itself (same Ed25519 host key, cached seat certificate)
 and accepts RESUME from devices on the allowlist only (same §3 handshake; pairing is never accepted). After `hello` it sends
 `{"t":"ready","mode":"rescue"}` then `{"t":"rescue","on":true,"why":"serve_down"|"serve_stall","since":<ms>,"actions":[…]}`.
@@ -4043,6 +4080,21 @@ Host POST `/v1/host/credential-revoke`, context `agentj-credential-revoke-poll-v
 `rp:sha256(raw credential ID)`. At most 256 persistent targets; ≤1 preview query per poll, ≤32 targets.
 The next host poll acknowledges the journal epoch only after removal/session cleanup. Expired envelopes are never applied;
 a new signed snapshot safely re-delivers the permanent targets. Same-epoch changes and epoch regression fail closed.
+Both checks hold within one binding. The binding is the snapshot's signed `host` (random per bind, never bound again); it is
+stored in the journal as `binding`. A verified snapshot of another binding, which must also be the one in `cloud.json`, starts
+again from 0: the old `fingerprints` move to `local_fingerprints` and stay refused, `devices` and `cutoff` stay, and the old id
+goes to `past_bindings` and is refused from then on. The poll's `epoch` is 0 until a snapshot of the current binding was applied.
+`binding_mark` ties `binding` to the epoch and fingerprints it was written with. A journal last written by an older host has no
+`binding`, or a mark that does not fit: a snapshot that continues it adopts it; one that would go back is refused
+(`revocation_unowned`) and its `host` is kept as `unowned_seen`, so that only a binding made after that one can start from 0.
+Known limit: when an older host moved to a seat whose epoch and fingerprints are exactly those of the seat before, the mark still
+fits, and one lower epoch of the newer seat is accepted after the upgrade; every revoked fingerprint stays refused.
+A verified snapshot that is refused for its number or its binding still tightens: whoever it revokes on the current allowlist is
+removed, and every credential it names is added to `local_fingerprints`, also one that no remote here has now. When that would
+leave a later binding without its room in the journal, only those of the current allowlist are added. A snapshot is checked against the binding that was
+polled for, so one that arrives after the seat changed is applied, but never counts as the new seat's answer.
+A move that would leave too little of the 128000-byte journal for the new binding is refused (`revocation_capacity`); a journal
+over that size, as before, allows no remote at all.
 P78 gains `epoch` when supported; a host with a nonzero epoch rejects earlier grants without that epoch.
 
 Phone controls `security_begin`, `security_verify`, `security_retire` sign `{epoch,keep}` as
@@ -4312,21 +4364,33 @@ passkey: none → `ctl_res {ok:false, why:"passkey_needed"}`; without `fa` → `
 b64u(elevate_challenge(channel, device, n, "seat_transfer", n, sha256hex("transfer"))); then the same request with `fa`.
 Success → `ctl_res {r, action:"seat_transfer", ok:true, prompt_zh, prompt_en, token, expires_at}` to the asking session only;
 failures `why`: shape | stale | replay | no_key | bad_signature | passkey_failed | busy | unbound | not_found | billing_busy |
-rate_limited | offline | error. `{"t":"seat_transfer_cancel","r","n","ts","sig"}` (no Face ID) → `ctl_res {ok:true,
+rate_limited | offline | error; for `code:"revocation_pending"` `why` is a sentence for the person (this session only), not a code. `{"t":"seat_transfer_cancel","r","n","ts","sig"}` (no Face ID) → `ctl_res {ok:true,
 status:"cancelled"|"none"|"bound"}`. Unsigned read `{"t":"seat_xfer_state","r"}` → `{"t":"seat_xfer_state","r","state":
 "none"|"issued"|"expired"|"bound"|"moved"|"cancelled"|"revoked","expires_at":unix_s|null}`; the same message without `r`
 goes to every remote on each change, with a notice (issued / cancelled / revoked / moved / bound) and a `security` push.
+The handover is fixed when the code is issued. When a remote it carries is revoked on this host afterwards (or its passkey is),
+the host ends the code with `seat-transfer/cancel`, at once and, while the Dashboard cannot be reached, again every 30 s and after
+a restart; the notice says to issue a new one. A remote that was only replaced, or one the code does not carry, leaves it alone.
+A revocation or an unbind of a remote on the account page for this host also ends the code on the Dashboard, in the same write, because the host may
+be offline. The other way round, while such a revocation or unbind has not reached the host, the Dashboard issues no new code
+(`409 revocation_pending`): the list the host seals would still carry that remote. Nothing was issued then;
+the terminal and the asking remote's `why` say to let the service sync and try again, and to upgrade a host too old to confirm. Once the code is used, a
+revocation on the old host no longer reaches the new one: the moved / bound notice and `agentj revoke` say to repeat it there.
+New hosts and Dashboards of any version need nothing for this: they see a revoked code (`404 invalid_setup`).
 The host polls status every 30 s while issued; on `bound` with an arrival whose HMAC verifies it sends every ready remote
 (and later each one on resume) `{"t":"host_moved","relay","channel","hostPub","name","at":unix_s}`; a bound without a
 verifiable arrival sends no `host_moved` and names nobody: the notice is only 「席位转移码已被使用。如果不是你本人，请到账户页确认。」 /
-"The seat transfer code was used. If that was not you, check your account page." The relay accepted from an arrival is
+"The seat transfer code was used. If that was not you, check your account page.", plus the sentence on revoking again. The relay accepted from an arrival is
 `wss://<host>`, or `ws://` only to exactly `127.0.0.1` / `localhost`; never userinfo (same rule as dashboard
 `seat_transfer.ts`). Arrival wire form: `arrival.relay` = `<relay URL>#c=<new host channel>`
 (the Dashboard's arrival keeps exactly `x25519, relay, mac`); the mac covers channel, x25519 and the relay URL WITHOUT the
 `#c=` part. The new host applies `handover` only when the code it bound with starts with `ajh_` (a handover beside an `ajt_`
 code is ignored, host.log `seat_handover result=ignored` — the Dashboard minted that code and could forge a valid mac) and
 only after its HMAC verifies and `b` decrypts (source `transfer`, ≤ 10 remotes, public keys, names and public passkey parts
-only); seat-bind carries `arrival` only for an `ajh_` code. Terminal: `agentj seat transfer [--show] [--out FILE] [--cancel] [--status]`,
+only). Each row also carries `fps`: `<rp>:<sha256 of the credential id>` of its passkey and of every one that was replaced by it,
+also when the public passkey parts themselves do not fit. A remote with one that this new host refuses (`fingerprints` or
+`local_fingerprints` of its revocation journal) is not added at all, whatever its device key is (host.log `seat_handover
+result=revoked`); for the others they are kept as `pk_ancestors`. An older new host ignores `fps`. seat-bind carries `arrival` only for an `ajh_` code. Terminal: `agentj seat transfer [--show] [--out FILE] [--cancel] [--status]`,
 `agentj seat setup-code [--show]` (issuing needs the administrator password typed into `sudo -k` at a real terminal; the
 code is masked as `ajh_••••…` + last 4 unless `--show`; `--out` creates a NEW 0600 file — an existing file or a symlink is
 refused before anything is issued; an issued code past `expires_at` is settled `expired` and dropped when the CLI reads it;
@@ -4366,9 +4430,11 @@ foreign, no Auto-Submitted) is an ordinary letter: allowlist, sender authenticat
 
 ## P573 exact task approval plans
 
-An `ask` may include `task_scope`, the exact canonical JSON string the host offered. It is distinct from legacy low-risk `batch` scope. For `allow` and `deny`, append `"\ntask:" + hex(SHA-256(UTF-8(task_scope)))` to the §8 approval signature message. `allow_batch` cannot carry `task_scope`. A changed, missing or added scope invalidates the signature. The shown-summary digest also binds the complete numbered list of concrete action summaries; any listed UV action makes the whole card require UV.
+This section covers `{tool,input}` lists, which still raise one card. A list whose steps carry a `kind` is a sealed plan: no card, no `task_scope`, no signature (vr-cloud-zero-card-tail-1223); its steps run in order and a failed one ends it (`earlier_step_not_completed`), only `token_revoke` / `token_destroy` may still run. / 本节只讲 `{tool,input}` 清单，它仍弹一张卡；每步带 `kind` 的封存计划不弹卡，也没有 `task_scope` 和签名；各步按顺序执行，一步失败后面就不再执行，只有 `token_revoke`、`token_destroy` 例外。
 
-The scope is `{task,actions,target,expires,uv}`. `uv` is a required boolean calculated by the host and bound by the signature: true records a plan requiring user verification. `task` identifies the host epoch, current turn, harness and working directory. Each of 1–20 `actions` is `{tool,input_sha256,class}`; `input_sha256` hashes the canonical exact tool input and `class` contains the policy action and sorted danger categories/rules. `target` is null locally or `{sender,receiver,text_sha256,relationship}` for a bilaterally verified Same owner task. Expiry is at most 1800 seconds. A local grant permits at most 20 uses, ends with its owner turn, revocation, emergency stop or signing-device/key change, and matches the exact tool, input digest and class, never other same-class inputs.
+An `ask` may include `task_scope`, the exact canonical JSON string the host offered. It is distinct from legacy low-risk `batch` scope. For `allow` and `deny`, append `"\ntask:" + hex(SHA-256(UTF-8(task_scope)))` to the §8 approval signature message. `allow_batch` cannot carry `task_scope`. A changed, missing or added scope invalidates the signature. The shown-summary digest also binds the complete numbered list of concrete action summaries; a command on the UV list cannot be listed, so current hosts always sign `uv:false`.
+
+The scope is `{task,actions,target,expires,uv}`. `uv` is a required boolean calculated by the host and bound by the signature: true records a plan requiring user verification. `task` identifies the host epoch, current turn, harness and working directory. Each of 1–12 `actions` is `{tool,input_sha256,class}`; `input_sha256` hashes the canonical exact tool input and `class` contains the policy action and sorted danger categories/rules. `target` is null locally or `{sender,receiver,text_sha256,relationship}` for a bilaterally verified Same owner task. Expiry is at most 600 seconds. A local grant permits each listed action once, ends with its owner turn, revocation, emergency stop or signing-device/key change, and matches the exact tool, input digest and class, never other same-class inputs.
 
 `agentj friends approve-actions <file>` requests the local plan without execution. `agentj friends tell <friend> --actions <file> <text>` signs the receiver's concrete list on the initiating phone for a new task only. Input files are UTF-8 JSON arrays of strict `{tool,input}` entries, ≤24 KB; tools need policy mappings and cannot be own-card/trust-root tools. Do not store credential values in these files.
 
@@ -4378,7 +4444,7 @@ Local `task_grant` and peer-plan audit rows retain the signed scope, parent proo
 
 The receiver recalculates each action's current verification requirement, including its harness floor. If it requires UV but the signed plan has `uv:false`, it denies the action and asks the originator to obtain sufficient authorization; it never opens a second receiving-device card. Missing or non-boolean `uv` invalidates a plan. Audit verification binds the parent's recorded verification level to signed `uv` and rejects child actions exceeding it. 清单签名绑定主机计算的本人验证等级；接收端要求更高时直接拒绝，提示发起端重新授权，不补第二张卡。缺失或非布尔等级无效，审计同时校验父授权等级与子动作要求。
 
-任务清单与旧的低风险批量范围分开：`allow`/`deny` 的签名额外绑定 `task_scope` 的 SHA-256，`allow_batch` 不可携带。卡面列出全部具体动作，任一项须本人验证则整卡验证一次。清单只按当前任务、具体工具、完整输入哈希和权限分类匹配，不扩展到同类其它输入。本机最多 30 分钟、20 次，回合结束或撤回即失效。同主人清单还绑定发起端、接收端、任务文字哈希与双边关系代次；接收端核验配对时固定的远端审批公钥，单次消费证明，只在对应任务中放行清单内动作。普通好友、回复和群 @ 不获得该授权。审计保留签名范围、父证明与动作哈希，不记命令正文。
+任务清单与旧的低风险批量范围分开：`allow`/`deny` 的签名额外绑定 `task_scope` 的 SHA-256，`allow_batch` 不可携带。卡面列出全部具体动作；UV 清单上的命令不能列入，所以现行主机一律签 `uv:false`。清单只按当前任务、具体工具、完整输入哈希和权限分类匹配，不扩展到同类其它输入。最多 600 秒，每项一次，回合结束或撤回即失效。同主人清单还绑定发起端、接收端、任务文字哈希与双边关系代次；接收端核验配对时固定的远端审批公钥，单次消费证明，只在对应任务中放行清单内动作。普通好友、回复和群 @ 不获得该授权。审计保留签名范围、父证明与动作哈希，不记命令正文。
 
 P573 final refusal contract: explicit peer plans carry `task_plan:true` and `task_proof`. Presence of either marker requires a valid proof before ordinary routing. A missing, malformed, modified, oversized, expired or wrong-root proof is blocked before delivery/execution and returns the fixed `task_refused {mid,why:"root_reconfirm"}` receipt. Sender signatures must use the current approval root bound by bilateral pairing; another paired remote's signature returns `root_reconfirm` without sending. Reconfirm the Same owner approval root before retrying. Never downgrade a refused explicit plan into an ordinary task or ask for a second card on the receiver. A queued plan with expired scope or turn drift is denied by `Host.ask`. Legacy tasks with neither marker retain their ordinary route.
 

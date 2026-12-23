@@ -45,7 +45,7 @@ const SET = `(()=>{const o=document.getElementById('settings'),b=document.queryS
 const full = (r) => r && r.w >= 0.9 * r.vw && r.h >= 0.85 * r.vh;
 
 const S = { lang: 'zh', card: null };
-const VIEW = { config: { address: 'agent@example.com', provider: 'qq', imap_host: 'imap.qq.com', smtp_host: 'smtp.qq.com', enabled: false },
+const VIEW = { config: { address: 'agent.j@qq.com', provider: 'qq', imap_host: 'imap.qq.com', smtp_host: 'smtp.qq.com', enabled: false },
   presets: [], has_password: false, today: {}, blocked: [] };
 const handler = async (c, m, send) => {
   if (typeof m.t !== 'string' || !m.t.startsWith('mail_')) return false;

@@ -12,13 +12,23 @@ from .text import pick
 NAME = "phone-unanswered.json"
 
 
+def _page(host, turn) -> dict | None:
+    return host.hist.get(turn) if type(turn) is int and getattr(host, "hist", None) is not None else None
+
+
+def _made(page) -> int | None:
+    """When the page was made. With history off a restart gives the numbers out again, so a number alone may be another message."""
+    return (page or {}).get("ts")
+
+
 def note(host, send, sid) -> None:
     from . import provenance
     turn = getattr(send, "turn", None)
     if type(turn) is not int or not isinstance(sid, str) or provenance.normalize(getattr(send, "source", None))["kind"] != "phone":
         return
     try:
-        host.st.write_private(host.st.root / NAME, json.dumps({"turn": turn, "sid": sid, "at": time.time()}).encode())
+        host.st.write_private(host.st.root / NAME, json.dumps({"turn": turn, "sid": sid, "at": time.time(),
+                                                               "ts": _made(_page(host, turn))}).encode())
     except (OSError, AttributeError, TypeError):        # a bookkeeping note never fails the turn it is about
         host.st.log("phone_unanswered", result="unwritable")
 
@@ -40,7 +50,9 @@ def moved(host, sid) -> bool:
     if old == sid or not isinstance(old, str):
         return False
     clear(host)
-    page = host.hist.get(turn) if type(turn) is int and getattr(host, "hist", None) is not None else None
+    page = _page(host, turn)
+    if _made(page) != row.get("ts"):
+        page = None                     # not the message this note is about: say it without quoting
     from . import privacy
     said = " ".join(privacy.redact(str(((page or {}).get("src") or {}).get("text") or "")).split())
     said = said[:40] + ("…" if len(said) > 40 else "")

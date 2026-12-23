@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// P336 Settings → 安全: 「审批档位」 (安全 / 中等 / 全放行 — P552 merged the two, P556 named it 全放行) and 「设了目标就不弹窗」 — both change ONLY by the signed
+// P336 Settings → 安全: 「审批档位」 (安全 / 默认 / 全放行 — P552 merged the two, P556 named it 全放行) and 「设了目标就不弹窗」 — both change ONLY by the signed
 // `approval_set` control (never pref_set), shown only when the host lists them in `host.signed_prefs`. Plus the
 // `auto` toast for by:"full" and the activity lines for auto by level_full / goal_nocard and a parked (owner offline) card.
 // The real web client against fakehost.mjs, own headless Chromium (never :9222); 390 × 844 and 1440 × 900, zh / en,
@@ -67,7 +67,7 @@ try {
   if (CHECK) {
     const p = await paired(390, 844, 'light', 'zh', (st) => { st.approvalUnsigned = true; st.prefs.approval = { level: 'full', goal_nocard: true }; });
     await openSafety(p);
-    check(await pressed(p) === 'standard', 'unsigned full in the file → 中等 pressed');
+    check(await pressed(p) === 'standard', 'unsigned full in the file → 默认 pressed');
     check(await ev(p, `document.getElementById('set-gnc').getAttribute('aria-checked')`) === 'false', 'unsigned goal switch → off');
     await p.dispose();
   }
@@ -80,7 +80,8 @@ try {
     if (!CHECK) { await p.dispose(); continue; }
     check(!(await ev(p, `document.getElementById('set-level-row').hidden`)) && !(await ev(p, `document.getElementById('set-gnc-row').hidden`)), 'rows shown with signed_prefs ' + name);
     check(await pressed(p) === 'standard', 'default level = standard ' + name);
-    check((await ev(p, `document.getElementById('set-level-note').textContent`)).startsWith(L('中等（默认）', 'Standard (default)')), 'the selected option\'s note ' + name);
+    // the note now opens with the current rule (nothing the owner's tool may do is stopped here), not with the level's name
+    check((await ev(p, `document.getElementById('set-level-note').textContent`)).startsWith(L('Agent J 不拦工具调用', "Agent J doesn't stop tool calls")), 'the selected option\'s note ' + name);
     check(await ev(p, `document.getElementById('set-gnc').getAttribute('aria-checked')==='false'`), 'goal switch off by default ' + name);
     const bad = await ev(p, LAYOUT);
     check(!bad.length, 'layout ' + name + ' ' + bad.join(' · '));
@@ -88,7 +89,7 @@ try {
     // P552 (#325 ③) / P556: one 「全放行」 option — three options, one name, the background line
     check(await ev(p, `document.querySelectorAll('#set-level-row [data-set-level]').length`) === 3 && !(await ev(p, `!!document.querySelector('[data-set-level="full"]')`)), 'three options, no 全放行 ' + name);
     check(await ev(p, `document.querySelector('[data-set-level="harness"]').textContent`) === L('全放行', 'Full access'), 'merged option label ' + name);
-    // P556 (10-27 copy): the background paragraph moved to the docs page; 中等's one-paragraph note says it
+    // P556 (10-27 copy): the background paragraph moved to the docs page; 默认's one-paragraph note says it
     check(!(await ev(p, `!!document.getElementById('set-level-bg')`)) && (await ev(p, `document.getElementById('set-level-more').href`)).endsWith('/docs/phone/#approval-level'), 'background line → docs ' + name);
     // 安全: a short confirm; Esc cancels, nothing sent
     await click(p, '[data-set-level="safe"]');
@@ -161,8 +162,9 @@ try {
     await sleep(2500);
     // widening to the merged switch (P552): red confirm → host says passkey_required → the Face ID sheet
     await click(p, '[data-set-level="harness"]'); await waitFor(p, `!document.getElementById('confirm').hidden`); await yes();
-    // P559 naming: headless Chromium is Linux → Touch ID; Face ID only on iPhone / iPad
-    await waitFor(p, `!document.getElementById('confirm').hidden && document.getElementById('confirm-title').textContent===${JSON.stringify(L('用 Touch ID 确认', 'Confirm with Touch ID'))}`);
+    // the unlock's name follows the device (phone-env.js osOf): this 390 px page is Linux with touch = an Android phone, whose name
+    // is 「指纹或面容」 since 0284 (p0284.bio.android; it was Touch ID)
+    await waitFor(p, `!document.getElementById('confirm').hidden && document.getElementById('confirm-title').textContent===${JSON.stringify(L('用指纹或面容确认', 'Confirm with fingerprint or face'))}`);
     await sleep(250);
     writeFileSync(OUT + `7-faceid-sheet-${name}.png`, await shoot(p, ''));
     check(fake.st.approvalSets.length === 2 && !fake.st.approvalSets[1].fa, 'first widening send has no fa ' + name);
@@ -174,24 +176,24 @@ try {
     await sleep(2500);
     // goal on → Face ID sheet → 取消: nothing changes, no resend
     await click(p, '#set-gnc'); await waitFor(p, `!document.getElementById('confirm').hidden`); await yes();
-    await waitFor(p, `document.getElementById('confirm-title').textContent===${JSON.stringify(L('用 Touch ID 确认', 'Confirm with Touch ID'))}`);
+    await waitFor(p, `document.getElementById('confirm-title').textContent===${JSON.stringify(L('用指纹或面容确认', 'Confirm with fingerprint or face'))}`);
     await click(p, '#confirm-no'); await sleep(400);
     check(fake.st.approvalSets.length === 4 && (await ev(p, `window.__fa.length`)) === 1 && await ev(p, `document.getElementById('set-gnc').getAttribute('aria-checked')==='false'`), 'cancel on the Face ID sheet: nothing changes ' + name);
     // goal on → Face ID → the host says passkey_failed → the toast, switch stays off
     fake.st.approvalFaFail = true;
     await click(p, '#set-gnc'); await waitFor(p, `!document.getElementById('confirm').hidden`); await yes();
-    await waitFor(p, `document.getElementById('confirm-title').textContent===${JSON.stringify(L('用 Touch ID 确认', 'Confirm with Touch ID'))}`);
+    await waitFor(p, `document.getElementById('confirm-title').textContent===${JSON.stringify(L('用指纹或面容确认', 'Confirm with fingerprint or face'))}`);
     await yes();
-    await waitFor(p, `document.getElementById('toast').textContent.includes(${JSON.stringify(L('Touch ID 没通过，请再试一次', "Touch ID didn't go through — try again"))})`);
+    await waitFor(p, `document.getElementById('toast').textContent.includes(${JSON.stringify(L('指纹或面容没通过，请再试一次', "Fingerprint or face didn't go through — try again"))})`);
     check(await ev(p, `document.getElementById('set-gnc').getAttribute('aria-checked')==='false'`), 'passkey_failed → toast, switch stays off ' + name);
     // Face ID itself refused on the phone → the same toast, no resend
     await sleep(4300);
     await ev(p, `window.__faReject = true`);
     const before = fake.st.approvalSets.length;
     await click(p, '#set-gnc'); await waitFor(p, `!document.getElementById('confirm').hidden`); await yes();
-    await waitFor(p, `document.getElementById('confirm-title').textContent===${JSON.stringify(L('用 Touch ID 确认', 'Confirm with Touch ID'))}`);
+    await waitFor(p, `document.getElementById('confirm-title').textContent===${JSON.stringify(L('用指纹或面容确认', 'Confirm with fingerprint or face'))}`);
     await yes();
-    await waitFor(p, `document.getElementById('toast').classList.contains('on') && document.getElementById('toast').textContent.includes(${JSON.stringify(L('Touch ID 没通过', "Touch ID didn't"))})`);
+    await waitFor(p, `document.getElementById('toast').classList.contains('on') && document.getElementById('toast').textContent.includes(${JSON.stringify(L('指纹或面容没通过', "Fingerprint or face didn't"))})`);
     check(fake.st.approvalSets.length === before + 1, 'Face ID refused on the phone: no resend ' + name);
     check(!p.problems.length, 'no console errors (Face ID) ' + name + ' ' + p.problems.join(' | '));
     await p.dispose();

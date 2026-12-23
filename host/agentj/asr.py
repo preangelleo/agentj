@@ -178,8 +178,9 @@ def settings(state_dir=None) -> dict:
 def _set_setting(state_dir, **kw) -> bool:
     """Read-modify-write config.json under the state's config lock. False when the host is not initialised."""
     from .state import State, _write_private
+    from .state_present import _present
     st = State(_state_root(state_dir))
-    if not st.config_path.exists():
+    if not _present(st.config_path):
         return False
     with st.config_lock():
         cfg = st.config()

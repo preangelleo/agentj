@@ -265,6 +265,38 @@ def update(st, change) -> dict:
         return d
 
 
+STARTERS = {"terminal": "终端", "web_terminal": "网页终端", "local": "本机命令，不在终端里", "unknown": "来源不明",
+            "local:serve_off": "本机命令，主机没在运行"}
+TURNS = {"phone": "手机", "terminal": "终端", "email": "邮件", "telegram": "Telegram", "wechat": "微信", "friend": "好友",
+         "same_owner": "同主人设备", "automation": "自动化", "hook": "自动化", "system": "主机自己发起", "scheduled_task": "定时任务"}
+
+
+def starter_text(by: str | None) -> str | None:
+    """`application_ingress.starter` in words, for the activity log."""
+    if not by or not by.startswith("agent:"):
+        return STARTERS.get(by or "", by)
+    kind, role, *rest = by.split(":")[1:]
+    outside = {"group": "外来", "guest": "外来", "forward": "转发的"}.get(role, "") if kind in ("email", "telegram", "wechat") else ""
+    turn = outside + TURNS.get(kind, "来源不明的")
+    return f"Agent，{turn}这一轮" + ("，未核实" if rest else "")
+
+
+def cli_starter(st) -> str:
+    """Who runs this CLI command: the running host answers from the kernel's peer. No host: only a real terminal outside an
+    Agent is `terminal`."""
+    import sys
+    from . import ctl_auth, names
+    try:
+        res = names.ctl_call(st, {"cmd": "task_starter"}, 10)
+    except names.ServeBusy:
+        return "unknown"
+    if res is None:
+        own = sys.stdin is not None and sys.stdin.isatty() and not set(ctl_auth.AGENT_ENV) & set(os.environ)
+        return "terminal" if own else "local:serve_off"
+    by = res.get("by")
+    return by if res.get("ok") and isinstance(by, str) else "unknown"      # an older host does not know the question
+
+
 def set_enabled(st, workdir: str | None, tid: str, on: bool, by: str, tsha: str | None = None) -> dict:
     """Enable (bound to the current contract hash) or disable. `tsha` (from a phone) must equal the current hash."""
     e = find(workdir, tid)
@@ -731,7 +763,8 @@ class Scheduler:
                 return False
         return True
 
-    def request(self, tid: str, trigger: str = "manual", minute: str | None = None, *, caller_known: bool = False) -> str:
+    def request(self, tid: str, trigger: str = "manual", minute: str | None = None, *, caller_known: bool = False,
+                by: str | None = None) -> str:
         if self.current_id == tid or any(t == tid for t, _ in self.waiting):
             return self.queued.get(tid, "")
         if uncertain_run(self.st, tid):
@@ -744,6 +777,8 @@ class Scheduler:
         rec = {"run_id": rid, "id": tid, "tsha": e["tsha"], "trigger": trigger,
                "instance_id": self.instance_id, "status": "queued", "queued_at": int(time.time()),
                "report": f"{e.get('relative_dir', 'workflows/' + tid)}/reports/{name}"}
+        if by:
+            rec["by"] = by         # who asked for this run (application_ingress.starter): a record, not a permission
         on = load(self.st)["on"].get(tid) or {}
         # Only the host's authenticated phone/account enable is owner notification provenance.
         # CLI/manual/dispatch tasks remain main-session work, including an impossible-date one-shot.
@@ -782,6 +817,8 @@ class Scheduler:
         approval_review.register_task_origin(self.host,rid,tid,origin)
         self.queued[tid] = rid
         self.waiting.append((tid, trigger))
+        if by:
+            self.st.log("task_queued", id=tid, kind=trigger, by=by)
         self.wake.set()
         return rid
 
@@ -1044,8 +1081,8 @@ class Scheduler:
         res["readonly"] = research
         kind = host.agent_cfg["kind"] if host.agent_cfg else None
         note = None
-        host.activity("task_run", id=tid, title=title, trigger=trigger, mode=e["task"]["mode"])
-        host.st.log("task_run", id=tid, kind=trigger)
+        host.activity("task_run", id=tid, title=title, trigger=trigger, mode=e["task"]["mode"], by=starter_text(rec.get("by")))
+        host.st.log("task_run", id=tid, kind=trigger, **({"by": rec["by"]} if rec.get("by") else {}))
         t0 = time.monotonic()
         run_started = time.time()
         lock = host.turn_lock
@@ -1387,6 +1424,8 @@ class Scheduler:
                 raise TaskError("unsupported", fence.REASONS.get(why, why))
             argv = await asyncio.to_thread(fence.wrap, host.st, argv, wd, allow_docker=cfg.get("docker", False))
         env = fence.launch_environment(env, cfg.get("docker", False), "claude")
+        from . import quota
+        signed_in = await asyncio.to_thread(quota.signed_in, host.st, env)
         self.proc = p = await asyncio.create_subprocess_exec(*resource_policy.work_argv(argv), cwd=wd, env=env, stdin=asyncio.subprocess.PIPE,
                                                              stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
                                                              limit=agents.LINE_LIMIT, start_new_session=True)
@@ -1415,6 +1454,7 @@ class Scheduler:
                         texts.append(b["text"])
             elif ev.get("type") == "rate_limit_event" and isinstance(ev.get("rate_limit_info"), dict):
                 rate = ev["rate_limit_info"]
+                await quota.host_event(host, signed_in, rate)
             elif ev.get("type") == "result":
                 if isinstance(ev.get("result"), str):
                     last = ev["result"]

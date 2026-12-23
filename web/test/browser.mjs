@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { evalHeld } from '../../tests/lib/cdp-eval.mjs';   // a pending promise is held, never garbage-collected under us
 import { withShotGuard } from './owner-shot-guard.mjs';   // owner shots: no Fixture / example.com in the picture
 
 export const CHROMIUM = process.env.CHROMIUM || '/usr/bin/chromium';
@@ -129,7 +130,7 @@ export async function newPage(B, w, h, scheme, { ua, touch, allow = [], permissi
 }
 
 export async function evaluate(p, expr) {
-  const r = await p.send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true, userGesture: true });
+  const r = await evalHeld(p.send, { expression: expr, userGesture: true });
   if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
   return r.result.value;
 }
@@ -153,6 +154,14 @@ export async function key(p, k, { code, shift, ctrl, meta, text, type = 'both', 
 export async function tap(p, x, y) {
   await p.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
   await p.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+/** Lock the microphone as the owner does (P272): one tap, locked on release. Two things made a busy machine miss it: a second tap is
+ *  ignored only within 450 ms (relay.js DTAP_MS) and otherwise ends the take, and a press of 500 ms (PTT_MIN_MS) is a hold. So: one tap,
+ *  its two events sent back to back instead of waiting for the first one's answer. Resolves once the timer runs. */
+export async function lockMic(p, ms = 5000) {
+  const { x, y } = await rect(p, '#mic');
+  await Promise.all([p.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }), p.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })]);
+  await waitFor(p, `document.getElementById('mic').classList.contains('lock') && /^\\d+:\\d\\d$/.test(document.getElementById('pttTime').textContent)`, ms);
 }
 export async function rect(p, sel) {
   return evaluate(p, `(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height, top: r.top, left: r.left }; })()`);

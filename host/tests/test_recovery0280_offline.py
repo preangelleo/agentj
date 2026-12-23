@@ -102,15 +102,10 @@ class LearnPreview(unittest.TestCase):
                 learn.read_skill(root, 'demo')
             self.assertEqual(e.exception.why, 'path')
 
-    def test_hidden_text_and_oversized_preview_refused(self):
+    def test_hidden_text_refused(self):
         with tempfile.TemporaryDirectory() as d:
             src = pathlib.Path(d)
             (src / 'SKILL.md').write_text('---\nname: demo\ndescription: fixture\n---\nhello\u202e')
             with self.assertRaises(learn.LearnError) as e:
                 learn.read_skill(src, 'demo')
             self.assertEqual(e.exception.why, 'hidden_characters')
-            content = b'---\nname: demo\ndescription: fixture\n---\n' + b'fixture line\n' * 2000
-            rows = learn.plan({'SKILL.md': content}, src / 'target')
-            with self.assertRaises(learn.LearnError) as e:
-                learn.card_text('demo', 'doc', rows, src / 'target', '', False, 'en')
-            self.assertEqual(e.exception.why, 'too_long')

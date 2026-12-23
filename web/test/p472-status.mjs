@@ -1,24 +1,28 @@
 // P472: real status/send path, live animations, whole 390x47 top strip at each requested deadline.
+// R-0001 (js/ios-chrome.js, ARCHITECTURE "system edges"): the strip and theme-color are the fixed Sooty #141414 in every state.
+// --baseline = the same page without the root status layer: it must fail, or the samples prove nothing.
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
-import {execFileSync} from 'node:child_process';
+import {pngRgb} from './png-rgb.mjs';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
+import {retryWebkitKeygen} from './webkit-keygen.mjs';
 import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
-const pw=guardPlaywright(createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright'));
+const pw=guardPlaywright(createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const baseline=process.argv.includes('--baseline'),out='reports/qa/p472/status'+(baseline?'-baseline':'');mkdirSync(out,{recursive:true});
 const web=await startWebServer(),fake=await startFakeHost(),browser=await pw.webkit.launch();
 const rows=[],failures=[],combined=JSON.parse(readFileSync('web/public/version.json')).combined;
 try{for(const mode of ['standalone','safari','crios']){
  const ua=pw.devices['iPhone 13'].userAgent;
  const context=await browser.newContext({...pw.devices['iPhone 13'],viewport:{width:390,height:844},deviceScaleFactor:1,serviceWorkers:'block',userAgent:mode==='crios'?ua.replace(/Version\/[\d.]+/,'CriOS/131.0.6778.81'):ua});
+ await retryWebkitKeygen(context);
  await context.addInitScript(s=>{Object.defineProperty(navigator,'standalone',{get:()=>s});window.Audio=undefined;},mode==='standalone');
  const p=await context.newPage();
  await p.route('**/*',async r=>{
   const u=new URL(r.request().url());if(!['127.0.0.1','localhost'].includes(u.hostname))return r.abort();
   if(u.pathname.endsWith('.css')){
-   let css=baseline?execFileSync('git',['show','e8c22f9b0:web/public'+u.pathname],{encoding:'utf8'}):await(await r.fetch()).text();
+   let css=await(await r.fetch()).text();if(baseline)css=css.replace(/html\[data-ios="1"\]::before\{[^}]+\}/,'');
    css=css.replace(/env\(safe-area-inset-(top|bottom|left|right)(?:\s*,[^)]*)?\)/g,(_,s)=>({top:'47px',bottom:'34px',left:'0px',right:'0px'}[s]));
    return r.fulfill({contentType:'text/css',body:css});
   }return r.continue();
@@ -28,10 +32,10 @@ try{for(const mode of ['standalone','safari','crios']){
   for(const ms of targets){await p.waitForTimeout(Math.max(0,ms-(Date.now()-start)));
    const actualMs=Date.now()-start,path=`${mode}-${label}-${ms}.png`;
    const png=await p.screenshot({path:out+'/'+path,clip:{x:0,y:0,width:390,height:47}});
-   const rgb=execFileSync('magick',['png:-','-depth','8','rgb:-'],{input:png});let badPixels=0;
-   for(let i=0;i<rgb.length;i+=3)if(rgb[i]!==44||rgb[i+1]!==43||rgb[i+2]!==38)badPixels++;
+   const {rgb}=pngRgb(png);let badPixels=0;assert.equal(rgb.length,390*47*3);
+   for(let i=0;i<rgb.length;i+=3)if(rgb[i]!==20||rgb[i+1]!==20||rgb[i+2]!==20)badPixels++;
    const facts=await p.evaluate(()=>{const s=getComputedStyle(document.documentElement,'::before');return{color:s.backgroundColor,content:s.content,transition:s.transitionDuration,meta:[...document.querySelectorAll('meta[name="theme-color"]')].map(m=>m.content),state:document.body.dataset.status};});
-   const pass=badPixels===0&&facts.color==='rgb(44, 43, 38)'&&facts.content==='""'&&facts.transition==='0s'&&facts.meta.every(c=>c==='#2c2b26');
+   const pass=badPixels===0&&facts.color==='rgb(20, 20, 20)'&&facts.content==='""'&&facts.transition==='0s'&&facts.meta.every(c=>c==='#141414');
    const row={mode,label,ms,actualMs,badPixels,...facts,pass,path};rows.push(row);if(!pass)failures.push(row);
   }
  };
@@ -47,4 +51,4 @@ try{for(const mode of ['standalone','safari','crios']){
  await context.close();
 }}finally{await browser.close();await fake.stop();await web.stop()}
 writeFileSync(out+'/results.json',JSON.stringify({combined,baseline,model:'Desktop WebKit iPhone emulation, 47px substituted safe area; sample deadline is host screenshot request time, actualMs recorded; not physical iOS system/compositor evidence',rows,failures},null,2)+'\n');
-console.log(JSON.stringify({samples:rows.length,failures:failures.length,combined}));if(!baseline)assert.deepEqual(failures,[]);
+console.log(JSON.stringify({samples:rows.length,failures:failures.length,combined}));if(baseline)assert.equal(failures.length,rows.length,'without the layer every sample fails');else assert.deepEqual(failures,[]);

@@ -9,7 +9,7 @@
 // for one: {t:'news_email', email, lang} mails a 6-digit code, {t:'news_verify', email, code} confirms it (answer = a news_get read);
 // 「重新发送」 after 60 s. account_email = this host uses the account's own address → the account link. Errors stay in the row.
 import { t, lang } from './t.js';
-import { el, noticeSheet } from './ui.js';
+import { el, noticeSheet, noUndo } from './ui.js';
 import { ask1, isReady } from './session.js';
 
 export const WAIT_MS = 10000;     // the host's own cloud budget is 8 s (contract §5) — a little longer, so its answer wins the race
@@ -198,7 +198,7 @@ export function configure() {
   el('set-news').addEventListener('click', () => { toggle(); });
   // P393 #128: one form, Enter works in both fields — the visible step decides what it sends
   el('set-news-mail').addEventListener('submit', (e) => { e.preventDefault(); if (M.step === 'code') verify(); else sendCode(); });
-  el('set-news-code').addEventListener('input', (e) => {
+  noUndo(el('set-news-code')).addEventListener('input', (e) => {
     const v = e.target.value.replace(/\D/g, '').slice(0, 6);
     if (v !== e.target.value) e.target.value = v;
     if (M.note === 'invalid_code') M.note = '';

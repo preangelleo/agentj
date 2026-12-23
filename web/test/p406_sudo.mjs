@@ -34,6 +34,9 @@ for(const [lang,theme,width] of combos){
  };
  const answers=()=>got.filter(m=>m.t==='elev_answer');
  async function until(fn,ms=5000){for(let i=0;i<ms/50;i++){if(fn())return true;await sleep(50);}return false;}
+ // DESIGN_TOKENS #556: ESC puts away the notice on screen first, then what is under it. Folding the card shows one for 3 s
+ // (「已收起，没有拒绝…」), so an ESC meant for the card / the output waits until no notice is left.
+ const noticeGone=()=>waitFor(p,`!document.querySelector('#toast.on, #notice-fifo.on')`,15000);
  const p=await newPage(B,width,width===390?844:900,theme,{touch:width===390,allow:[web.url,fake.relay+'/']});P=p;
  const zh=lang==='zh';
  try{
@@ -56,7 +59,7 @@ for(const [lang,theme,width] of combos){
   await waitFor(p,`${shown} && document.getElementById('elev-run').hidden`);
   // ESC = the same collapse (P142's layer), never the deny
   await evaluate(p,`document.activeElement?.blur(); true`);
-  await key(p,'Escape');
+  await noticeGone();await key(p,'Escape');
   await waitFor(p,`!${shown} && ${strip('ask')}`);
   await sleep(200);
   assert.equal(got.length,0,'collapse / ESC while asking sends nothing (no deny)');
@@ -72,7 +75,7 @@ for(const [lang,theme,width] of combos){
   await evaluate(p,submit('right-pw'));
   assert.ok(await until(()=>answers().length===2),'second answer');
   await waitFor(p,`document.getElementById('elev-left').textContent===${JSON.stringify(zh?'执行中…':'Executing…')}`);
-  await key(p,'Escape');
+  await noticeGone();await key(p,'Escape');
   await waitFor(p,`!${shown} && ${strip('verify')}`);
   assert.equal(await txt('elev-run-text'),zh?'sudo 正在核对密码…':'sudo is checking the password…');
   await evaluate(p,`document.getElementById('elev-run-main').click(); true`);
@@ -97,7 +100,7 @@ for(const [lang,theme,width] of combos){
   await waitFor(p,`document.getElementById('elev-run-out').textContent.includes('restoring 2/3')`);
   assert.match(await txt('elev-run-note'),zh?/只有这台设备能看到/:/only this device sees it/);
   writeFileSync(`${out}/web-${lang}-${theme}-${width}-output.png`,await shoot(p,''));
-  await key(p,'Escape');
+  await noticeGone();await key(p,'Escape');
   await waitFor(p,`document.getElementById('elev-run-panel').hidden===true && ${strip('running')}`);
   assert.ok(await until(()=>got.some(m=>m.t==='elev_watch'&&m.on===false&&m.verified)),'folding sends a signed elev_watch off');
   await evaluate(p,`document.getElementById('elev-run-main').click(); true`);

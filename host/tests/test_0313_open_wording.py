@@ -81,7 +81,7 @@ class SandboxOnceCard(_CardHost):
                                    ('en', 'Sandbox unavailable; Agent J has not started: bubblewrap (bwrap) is missing', '沙箱')):
             with self.subTest(lang=lang):
                 self.host.lang = lang
-                card = self.card('SandboxOnce', {'reason': 'no_bwrap'}, batch=False, always_ask=True)
+                card = self.card('SandboxOnce', {'reason': 'no_bwrap'}, batch=False)
                 self.assertEqual(card['summary'], fence.once_card_text(lang, 'no_bwrap') + '\nSandboxOnce\n{"reason": "no_bwrap"}')
                 self.assertTrue(card['summary'].startswith(head))
                 self.assertNotIn(absent, card['summary'].split('\nSandboxOnce\n')[0])
@@ -89,7 +89,7 @@ class SandboxOnceCard(_CardHost):
 
     def test_unknown_reason_gets_the_generic_cause(self):
         self.host.lang = 'zh'
-        card = self.card('SandboxOnce', {'reason': 'something_new'}, batch=False, always_ask=True)
+        card = self.card('SandboxOnce', {'reason': 'something_new'}, batch=False)
         self.assertTrue(card['summary'].startswith('沙箱不可用，Agent J 尚未启动：隔离检查失败。\n'))
         self.assertIn('本次不隔离运行', card['summary'])
 

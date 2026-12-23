@@ -158,8 +158,11 @@ export async function runP374({ B, web, fake, out = OUT }) {
         check(await evaluate(p, `${$('set-news-sample')}.href`) === SAMPLE, 'a non-https sample_url is never used (keeps the last good one) ' + tag);
         answers.push({ ok: false, problem: 'unlinked' });
         await evaluate(p, `${$('set-news')}.click()`);
-        await waitNotice(s.unlinked);
-        check(await checked() === 'false' && await evaluate(p, `${$('toast')}.textContent`) === s.unlinked, 'unlinked on a write: reverted + notice ' + tag);
+        // 0.30.7 (chairman 11-11, ui.js settingsLine): the row's own status line says this exact sentence, so no second copy of it
+        // comes as a notice on top. The old check wanted that second copy; now: the line says it, and no notice repeats it.
+        await waitFor(p, `!${$('set-news-msg')}.hidden && ${$('set-news-msg')}.textContent===${JSON.stringify(s.unlinked)}`, 10000);
+        check(await checked() === 'false', 'unlinked on a write: reverted ' + tag);
+        check(await evaluate(p, `[...document.querySelectorAll('#toast.on, #notice-fifo.on')].every((n) => !n.textContent.includes(${JSON.stringify(s.unlinked)}))`), 'unlinked on a write: said once, in the row ' + tag);
         await noticeGone();
         check(await evaluate(p, `!${$('set-news-acct')}.hidden && ${$('set-news')}.disabled`), 'unlinked on a write: link + disabled ' + tag);
         // a write without an answer (10 s) → reverted + 「没有及时回应」

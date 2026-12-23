@@ -295,6 +295,19 @@
       ]
     },
     {
+      "path": "js/cardplace.js",
+      "line": 199,
+      "sourceSha256": "5b0da3fb7528b42b1040e4164e2ecdbf03fd8f708b31744d6fd7ca3614ede3bd",
+      "kind": "finite-layout-vars",
+      "purpose": "vr-cloud-red-touch-tail-1222 drops the removed version dialog from NOT_CARDS (its line becomes a comment); the setter and its four finite geometry keys are unchanged.",
+      "tokenNames": [
+        "--host-stage-height",
+        "--host-stage-left",
+        "--host-stage-top",
+        "--host-stage-width"
+      ]
+    },
+    {
       "path": "js/popup-layout.js",
       "line": 41,
       "sourceSha256": "fc69f57d8969cd54fbed8538b3953a606c65b5a20a200a747b5fa9e0f77b8a48",

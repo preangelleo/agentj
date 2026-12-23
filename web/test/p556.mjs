@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // P556 (chairman 10-27) Settings → 安全 → 审批档位: the third level is 「全放行」 / Full access again and it also starts the AI
 // coding tool at its widest permissions. Checks:
-//   ① three labels 安全 / 中等 / 全放行 · Safe / Standard / Full access (stored value `harness`; a released `full` = the same)
-//   ② the copy (10-27): each level is ONE plain paragraph of one or two sentences (全放行 word for word), no
+//   ① three labels 安全 / 默认 / 全放行 · Safe / Default / Full access (stored value `harness`; a released `full` = the same)
+//   ② the copy (0.33.0): each level is ONE plain paragraph, word for word, no
 //      technical words, no per-tool line / background paragraph even when the host sends host.approval.max, + 「了解更多」 → docs
 //   ③ layout at 390 and 360 px (zh / en, light / dark) and 1440: the three buttons share one row, nothing overflows, and every
 //      selected pill (::after) sits ≥ 3 px inside its group's border (::before) on every side; the group keeps off the card edge
@@ -55,22 +55,29 @@ const text = (p, id) => ev(p, `document.getElementById(${JSON.stringify(id)}).te
 const shown = (p, sel) => ev(p, `(()=>{const e=document.querySelector(${JSON.stringify(sel)});return !!e&&!e.hidden&&!!e.offsetParent;})()`);
 // what the owner reads under the three buttons: every visible note paragraph of the level row (the lapsed line excluded)
 const notes = (p) => ev(p, `[...document.querySelectorAll('#set-level-row p.setnote')].filter(e=>!e.hidden&&e.offsetParent&&!e.closest('.setunsigned')).map(e=>e.textContent)`);
+// 0.33.0, CONSTITUTION 「隧道服务提供商原则」 3 and 4 (chairman 2026-12-20/21): Agent J answers the coding tool's permission asks itself at
+// every level and stops nothing by its content, so the 10-27 words (「不再弹审批卡… 只有花钱、删除你的数据…仍要 Touch ID」) no longer hold.
+// Every level is checked word for word now — stricter than the old 「one or two sentences」, which these truthful paragraphs exceed.
 const NOTE = {
-// Desktop Linux retains its label. The mobile fixture emulates touch Linux (Android).
-  zh: { harness: '全放行：Agent J 不再弹审批卡，AI 编程工具可以直接改文件、跑命令、联网。只有花钱、删除你的数据、解绑或转移席位、密钥外发，以及有人想改动 Agent J 本身时，仍要 Touch ID。风险由你自己承担，换来最快的速度。' },
-  en: { harness: 'Full access: Agent J shows no approval cards, and the AI coding tool can change files, run commands and go online on its own. Only spending money, deleting your data, unbinding or moving a seat, sending a key out, and anyone trying to change Agent J itself still need Touch ID. You take the risk in exchange for the fastest speed.' },
+  zh: {
+    safe: '安全：Agent J 自家命令的卡都等你点，不会倒计时或批量自动批准。Agent J 不拦工具调用：AI 编程工具要问权限时，由 Agent J 代答放行并记进记录，只有它的提问会到手机。要禁止某些操作，请用该工具自己设置里的禁止规则或沙箱。',
+    standard: 'Agent J 不拦工具调用（付款、删除、读凭据也一样）：AI 编程工具要问权限时，由 Agent J 代答放行并记进记录，只有它的提问会到手机。要禁止某些操作，请用该工具自己设置里的禁止规则或沙箱。Agent J 自家命令（如送密钥、配对新设备）照常要你验证。',
+    harness: '全放行下，Agent J 自家命令也尽量不弹卡，全部记进记录；送密钥等仍要你验证，新设备配对仍需在已配对设备批准。Agent J 不拦工具调用：AI 编程工具要问权限时，由 Agent J 代答放行并记进记录，只有它的提问会到手机。要禁止某些操作，请用该工具自己设置里的禁止规则或沙箱。',
+  },
+  en: {
+    safe: 'Safe: cards for Agent J\'s own commands all wait for your tap; nothing is approved by a countdown or in a batch. Agent J doesn\'t stop tool calls: when your AI coding tool asks for permission, Agent J answers yes and logs it; only its questions reach your phone. To forbid something, use the deny rules or sandbox in that tool\'s own settings.',
+    standard: 'Agent J doesn\'t stop tool calls, payments, deletions and credential reads included: when your AI coding tool asks for permission, Agent J answers yes and logs it; only its questions reach your phone. To forbid something, use the deny rules or sandbox in that tool\'s own settings. Agent J\'s own commands, such as sending a key or pairing a new device, still ask you to verify.',
+    harness: 'Under Full access, Agent J\'s own commands skip their cards where they can, and everything is logged. Sending a key and similar steps still ask you to verify, and a new device\'s pairing still needs approval on a paired device. Agent J doesn\'t stop tool calls: when your AI coding tool asks for permission, Agent J answers yes and logs it; only its questions reach your phone. To forbid something, use the deny rules or sandbox in that tool\'s own settings.',
+  },
 };
-// c9a5623609, 0284: keep every risk word, name the device verification accurately.
-const fullNote = (lang, w) => w >= 500 ? NOTE[lang].harness :
-  NOTE[lang].harness.replace(' Touch ID', lang === 'zh' ? '指纹或面容' : ' fingerprint or face');
 /** host.approval.max changes → the next `preferences` broadcast carries it (as the real host does on every change). */
 async function setMax(p, max) {
   fake.st.approvalMax = max;
   await fake.send(fake.prefsMsg());
   await sleep(200);
 }
-const TECH = /钩子|参数|重启|全局配置|沙箱|Claude Code|Codex|harness|hook|parameter|restart|config|sandbox|danger-full-access|approval_policy/i;
-const sentences = (s) => s.split(/[。！？]|[.!?](?=\s|$)/).filter((x) => x.trim()).length;
+// 沙箱 / sandbox left this list with 0.33.0: principle 3 sends an owner who wants something forbidden to the tool's own deny rules or sandbox.
+const TECH = /钩子|参数|重启|全局配置|Claude Code|Codex|harness|hook|parameter|restart|config|danger-full-access|approval_policy/i;
 
 // ③ the layout: every .segrow in Settings (审批档位 + 外观) — one row, no overflow, the pill ≥ 3 px inside the border,
 // the group ≥ 8 px inside its card; the three level buttons ≥ 44 px tall and not wrapped.
@@ -104,10 +111,9 @@ try {
     const p = await paired(w, h, scheme, lang, (st) => { st.prefs.approval = { level: 'harness' }; st.approvalMax = structuredClone(BYPASS); });
     await openSafety(p);
     check(await ev(p, `[...document.querySelectorAll('#set-level-row [data-set-level]')].map(b=>b.dataset.setLevel+'='+b.textContent).join()`) ===
-      L('safe=安全,standard=中等,harness=全放行', 'safe=Safe,standard=Standard,harness=Full access'), 'three labels ' + name);
+      L('safe=安全,standard=默认,harness=全放行', 'safe=Safe,standard=Default,harness=Full access'), 'three labels ' + name);
     check(await ev(p, `document.querySelector('[data-set-level="harness"]').getAttribute('aria-pressed')`) === 'true', '全放行 pressed ' + name);
-    check((await text(p, 'set-level-note')).startsWith(L('全放行：Agent J 不再弹审批卡', 'Full access: Agent J shows no approval cards')), 'risk note ' + name);
-    check(JSON.stringify(await notes(p)) === JSON.stringify([fullNote(lang, w)]), 'one paragraph, word for word ' + name + ' :: ' + JSON.stringify(await notes(p)));
+    check(JSON.stringify(await notes(p)) === JSON.stringify([NOTE[lang].harness]), 'one paragraph, word for word ' + name + ' :: ' + JSON.stringify(await notes(p)));
     check(await shown(p, '#set-level-more') && (await ev(p, `document.getElementById('set-level-more').getAttribute('href')`)) === 'https://agentj.app/docs/phone/#approval-level'
       && (await text(p, 'set-level-more')) === L('了解更多', 'Learn more'), '了解更多 → docs ' + name);
     const bad = await ev(p, LAYOUT);
@@ -116,19 +122,19 @@ try {
     check(!p.problems.length, 'no console errors ' + name + ' ' + p.problems.join(' | '));
     await p.dispose();
   }
-  // 中等 selected: one short paragraph (the host still sends max) — and the layout holds with the middle pill
+  // 默认 selected: one short paragraph (the host still sends max) — and the layout holds with the middle pill
   for (const [w, h, scheme, lang] of [[390, 844, 'light', 'zh'], [360, 780, 'light', 'en'], [390, 844, 'dark', 'en']]) {
     const name = `${w}-${scheme}-${lang}`;
     const p = await paired(w, h, scheme, lang, (st) => { st.prefs.approval = { level: 'standard' }; st.approvalMax = structuredClone(BYPASS); });
     await openSafety(p);
-    check(await ev(p, `document.querySelector('[data-set-level="standard"]').getAttribute('aria-pressed')`) === 'true', '中等 pressed ' + name);
-    check((await notes(p)).length === 1, '中等 → one paragraph ' + name);
+    check(await ev(p, `document.querySelector('[data-set-level="standard"]').getAttribute('aria-pressed')`) === 'true', '默认 pressed ' + name);
+    check(JSON.stringify(await notes(p)) === JSON.stringify([NOTE[lang].standard]), '默认 → one paragraph, word for word ' + name);
     const bad = await ev(p, LAYOUT);
-    check(!bad.length, 'layout (中等) ' + name + ' :: ' + bad.join(' · '));
+    check(!bad.length, 'layout (默认) ' + name + ' :: ' + bad.join(' · '));
     writeFileSync(OUT + `2-standard-${name}.png`, await shoot(p, ''));
     await p.dispose();
   }
-  // ② every level, zh and en: one paragraph of one or two sentences (全放行: three, word for word), nothing technical;
+  // ② every level, zh and en: one paragraph, word for word, nothing technical;
   // a released `full` = the same switch → the same paragraph; the old per-tool / background paragraphs are gone from the page
   if (!BEFORE) for (const lang of ['zh', 'en']) {
     const name = `390-light-${lang}`;
@@ -141,8 +147,7 @@ try {
       const sel = lv === 'full' ? 'harness' : lv, ns = await notes(p);
       check(await ev(p, `document.querySelector('[data-set-level="${sel}"]').getAttribute('aria-pressed')`) === 'true', lv + ' pressed ' + name);
       check(ns.length === 1, lv + ' → one paragraph ' + name + ' :: ' + JSON.stringify(ns));
-      if (sel === 'harness') check(ns[0] === fullNote(lang, 390), lv + ' → the 全放行 words ' + name);
-      else check(sentences(ns[0]) <= 2, lv + ' → one or two sentences ' + name + ' :: ' + ns[0]);
+      check(ns[0] === NOTE[lang][sel], lv + ' → its own words ' + name + ' :: ' + ns[0]);
       check(!TECH.test(ns[0]), lv + ' → no technical words ' + name + ' :: ' + ns[0]);
       check(await shown(p, '#set-level-more'), lv + ' → 了解更多 ' + name);
     }

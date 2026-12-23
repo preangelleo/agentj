@@ -30,7 +30,7 @@ def rows(stores, since):
     for store in stores:
         if store is None:
             continue
-        for r in store.data.get('records', {}).values():
+        for r in list(store.data.get('records', {}).values()):     # a worker thread: serve may add one meanwhile
             if not isinstance(r, dict) or not isinstance(r.get('at'), (int, float)) or r['at'] < since:
                 continue
             result.append({'at':r['at'], 'channel':r.get('source', 'wechat'), 'id':r.get('id'),

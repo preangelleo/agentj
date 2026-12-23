@@ -21,6 +21,7 @@ import copy
 from pathlib import Path
 
 from .. import bg
+from ..state_present import _present
 from . import orders, process_evidence
 
 SOCK = "ask.sock"
@@ -145,7 +146,7 @@ class Server:
     @staticmethod
     def _generation(o):
         p = o.path / 'execution.json'
-        return json.loads(p.read_text()).get('generation') if p.exists() else None
+        return json.loads(p.read_text()).get('generation') if _present(p) else None
 
     def _live(self, meta):
         from ..codex_procs import start_token

@@ -256,6 +256,18 @@ try {
   await setIn(p, DRAFT); await ev(p, `${IN}.blur()`);
   await snap(p, 'phone-oneline-badge');
   const f = await rect(p, '.composer .field');
+  // The page reads scrollTop frames after the finger moved (native scrolling is off the main thread). Held at its first value for the
+  // whole gesture, the worst case of a busy phone: a swipe past the end of the lines still opens, one that ends short of it does not.
+  const past = await ev(p, `(() => { const i = ${IN}; i.scrollTop = 0; const v = i.scrollTop; Object.defineProperty(i, 'scrollTop', {configurable: true, get: () => v}); return i.scrollHeight - i.clientHeight; })()`);
+  check(past > 0, `the draft has lines to scroll (${past} px)`);
+  await swipe(p, f.x, f.y + 20, f.x + 2, f.y + 20 - (past + 40), 16, 320); await sleep(200);
+  check(!await fsOpen(p), `${past} + 40 px: the lines scrolled and 40 px more — not yet 56`);
+  await ev(p, `(() => { const i = ${IN}; delete i.scrollTop; i.scrollTop = 0; Object.defineProperty(i, 'scrollTop', {configurable: true, get: () => 0}); })()`);
+  await swipe(p, f.x, f.y + 20, f.x + 2, f.y + 20 - (past + 90), 16, 320); await sleep(200);
+  check(await fsOpen(p), `${past} + 90 px opens full screen though scrollTop is still read as 0`);
+  await ev(p, `(() => { const i = ${IN}; delete i.scrollTop; document.getElementById('fsExit').click(); })()`); await sleep(200);
+  await ev(p, `(() => { const i = ${IN}; i.blur(); i.scrollTop = 0; })()`); await sleep(100);
+  check(!await fsOpen(p) && await ev(p, `${IN}.value`) === DRAFT, 'closed again, words kept');
   await swipe(p, f.x, f.y, f.x + 4, f.y - 260, 16, 320);   // scrolls the box's lines to their end, then opens
   await waitFor(p, `!document.getElementById('fsEd').hidden`, 2000);
   check(true, 'a swipe up on the box opens full screen');
@@ -271,8 +283,10 @@ try {
   // double tap on blank space leaves (touch), the words stay
   const tr2 = await rect(p, '#fsText');
   const bx = tr2.left + tr2.w - 40, by = tr2.top + tr2.h - 60;
-  for (let i = 0; i < 2; i++) { await p.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: bx, y: by }] }); await p.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(80); }
-  await sleep(200);
+  // the gap is the finger's: waiting for CDP's answer to each touch (sent only once the page handled it) stretched it past a double tap
+  const touches = [];
+  for (let i = 0; i < 2; i++) { touches.push(p.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: bx, y: by }] })); await sleep(30); touches.push(p.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })); await sleep(80); }
+  await Promise.all(touches); await waitFor(p, `document.getElementById('fsEd').hidden`, 2000);
   check(!await fsOpen(p) && await ev(p, `${IN}.value`) === DRAFT, 'a double tap on blank space leaves; words kept');
   await ev(p, `document.getElementById('tFull').click()`); await sleep(150);
   check(await fsOpen(p), 'the fifth button opens it on the phone');

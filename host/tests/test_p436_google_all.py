@@ -6,7 +6,7 @@ callback). A fake gog script (token buckets, records argv/stdin) and a fake Goog
 Google: nothing here reaches the network or uses a real credential. Covered: each purpose reaches `ready`; minimum gog flags;
 token files 0600 in 0700 dirs; no token / code / e-mail in results, state or the host log (only the sha256); PKCE state
 mismatch and a repeated callback refused; YouTube resumable upload + read-back; Search Console read-only calls; uploads /
-sends never run without the owner's signed allow; disconnect removes only that purpose's grant; skill / status wording.
+sends run only inside a live request, without a card; disconnect removes only that purpose's grant; skill / status wording.
 """
 import _hermetic  # noqa: F401,I001  isolated test HOME/state before importing the host
 import asyncio
@@ -437,96 +437,57 @@ class Use(Adapter):
         from agentj import google_api
         return asyncio.run(google_api.serve(host, self.st, {"t": "google_api", **req}))
 
-    async def paired_upload(self, decision, *, read_back=False, **req):
+    async def paired_upload(self, *, read_back=False, **req):
+        """The owner's paired remote asks; the real Host.ask answers. → (result, read-back, cards seen by the phone)."""
         from agentj import application_ingress, google_api, provenance
         from _p541_device import Phone, _owner_host, finish_phone_touch
         from test_l1 import _ready
 
-        host = _owner_host(self.st, [])
+        sent = []
+        host = _owner_host(self.st, sent)
         host.agent_cfg = {"kind": "claude", "dir": str(self.work)}
-        phone = Phone(self.st)
-        session = _ready(host, phone)
+        session = _ready(host, Phone(self.st))
         request = {"t": "google_api", "op": "youtube_upload", **req}
-
-        async def send():
+        try:
             with provenance.paired_request(lambda: host._paired_live(session)):
                 with application_ingress.paired(host, session, request):
-                    return await google_api.serve(host, self.st, request)
-
-        async def card():
-            while not host.asks and not task.done():
-                await asyncio.sleep(.01)
-            self.assertFalse(task.done(), "upload must wait for a paired device decision")
-            ask, = host.asks.values()
-            return ask
-
-        with mock.patch.object(host, "ask", wraps=host.ask) as asked:
-            task = asyncio.create_task(send())
-            before = list(self.srv.calls)
-            try:
-                ask = await asyncio.wait_for(card(), 5)
-                shown = host._ask_msg(ask, session)
-                self.assertEqual(self.srv.calls, before, "no provider request before the decision")
-                if decision == "unsigned":
-                    answer = phone.answer(shown, True)
-                    del answer["sig"]
-                    await host._answer(session, answer)
-                    self.assertFalse(ask.fut.done(), "an unsigned allow cannot finish the prompt")
-                    self.assertEqual(self.srv.calls, before)
-                await host._answer(session, phone.answer(shown, decision == "allow"))
-                result = await asyncio.wait_for(task, 5)
-                readback = None
-                if read_back and result["ok"]:
-                    readback = await google_api.serve(
-                        host, self.st, {"t": "google_api", "op": "youtube_get", "id": result["id"]})
-                return result, asked.call_args_list, readback
-            finally:
-                if not task.done():
-                    task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
-                await finish_phone_touch(host)
+                    result = await asyncio.wait_for(google_api.serve(host, self.st, request), 20)
+            readback = None
+            if read_back and result["ok"]:
+                readback = await google_api.serve(
+                    host, self.st, {"t": "google_api", "op": "youtube_get", "id": result["id"]})
+            return result, readback, [o for _, o in sent if o.get("t") == "ask"] + list(host.asks)
+        finally:
+            await finish_phone_touch(host)
 
     def video(self, name="clip.mp4", n=300_000):
         p = self.work / name
         p.write_bytes(b"\x00\x00\x00\x18ftypmp42" + os.urandom(n))
         return p
 
-    def test_youtube_upload_needs_the_owner_then_resumable_and_read_back(self):
+    def test_youtube_upload_needs_a_live_request_then_resumable_and_read_back(self):
         self.full("youtube-publish")
         v = self.video()
         unframed = FakeHost(self.st, self.work, ALLOW)
         r = self.api(unframed, op="youtube_upload", file=str(v), title="P436 clip")
         self.assertEqual((r["ok"], r["why"]), (False, "application_ingress_unverified"))
         self.assertEqual(unframed.asked, [])
-        r, calls, _ = asyncio.run(self.paired_upload("deny", file=str(v), title="P436 clip", description="d"))
-        self.assertEqual((r["ok"], r["why"]), (False, "denied"))
-        self.assertNotIn("meta", self.srv.uploads, "nothing reaches YouTube without the owner's allow")
-        call, = calls
-        tool, inp = call.args
-        kw = call.kwargs
-        self.assertEqual(tool, "agentj google youtube upload")
-        self.assertEqual((kw["always_ask"], kw["grant_info"], kw["batch"]), (True, True, False))
-        self.assertIn("private", inp["summary"])
-        self.assertIn("clip.mp4", inp["summary"])
-        unsigned, _, _ = asyncio.run(self.paired_upload("unsigned", file=str(v), title="P436 clip"))
-        self.assertFalse(unsigned["ok"], "an allow without a paired device's signature does not count")
-        self.assertNotIn("meta", self.srv.uploads)
-        r, calls, g = asyncio.run(self.paired_upload("allow", read_back=True, file=str(v), title="P436 clip"))
+        self.assertNotIn("meta", self.srv.uploads, "nothing reaches YouTube without a live request")
+        r, g, cards = asyncio.run(self.paired_upload(read_back=True, file=str(v), title="P436 clip"))
         self.assertEqual((r["ok"], r["id"], r["privacy"]), (True, "VID436abc", "private"), r)
         self.assertEqual(self.srv.uploads["meta"]["status"]["privacyStatus"], "private", "default privacy = private")
         self.assertEqual(self.srv.uploads["bytes"], v.read_bytes())
         self.assertEqual(self.srv.uploads["len"], v.stat().st_size)
         self.assertEqual((g["ok"], g["video"]["privacy"], g["video"]["processing"]), (True, "private", "succeeded"))
         self.assertIn(("GET", "/youtube/v3/videos", "id=VID436abc&part=snippet%2Cstatus%2CprocessingDetails"), self.srv.calls)
-        self.assertEqual(len(calls), 1, "the read-back needs no card")
+        self.assertEqual(cards, [], "neither the upload nor the read-back needs a card")
         self.clean_everywhere(r, g)
 
-    def test_public_upload_says_so_on_the_card(self):
+    def test_public_upload_only_when_asked(self):
         self.full("youtube-publish")
-        r, calls, _ = asyncio.run(self.paired_upload("allow", file=str(self.video()), title="t", privacy="public"))
+        r, _, cards = asyncio.run(self.paired_upload(file=str(self.video()), title="t", privacy="public"))
         self.assertTrue(r["ok"], r)
-        call, = calls
-        self.assertIn("public", call.args[1]["summary"])
+        self.assertEqual(cards, [])
         self.assertEqual(self.srv.uploads["meta"]["status"]["privacyStatus"], "public")
 
     def test_upload_file_checks(self):
@@ -545,7 +506,7 @@ class Use(Adapter):
                        (self.work / "gone.mp4", "gone"), ("rel.mp4", "shape")):
             r = self.api(h, op="youtube_upload", file=str(p), title="t")
             self.assertEqual((r["ok"], r["why"]), (False, why), p)
-        self.assertEqual(h.asked, [], "a refused file never opens a card")
+        self.assertEqual(h.asked, [], "a refused file never reaches the host request")
         r = self.api(h, op="youtube_upload", file=str(self.video()), title="key ghp_" + "a1B2" * 9)
         self.assertEqual(r["why"], "secret")
 
@@ -592,7 +553,7 @@ class GogUse(Base):
         from agentj import google_api
         return asyncio.run(google_api.serve(host, self.st, {"t": "google_api", **req}))
 
-    # 0313-open ruling 11: ADR-0300 (4676679f3a) — google_api.card counts an allow only inside the live authenticated
+    # 0313-open ruling 11: ADR-0300 (4676679f3a) — an upload / send counts an allow only inside the live authenticated
     # application request (the elevate / control socket frame the CLI's request arrives in), as test_batch02610_host does.
     # Gmail send / Drive upload are not on the fingerprint list (ADR-uv-list 230e3d150f, uv_list.required): no UV.
     def framed_host(self, answer=None):
@@ -619,18 +580,17 @@ class GogUse(Base):
         super().setUp()
         self.sent = []
 
-    def test_gmail_send_needs_the_owner_and_only_gmail_send(self):
+    def test_gmail_send_needs_a_live_request_and_only_gmail_send(self):
         self.full("gmail-send")
-        no = self.framed_host({"behavior": "deny"})   # vr-card-precheck-0313: only a live request reaches the card
+        no = self.framed_host({"behavior": "deny"})   # vr-card-precheck-0313: only a live request reaches Host.ask
         r = self.api_framed(no, op="gmail_send", to=["friend.p436@example.org"], subject="Hi", body="Hello there")
         self.assertEqual(r["why"], "denied")
         self.assertFalse([c for c in self.calls() if c["argv"][-6:-4] == ["gmail", "send"] or "--body-file=-" in c["argv"]])
         self.assertEqual(no.asked[0][0], "agentj google gmail send")
-        self.assertIn("friend.p436@example.org", no.asked[0][1]["summary"])
-        self.assertIn("Hello there", no.asked[0][1]["summary"])
+        self.assertEqual(no.asked[0][1]["to"], ["friend.p436@example.org"])
         from agentj import uv_list
         self.assertFalse(uv_list.required(*no.asked[0][:2]))                   # 0313-open ruling 11: not on the list
-        self.assertEqual(r, {"ok": False, "why": "denied", "detail": "the owner did not allow it on a paired device"})
+        self.assertEqual((r["ok"], "主机没有放行" in r["detail"]), (False, True))   # never "the owner did not allow it"
         unframed = FakeHost(self.st, self.work, ALLOW)                          # ADR-0300: an allow outside the live request
         r = self.api(unframed, op="gmail_send", to=["friend.p436@example.org"], subject="Hi", body="Hello there")
         self.assertEqual((r["ok"], r["why"], unframed.asked), (False, "application_ingress_unverified", []))   # no card
@@ -667,11 +627,11 @@ class GogUse(Base):
         self.assertEqual(h.asked, [])
         doc = self.work / "notes.txt"
         doc.write_text("plain notes\n")
-        no = self.framed_host({"behavior": "deny"})   # vr-card-precheck-0313: only a live request reaches the card
+        no = self.framed_host({"behavior": "deny"})   # vr-card-precheck-0313: only a live request reaches Host.ask
         self.assertEqual(self.api_framed(no, op="drive_upload", file=str(doc))["why"], "denied")
         self.assertFalse([c for c in self.calls() if "upload" in c["argv"]])
         r = self.api(h, op="drive_upload", file=str(doc))
-        self.assertEqual((r["ok"], r["why"]), (False, "application_ingress_unverified"))   # refused before any card
+        self.assertEqual((r["ok"], r["why"]), (False, "application_ingress_unverified"))   # refused before Host.ask
         self.assertFalse([c for c in self.calls() if "upload" in c["argv"]])   # ADR-0300: no live request → no upload
         framed = self.framed_host(ALLOW)
         r = self.api_framed(framed, op="drive_upload", file=str(doc))
@@ -721,7 +681,7 @@ class GogUse(Base):
 class Wording(unittest.TestCase):
     def test_skill_and_status_no_longer_say_not_open(self):
         skill = (AJ / "skills" / "agentj-google" / "SKILL.md").read_text()
-        for w in ("仍未开放", "not authorizable yet", "未开放"):
+        for w in ("仍未开放", "not authorizable yet", "未开放", "弹卡，批准后", "opens one card", "too_long"):
             self.assertNotIn(w, skill)
         for w in ("youtube upload", "search-console", "gmail send", "--client-file", "--account"):
             self.assertIn(w, skill)

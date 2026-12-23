@@ -102,6 +102,9 @@ class Base(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(prefix='aj-relay-full-', dir=base)
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name).resolve()
+        # 1223: stop() ends the server by signal, so its atexit never runs; its temp folders go with this one
+        tmp = tempfile.TemporaryDirectory(prefix='aj-relay-tmp-')
+        self.addCleanup(tmp.cleanup)
         import pwd
         real = os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
         self.assertNotEqual(str(self.root), real)
@@ -128,7 +131,7 @@ class Base(unittest.TestCase):
                         XDG_STATE_HOME=str(self.root / 'xstate'), XDG_CACHE_HOME=str(self.root / 'cache'),
                         PATH=str(self.root / 'bin') + os.pathsep + os.environ.get('PATH', '/usr/bin:/bin'),
                         PYTHONPATH=os.pathsep.join((str(HOST), str(HERE))), AGENTJ_SKILL_LINK='off',
-                        AGENTJ_HARNESS_PREPARE='off')
+                        AGENTJ_HARNESS_PREPARE='off', TMPDIR=tmp.name)
         self.server = None
 
     def snapshot_official(self):

@@ -27,7 +27,9 @@ class FgSubagent(unittest.TestCase):
 
     def woke(self):
         send = self.n.tick(now=10_000)
-        return send is not None and "已结束" in send.text and send.by == "background_done"
+        # 1223: a sub-agent's line says it has no exit code; a shell keeps 「已结束」
+        return (send is not None and ("已结束" in send.text or "已完成，此类任务没有退出码" in send.text)
+                and send.by == "background_done")
 
     # -- Claude, the owned stream
     def tool_use(self, tid, bg=False):

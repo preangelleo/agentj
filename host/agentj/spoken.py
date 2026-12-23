@@ -19,6 +19,7 @@ the same card read twice is rewritten once (also across a restart).
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -251,6 +252,9 @@ def _run_harness(st, kind: str, system: str, stdin_text: str, model: str | None,
     if argv is None:
         return {"error": "no_tool_off"}
     argv = fenced(st, argv, str(box), env, ro)
+    if kind == "claude":
+        from . import quota
+        started, signed_in = time.time(), quota.signed_in(st, env)
     try:
         proc = subprocess.run(argv, cwd=str(box), env=env, input=stdin_text.encode(), capture_output=True,
                               timeout=TIMEOUT, start_new_session=True)
@@ -262,6 +266,8 @@ def _run_harness(st, kind: str, system: str, stdin_text: str, model: str | None,
         return {"error": "harness"}
     out = proc.stdout[:8 * 1024 * 1024].decode("utf-8", "replace")
     if kind == "claude":
+        with contextlib.suppress(Exception):
+            quota.book_output(st.root, signed_in, out, started)
         return parse_claude(out)
     if kind == "codex":
         r = PeerSessions.parse_codex(out, proc.stderr[-65536:].decode("utf-8", "replace"))

@@ -83,8 +83,9 @@ try{
     const robot=await pixels(p);assert.deepEqual(robot.slice(0,3),rgb(color),`${device} ${scheme} ${state} robot`);
     const sample=await screenshotPixel(p,join(out,`${device}-${scheme}-${state}.png`),[[3,0],[3,h-1]]);
     const chrome=await visibleBottom(p);if(device.startsWith('iphone'))assert.ok(chrome.visibleWater&&chrome.waterRect.top<=chrome.meterTop+1,'approved unknown-context floor remains visible at 5h');
-    for(const [i,px] of sample.entries())assert.deepEqual(px,device.startsWith('iphone')?(i===0?[44,43,38,255]:chrome.color):[20,20,20,255],`${device}/${scheme}/${state} safe area`);
-    assert.deepEqual(await p.locator('meta[name=theme-color]').evaluateAll(ms=>ms.map(m=>m.content)),device.startsWith('iphone')?['#2c2b26']:['#141414']);
+    // R-0001 (P593 r4): the iOS status bar is Sooty #141414 in both themes; only the bottom band follows the surface it touches.
+    for(const [i,px] of sample.entries())assert.deepEqual(px,device.startsWith('iphone')?(i===0?[20,20,20,255]:chrome.color):[20,20,20,255],`${device}/${scheme}/${state} safe area`);
+    assert.deepEqual(await p.locator('meta[name=theme-color]').evaluateAll(ms=>ms.map(m=>m.content)),['#141414','#141414']);
     results.push({device,scheme,state,robot,color,edges:sample});
    }
    await p.evaluate(()=>{document.body.dataset.conn='on';document.body.dataset.status='working';document.body.dataset.kind='';});
@@ -97,7 +98,7 @@ try{
    assert.deepEqual((await pixels(p)).slice(0,3),rgb('#335577'),'root theme variable writes repaint the robot without a status frame');
    const edges=await screenshotPixel(p,join(out,`${device}-${scheme}-custom-theme.png`),[[3,0],[3,h-1]]);
    const pageColor=await visibleBottom(p);
-   for(const [i,px] of edges.entries())assert.deepEqual(px,device.startsWith('iphone')?(i===0?[44,43,38,255]:pageColor.color):[20,20,20,255],'P459 iOS page chrome / unchanged non-iOS Sooty');
+   for(const [i,px] of edges.entries())assert.deepEqual(px,device.startsWith('iphone')?(i===0?[20,20,20,255]:pageColor.color):[20,20,20,255],'R-0001 Sooty status bar, iOS bottom follows the page / unchanged non-iOS Sooty');
    const own=readFileSync(join(PUBLIC_DIR,'brand/img/status/logo-question.png')).toString('base64');
    await p.evaluate(async({own,custom})=>{const {applyTheme}=await import('./js/theme.js');applyTheme({t:'theme',v:1,id:'p422-own',colors:{state:custom},logo:{png:own}});},{own,custom});
    assert.deepEqual((await pixels(p)).slice(0,3),rgb('#827dbd'),'custom image never tinted');
@@ -122,9 +123,9 @@ try{
  await p.locator('#qs .opt').first().waitFor({state:'visible'});await p.locator('#qs .opt').first().click();await noReload({});
  await fake.send({t:'question_done',id:'d'.repeat(32),result:'gone'});
  await p.waitForFunction(()=>document.body.dataset.sheet!=='1');
- // Double native touch locks the real fake-microphone MediaRecorder; no generated recording is uploaded.
+ // One native touch locks (P272) the real fake-microphone MediaRecorder; no generated recording is uploaded.
  const mr=await p.locator('#mic').boundingBox();const mx=mr.x+mr.width/2,my=mr.y+mr.height/2;
- for(let i=0;i<2;i++){await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:mx,y:my}]});await new Promise(r=>setTimeout(r,60));await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await new Promise(r=>setTimeout(r,100));}
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:mx,y:my}]});await new Promise(r=>setTimeout(r,60));await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
  await p.waitForFunction(async()=>!!(await import('./js/relay.js')).debug().ptt?.locked);
  await noReload({});await p.locator('#pttCancel').click();
  await p.waitForFunction(async()=>!(await import('./js/relay.js')).debug().ptt);

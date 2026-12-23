@@ -22,6 +22,7 @@
 // as off screen.
 import { t } from './t.js';
 import { isAssistSrc } from './assistsrc.js';
+import { ownerPage, ownerWords } from './phone-activity.js';
 import { RelayMD } from './md.js';
 
 export const GROUP_MAX = 8;                         // primary buttons per reply; normal replies can show secondary controls
@@ -56,7 +57,6 @@ export function onScreen(b) {
   return lines.length > 0 && lines.every((q) => [q.left + 1, (q.left + q.right) / 2, q.right - 1].every((x) => {
     const h = document.elementFromPoint(x, q.top + q.height / 2); return !!h && (h === b || b.contains(h)); }));
 }
-const OWNER = ['phone', 'telegram', 'email'];       // a page the owner wrote (the answer to the reply before it)
 const NOT_AGENT = ['sys', 'task', 'cmd', 'friend_report'];           // host-written pages: not the Agent's own words
 const SKIP = 'blockquote,pre,code,a,button,.mslot,.math,.mermaid-src,details';
 const picked = new Map();                           // page id → the words this phone sent (until the next page shows it)
@@ -70,8 +70,8 @@ function answerOf(p, pages, says) {
   let first = true;
   for (const q of pages.slice(i + 1)) {
     const s = q && q.source;
-    if (!s || !OWNER.includes(s.k)) continue;
-    const text = typeof s.text === 'string' ? s.text.trim() : '', qid = s.quote ? s.quote.id : null;
+    if (!ownerPage(q)) continue;      // only a page the owner wrote answers the reply before it
+    const text = ownerWords(q), qid = s.quote ? s.quote.id : null;
     if (says.includes(text) && (qid === p.id || (first && qid === null))) return text;
     first = false;
   }

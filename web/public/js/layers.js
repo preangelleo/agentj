@@ -28,8 +28,9 @@ const ordered=()=>{const stack=layers.filter(l=>l.on),native=nativeModal();
   // Unregistered native editors keep their existing browser cancel/close lifecycle.
   if(!stack.some(l=>l.element()===native)){let owner=nativeOwners.get(native);if(!owner){owner={element:()=>native,trap:true,rank:0,order:0,close:()=>{if(native.dispatchEvent(new Event('cancel',{cancelable:true})))native.close();}};nativeOwners.set(native,owner);}stack.push(owner);}
  }
- const inside=l=>!!native&&(native===l.element()||native.contains(l.element()));
- return stack.sort((a,b)=>Number(inside(b))-Number(inside(a))||priority(b)-priority(a)||b.order-a.order);
+ // A card inside the native dialog is drawn over it, whichever opened first. Any other layer in there (the note editor) keeps its own rank.
+ const inside=l=>native?.contains(l.element())?(native!==l.element()&&popup(l)?2:1):0;
+ return stack.sort((a,b)=>inside(b)-inside(a)||priority(b)-priority(a)||b.order-a.order);
 };
 const presentation=new WeakMap();
 let frontPopup=null;

@@ -401,7 +401,7 @@ class Service:
 
     async def card(self, wid, core, epoch):
         from . import policy_registry, tasks
-        ans = await self.host.ask(TOOL, {'summary': shown(core)}, batch=False, grant_info=True, always_ask=True,
+        ans = await self.host.ask(TOOL, {'summary': shown(core)}, batch=False, grant_info=True,
                                   require_passkey=True, ttl=CARD_TTL, _company_proposal=policy_registry.HOST_CARD)
         proof = {k: v for k, v in (ans.get('grant_info') or {}).items() if k in
                  ('rid', 'device', 'sig', 'fa', 'summary', 'kind', 'channel', 'approval_v', 'envelope')}
@@ -507,7 +507,6 @@ class Service:
             elif rec.get('grant') != row['core']['id']:
                 return {'ok': False, 'why': 'retry_unavailable'}
             digest_before, grant_before = digest(rec), digest(row)
-        from . import policy_registry
         preview = req.get('subject') if replacement else rec.get('subject') or '(legacy delivery: subject unavailable / 旧投递无主题)'
         recipients = [row['core']['binding']['primary']] + (manifest.get('cc', []) if replacement else [x['address'] for x in row['core'].get('cc_contacts', [])])
         attachments = 'none / 无' if replacement else '; '.join(f"{a['name']} ({a['size']} bytes)" for a in rec.get('attachments', [])) or 'none / 无'
@@ -518,14 +517,12 @@ class Service:
         if not application_ingress.allowed(self.host):
             return {'ok': False, 'why': 'application_ingress_unverified', 'detail': application_ingress.unverified_detail()}
         receipt = {}
-        ans = await self.host.ask('agentj mail workflow-retry', {'summary': summary}, batch=False,
-                                  always_ask=True, require_passkey=True, grant_info=True, _company_proposal=policy_registry.HOST_CARD,
-                                  _receipt=receipt)
+        ans = await self.host.ask('agentj mail workflow-retry', {'summary': summary}, batch=False, _receipt=receipt)
         if ans.get('behavior') != 'allow':
             why = receipt.get('reason') or ans.get('reason') or 'unknown'
             return {'ok': False, 'why': 'approval_not_shown' if receipt.get('approval_card_shown') is False else 'denied',
                     'approval_reason': why, 'approval_card_shown': receipt.get('approval_card_shown'),
-                    'detail': ans.get('message') or ('批准卡未获确认，邮件没有发出 / The retry was not approved; no mail was sent: ' + why)}
+                    'detail': ans.get('message') or ('主机没有受理这次补发，邮件没有发出 / The host did not admit this retry; no mail was sent: ' + why)}
         async with self.lock:
             data = await asyncio.to_thread(self.load)
             rec, current = data['deliveries'].get(key), data['grants'].get(wid)

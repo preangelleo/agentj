@@ -248,9 +248,17 @@ def gog_run(st, purpose: str, argv: list[str], timeout: float = g.PROBE_TIMEOUT,
     except OSError:
         return -1, None
     try:
-        return p.returncode, json.loads(p.stdout) if p.stdout.strip() else None
+        body = json.loads(p.stdout) if p.stdout.strip() else None
     except ValueError:
-        return p.returncode, None
+        body = None
+    if p.returncode and p.stderr.strip():
+        from .google_api import _word
+        from .google_oauth import disabled
+        said = {"error": p.stderr.decode(errors="replace")[-4000:]}
+        why = lambda d: _word(d) or disabled(d)
+        if body is None or not why(body) and why(said):        # JSON without a reason: gog may have said it only here
+            body = said
+    return p.returncode, body
 
 
 def _check(st, purpose: str) -> tuple[int, object]:

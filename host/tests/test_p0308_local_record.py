@@ -20,13 +20,15 @@ class Record(unittest.TestCase):
         self.addCleanup(os.umask,os.umask(0o022))
         self.tmp=tempfile.TemporaryDirectory(prefix='aj-local-record-');self.addCleanup(self.tmp.cleanup)
         self.root=Path(self.tmp.name)
+        # 1223: stop() ends the server by signal, so its atexit never runs; its temp folders go with this one
+        tmp=tempfile.TemporaryDirectory(prefix='aj-local-tmp-');self.addCleanup(tmp.cleanup)
         for name in ('baseline','install','work','feature'):(self.root/name).mkdir()
         (self.root/'baseline/example.py').write_text('value = 1\n')
         (self.root/'install/example.py').write_text('value = 2\n')
         (self.root/'feature/run.py').write_text('print("local feature")\n')
         self.env=os.environ.copy()
         for key in ('CLAUDECODE','CLAUDE_CODE_ENTRYPOINT','CODEX_SANDBOX','CODEX_SANDBOX_NETWORK_DISABLED','OPENCODE','AGENTJ_PERM_TOKEN','AGENTJ_PERM_SOCK','AGENTJ_FENCED'):self.env.pop(key,None)
-        self.env.update(HOME=str(self.root),AGENTJ_STATE_DIR=str(self.root/'state'),XDG_CONFIG_HOME=str(self.root/'cfg'),
+        self.env.update(HOME=str(self.root),AGENTJ_STATE_DIR=str(self.root/'state'),XDG_CONFIG_HOME=str(self.root/'cfg'),TMPDIR=tmp.name,
                         PYTHONPATH=os.pathsep.join((str(HERE.parent),str(HERE))))
         self.server=None
 

@@ -18,6 +18,7 @@ import subprocess
 import sys
 from . import elevate
 from .state import State
+from .state_present import _present
 from .text import pick
 
 TARGETS = ('sleep.target', 'suspend.target', 'hibernate.target', 'hybrid-sleep.target', 'suspend-then-hibernate.target')
@@ -210,7 +211,7 @@ def confirm_checklist(row: dict, decision_ref: str, ttl: int) -> None:
 
 
 def load(path):
-    if not path.exists():
+    if not _present(path):
         return None
     data = json.loads(path.read_text())
     if not isinstance(data, dict) or data.get('version') != 1 or data.get('system') not in ('macos', 'linux'):

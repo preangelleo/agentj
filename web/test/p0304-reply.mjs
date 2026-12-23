@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync} from 'node:fs';
-import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
 import {launch,newPage,navigate,waitState,waitFor,evaluate,sleep} from './browser.mjs';
 const out=fileURLToPath(new URL('../../../reports/qa/p0304/',import.meta.url));mkdirSync(out,{recursive:true});
-const web=await startWebServer({port:0,relayCsp:'ws://127.0.0.1:*'}),fake=await startFakeHost(),B=await launch();
+const web=await startWebServer({port:0,relayCsp:'ws://127.0.0.1:*'}),fake=await startFakeHost(),B=await launch(),labels=await newPage(B,390,900,'light');
 const fence=x=>'```agentj\n'+JSON.stringify(x)+'\n```';
-const body='[Send this](reply:Send this)\n\n'+fence({component:'confirm',title:'Choice',message:'Pick one',choices:['First','Second']})+'\n\n'+fence({component:'form',title:'Details',fields:[{id:'note',label:'Note',type:'text'}]})+'\n\n'+fence({component:'steps',title:'Progress',items:[{label:'Review',status:'active'}]})+'\n\n'+fence({component:'chart',title:'Volume',kind:'bar',items:[{label:'Today',value:4}]})+'\n\n[External](https://example.com)';
-const font='/usr/share/fonts/liberation/LiberationSans-Regular.ttf';
+const body='[Send this](reply:Send this)\n\n'+fence({component:'confirm',title:'Choice',message:'Pick one',choices:['First','Second']})+'\n\n'+fence({component:'form',title:'Details',fields:[{id:'note',label:'Note',type:'text'}]})+'\n\n'+fence({component:'steps',title:'Progress',items:[{label:'Review',status:'active'}]})+'\n\n'+fence({component:'chart',title:'Volume',kind:'bar',items:[{label:'Today',value:4}]})+'\n\n[Agent J 官网](https://agentj.app/docs)';
 // The composer stays one line tall (P412) and scrolls inside. Lines wrap at 390 px, so measure the draft line's real
 // offset with the same textarea (value up to the end of the needle), restore the value, then put that line in the box.
 async function revealDraft(p,needle){
@@ -21,8 +19,12 @@ async function revealDraft(p,needle){
 }
 async function shot(p,filename,label){
  const {data}=await p.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
- const labeled=execFileSync('magick',['png:-','-gravity','north','-background','#2c2b26','-fill','#faf9f5','-font',font,'-pointsize','16','-splice','0x32','-annotate','+0+7',label,'png:-'],{input:Buffer.from(data,'base64'),maxBuffer:24*1024*1024});
- writeFileSync(out+filename,labeled);
+ // The label band is drawn by the test's own browser on a blank page: no ImageMagick, no font file on a fixed path.
+ const labeled=await evaluate(labels,`(async()=>{const im=new Image();im.src='data:image/png;base64,${data}';await im.decode();
+  const c=document.createElement('canvas');c.width=im.width;c.height=im.height+32;const g=c.getContext('2d');
+  g.fillStyle='#2c2b26';g.fillRect(0,0,c.width,32);g.fillStyle='#faf9f5';g.font='16px sans-serif';g.textAlign='center';g.textBaseline='middle';
+  g.fillText(${JSON.stringify(label)},c.width/2,16);g.drawImage(im,0,32);return c.toDataURL('image/png').split(',')[1]})()`);
+ writeFileSync(out+filename,Buffer.from(labeled,'base64'));
 }
 try{for(const lang of ['zh','en'])for(const theme of ['light','dark'])for(const width of [390,1440]){
  fake.reset();fake.st.prefs={appearance:{language:lang,theme}};
@@ -47,7 +49,7 @@ try{for(const lang of ['zh','en'])for(const theme of ['light','dark'])for(const 
   const tag=`${lang}-${theme}-${width}`;
   await evaluate(p,`document.querySelector('#words [data-component=confirm]').scrollIntoView({block:'center'})`);await sleep(80);
   await shot(p,`reply-${tag}.png`,`${lang.toUpperCase()} / ${theme.toUpperCase()} / ${width}px / reply + confirm`);
-  for(const [name,selector] of [['confirm','[data-component=confirm]'],['form','[data-component=form]'],['steps','[data-component=steps]'],['chart','[data-component=chart]'],['external-link','a[href^="https://example.com"]']]){
+  for(const [name,selector] of [['confirm','[data-component=confirm]'],['form','[data-component=form]'],['steps','[data-component=steps]'],['chart','[data-component=chart]'],['external-link','a[href^="https://agentj.app/docs"]']]){
    await evaluate(p,`document.querySelector('#words ${selector}').scrollIntoView({block:'center'})`);await sleep(60);
    await shot(p,`sheet-${tag}-${name}.png`,`${lang.toUpperCase()} / ${theme.toUpperCase()} / ${width}px / ${name}`);
   }
@@ -59,7 +61,8 @@ try{for(const lang of ['zh','en'])for(const theme of ['light','dark'])for(const 
   await evaluate(p,`document.querySelector('#words [data-component=confirm]').scrollIntoView({block:'center'})`);
   await revealDraft(p,'Choice: Second');
   await shot(p,`sheet-${tag}-confirm-draft.png`,`${lang.toUpperCase()} / ${theme.toUpperCase()} / ${width}px / confirm draft: Choice: Second`);
-  await evaluate(p,`(()=>{const b=document.querySelectorAll('#words [data-component=confirm] button')[1];b.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',button:0}));})()`);await sleep(650);
+  await evaluate(p,`(()=>{const b=document.querySelectorAll('#words [data-component=confirm] button')[1];b.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',button:0}));})()`);
+  await waitFor(p,`(document.getElementById('input').value.match(/Choice: Second/g)?.length||0)>=2`,15000);
   assert.equal((await evaluate(p,`document.getElementById('input').value.match(/Choice: Second/g)?.length||0`)),2,'600ms hold drafts exactly once');
   await evaluate(p,`(()=>{const b=document.querySelectorAll('#words [data-component=confirm] button')[1];b.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));b.click();})()`);
   assert.equal(fake.st.says.length,before,'hold and contextmenu must not send');

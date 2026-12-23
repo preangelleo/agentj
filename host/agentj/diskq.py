@@ -14,11 +14,14 @@ in kernel state D for seconds — every phone heartbeat and the relay's auth ans
   {count} line in their place. Off the loop a line is written by the caller after everything queued for that file.
   (2026-10-14: the P142 rule "write at once until one append was slow" put the first slow append on the loop — 58.8 s.)
 - `flush` / `aflush`: the barrier — serve's shutdown and every loop's end wait for it, bounded. The control socket does
-  NOT: readers already see every renamed file, and on a thrashing disk a CLI answer must not wait for the fsync queue."""
+  NOT: readers already see every renamed file, and on a thrashing disk a CLI answer must not wait for the fsync queue.
+  One exception: `revocation_sync` syncs its two files itself (`aon_disk`): after it the CLI tells the cloud to forget this
+  host (credential_revoke.for_unlink)."""
 from __future__ import annotations
 
 import asyncio
 import collections
+import errno
 import json
 import os
 import pathlib
@@ -49,12 +52,19 @@ def write(path: pathlib.Path, data: bytes, flags: int = 0) -> None:
     loop = on_loop()
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | flags, 0o600)
     try:
-        os.write(fd, data)
-        if not loop:
-            os.fsync(fd)
-    finally:
-        os.close(fd)
-    os.replace(tmp, path)
+        try:
+            os.write(fd, data)
+            if not loop:
+                os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
     if loop:
         _submit(lambda: _sync(path))
 
@@ -84,6 +94,11 @@ def _sync(path: pathlib.Path) -> None:
             pass
         finally:
             os.close(fd)
+
+
+def sync_dir(path) -> None:
+    """Now, on this thread: the rename that put `path` in place is on the disk (a write off the loop syncs the file only)."""
+    _sync(pathlib.Path(path))
 
 
 LOOP_WAIT = 0.02       # s: the loop waits at most this long for its line to land while the disk is healthy
@@ -284,6 +299,35 @@ async def aflush(timeout: float = 30.0) -> bool:
         if not _outstanding and not _log_busy():
             return True
     return await asyncio.to_thread(flush, timeout)
+
+
+def on_disk(*paths) -> bool:
+    """These files, as every reader sees them now, are on the disk: fsync'ed here and errors count, unlike in `_sync`. A file that
+    does not exist has nothing to keep. Never on the loop (use `aon_disk`)."""
+    paths = [pathlib.Path(p) for p in paths]
+    try:
+        for p, mode in [(p, os.O_RDONLY) for p in paths] + [(d, os.O_RDONLY | os.O_DIRECTORY) for d in {p.parent for p in paths}]:
+            try:
+                fd = os.open(p, mode)
+            except FileNotFoundError:
+                continue
+            try:
+                os.fsync(fd)
+            except OSError as e:
+                if not (mode & os.O_DIRECTORY and e.errno in (errno.EINVAL, errno.ENOTSUP)):   # a file system without it
+                    raise
+            finally:
+                os.close(fd)
+    except OSError:
+        return False
+    return True
+
+
+async def aon_disk(*paths, timeout: float = 30.0) -> bool:
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(on_disk, *paths), timeout)
+    except TimeoutError:
+        return False
 
 
 def pending() -> int:

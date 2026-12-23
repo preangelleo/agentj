@@ -115,7 +115,7 @@ class Mail(Delivery):
             self.assertEqual((await self.service.control({'op':'retry','workflow_id':'story','delivery':key},os.getpid()))['why'], 'denied')
             self.ask.return_value = {'behavior':'allow'}
             self.assertTrue((await self.service.control({'op':'retry','workflow_id':'story','delivery':key},os.getpid()))['retry_once'])
-        self.assertTrue(self.ask.await_args.kwargs['require_passkey'])
+        self.assertNotIn('require_passkey', self.ask.await_args.kwargs)
         altered=copy.deepcopy(self.req)
         altered['body']='changed body'
         altered['delivery_manifest']['body_sha256']=__import__('hashlib').sha256(altered['body'].encode()).hexdigest()

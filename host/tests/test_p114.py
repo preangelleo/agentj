@@ -1,8 +1,10 @@
 """P114 (P90 design, ADR-A194): Agent J's own browser, read-only sign-in checks, the login QR card, good morning."""
 import _hermetic  # noqa: F401
 import asyncio
+import atexit
 import base64
 import datetime as dt
+import functools
 import http.server
 import json
 import os
@@ -24,8 +26,19 @@ ROOT = pathlib.Path(__file__).resolve().parents[1] / "agentj"
 def chrome_path():
     for p in (os.environ.get("AGENTJ_TEST_CHROME"), "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome"):
         if p and os.path.isfile(p) and os.access(p, os.X_OK):
-            return p
+            return _as_system(p) if browser._testing_binary(p) else p
     return None
+
+
+@functools.lru_cache(None)
+def _as_system(p):
+    """1223: agentj refuses Chrome for Testing / Playwright builds by their folder name, so a test handing that path over
+    could only fail. The same browser, started through a link of our own."""
+    d = tempfile.TemporaryDirectory(prefix="aj-chrome-")
+    atexit.register(d.cleanup)
+    link = os.path.join(d.name, "chrome")
+    os.symlink(os.path.realpath(p), link)
+    return link
 
 
 class Base(unittest.TestCase):
@@ -655,8 +668,9 @@ class RealBrowser(unittest.IsolatedAsyncioTestCase):
             target = cdp.new_tab(self.fx.origin + "/login", background=True)
             try:
                 session = cdp.attach(target)
-                end = time.monotonic() + 5
-                while cdp.location(session)[1] != "complete" and time.monotonic() < end:
+                end = time.monotonic() + 30      # what the product itself allows (browser_login.QR_WAIT)
+                # 1223: a new tab starts on about:blank, which is "complete" before the sign-in page has even been opened
+                while cdp.location(session) != (self.fx.origin + "/login", "complete") and time.monotonic() < end:
                     await asyncio.sleep(0.05)
                 call = cdp.call
 

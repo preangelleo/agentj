@@ -1209,7 +1209,7 @@ class CodexAgent(Agent):
             batch = p.get("kind") != "writeStdin" and not isinstance(p.get("networkApprovalContext"), dict)
             why = beyond_sandbox(self.thread.get("sandbox"), method, "Bash", {"command": inner}, p, None, self.cfg["dir"])
             # Beyond the Codex sandbox: the harness's own setting stands. (An Agent J --sandbox-card command requests
-            # the fixed, UV-bound FriendsTellOnce operation; its shell command never runs.)
+            # the host's fixed one-message send; its shell command never runs.)
             if why:
                 return self._refuse(rid, "Bash", inp, {"decision": "decline"}, why, _native_request=p)
             if (getattr(self.host, "peers", None) is not None and not self.research and not self.cfg.get("_workflow_ceo")

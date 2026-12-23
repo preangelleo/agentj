@@ -36,7 +36,7 @@ class ZeroCard(unittest.IsolatedAsyncioTestCase):
         return [r for r in approvals.read_log(self.st) if r["id"] == rid]
 
     def own_command(self):
-        return self.host.ask("agentj fn run", {"purpose": "fixture"}, grant_info=True, batch=False, always_ask=True,
+        return self.host.ask("agentj fn run", {"purpose": "fixture"}, grant_info=True, batch=False,
                              require_passkey=True)
 
     def fingerprint_steps(self):
@@ -72,9 +72,9 @@ class ZeroCard(unittest.IsolatedAsyncioTestCase):
         relay_in = {"request_sha256": relay_full.request_sha(spec)}
         secret_in = {"core_sha256": "c" * 64}
         self.sent.clear()
-        relay = await self.host.ask(relay_full.TOOL, relay_in, batch=False, grant_info=True, always_ask=True,
+        relay = await self.host.ask(relay_full.TOOL, relay_in, batch=False, grant_info=True,
                                     require_passkey=True)
-        secret = await self.host.ask(secret_run.TOOL, secret_in, batch=False, grant_info=True, always_ask=True,
+        secret = await self.host.ask(secret_run.TOOL, secret_in, batch=False, grant_info=True,
                                      require_passkey=True)
         self.assertEqual(self.cards(), [])
         self.assertIsNone(relay_full._verified(self.host, relay, relay_in, spec))
@@ -82,7 +82,7 @@ class ZeroCard(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(relay_full._verified(self.host, relay, relay_in, spec), "approval_used")
         forged = dict(relay, grant_info=dict(relay["grant_info"], full_access="forged"))
         self.assertEqual(relay_full._verified(self.host, forged, relay_in, spec), "fresh_owner_uv_required")
-        again = await self.host.ask(relay_full.TOOL, relay_in, batch=False, grant_info=True, always_ask=True,
+        again = await self.host.ask(relay_full.TOOL, relay_in, batch=False, grant_info=True,
                                     require_passkey=True)
         await self.host.on_approval_set(self.session, boundary.setting(self.phone, "standard"))
         self.assertEqual(relay_full._verified(self.host, again, relay_in, spec), "fresh_owner_uv_required")
@@ -98,7 +98,7 @@ class ZeroCard(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(approval_level.zero_card(self.host, "agentj tasks create"), approval_level.active_grant(self.host))
         for tool in ("agentj fn add", "agentj fn run", "agentj local relink", "agentj local record"):
             with self.subTest(tool=tool):
-                answer = await self.host.ask(tool, {"purpose": "fixture"}, grant_info=True, batch=False, always_ask=True,
+                answer = await self.host.ask(tool, {"purpose": "fixture"}, grant_info=True, batch=False,
                                              require_passkey=True)
                 self.assertEqual(answer["behavior"], "allow", answer)
                 self.assertTrue(approval_level.zero_card_proof(self.host, answer["grant_info"]))
@@ -108,8 +108,7 @@ class ZeroCard(unittest.IsolatedAsyncioTestCase):
         bare = re.compile(r"""get\(['"]uv['"]\) is not True""")
         found = sorted(f.name for f in pkg.glob("*.py")
                        for line in f.read_text().splitlines() if bare.search(line) and "zero_card_proof" not in line)
-        self.assertEqual(found, ["friends_tell_action.py", "list_approval.py"])
-        self.assertIsNone(approval_level.zero_card(self.host, "FriendsTellOnce"))
+        self.assertEqual(found, ["list_approval.py"])
 
     async def test_enable_one_uv_close_zero_uv_immediate(self):
         with mock.patch.object(self.phone.auth, "assert_", wraps=self.phone.auth.assert_) as verify:

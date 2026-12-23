@@ -225,11 +225,10 @@ s.close()
     async def test_google_ordinary_ack_does_not_supply_plaza_signature(self):
         from agentj import google_api, plaza_perms
         async def control(s, obj):
-            # YouTube upload is now a listed per-request card. Its paired decision
-            # and provider effect are covered by test_0380_ulz0's native socket journey.
-            for op in ('gmail_send', 'drive_upload'):
-                result = await google_api.card(self.h, self.st, google_api.TOOLS[op], 'Synthetic nonsecret request')
-                self.assertTrue(result['ok'], result)
+            # Uploads and sends are ordinary requests (vr-cloud-google-direct-1223): test_google_direct_1223.
+            for op in google_api.TOOLS:
+                result = await self.h.ask(google_api.TOOLS[op], {'fixture': 'Synthetic nonsecret request'}, batch=False)
+                self.assertEqual(result['behavior'], 'allow', result)
                 self.assertFalse(set(result) & {'grant_info','device','rid','sig','uv'})
             self.assertFalse(self.h.asks)
             return await plaza_perms._signed_card(self.h, 'fixture', {'items':[]}, None)

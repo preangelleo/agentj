@@ -5,7 +5,7 @@
 import { writeFileSync, mkdtempSync, truncateSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { newPage, evaluate, navigate, waitFor, waitState, key, tap, rect, swipe, sleep } from './browser.mjs';
+import { newPage, evaluate, navigate, waitFor, waitState, key, tap, rect, swipe, sleep, lockMic } from './browser.mjs';
 import { dictionaries } from '../build.mjs';
 
 const D = dictionaries();
@@ -845,7 +845,7 @@ export async function runCases({ B, web, fake, only }) {
   await C('ptt-haptic', async () => { ok(await ev(`window.__vib.some((v) => v === 12)`), 'a tick when the cancel threshold is crossed'); });
   await C('ptt-lock', async () => {
     await clearField();
-    await dblTap('#mic');
+    await intoView('#mic'); await lockMic(P);
     await wait(`document.getElementById('mic').classList.contains('lock') && document.getElementById('ptt').classList.contains('lock')`, 3000);
     ok((await ev(`getComputedStyle(document.getElementById('pttTime'), '::after').content`)).includes(T('r.ptt.locked')), 'the bubble says 已锁定');
     await captureReady();
@@ -856,7 +856,7 @@ export async function runCases({ B, web, fake, only }) {
   await C('ptt-lock-limit', async () => {
     await clearField();
     await sleep(500);
-    await dblTap('#mic');
+    await intoView('#mic'); await lockMic(P);
     await wait(`document.getElementById('mic').classList.contains('lock')`, 3000);
     await ev(`(() => { const real = performance.now.bind(performance); const t0 = real(); performance.now = () => real() + 199.5 * 60 * 1000;   /* P182: 10 × 20-minute parts */ window.__restoreNow = () => { performance.now = real; }; })()`);
     await wait(`document.getElementById('pttHint').textContent.startsWith(${JSON.stringify(T('r.ptt.left', { s: 'X', stop: '' }).split('X')[0])})`, 3000);
@@ -1423,12 +1423,9 @@ export async function runCases({ B, web, fake, only }) {
   await C('key-mic-dbltap', async () => {
     await blur(); await sleep(500);
     const r = await rect(P, '#mic');
-    for (let i = 0; i < 2; i++) {
-      await P.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: r.x, y: r.y, button: 'left', clickCount: 1 });
-      await sleep(40);
-      await P.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: r.x, y: r.y, button: 'left', clickCount: 1 });
-      await sleep(60);
-    }
+    // P272: one click locks on release (the case keeps its registered id); back to back, or a busy machine makes it a hold
+    await Promise.all([P.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: r.x, y: r.y, button: 'left', clickCount: 1 }),
+      P.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: r.x, y: r.y, button: 'left', clickCount: 1 })]);
     await wait(`document.getElementById('mic').classList.contains('lock')`, 3000);
     await captureReady();
     await sleep(1200);

@@ -29,7 +29,8 @@ KEYS = {"login": {"v", "t", "channel", "ts"}, "poll": {"v", "t", "channel", "ts"
         "seat_transfer": {"v", "t", "channel", "ts", "token_hash", "handover"},   # P547 (dashboard seat_transfer.ts KEYS)
         "seat_transfer_cancel": {"v", "t", "channel", "ts"}, "seat_transfer_status": {"v", "t", "channel", "ts"}}
 OPTIONAL = {"report": {"agent_name", "machine", "language", "language_at", "harness", "notices_v", "notice_receipts"},   # A3.2 / A1 (0.15): optional report keys
-            "seat_bind": {"arrival"}}   # P547: the new host's HMAC'd arrival (dashboard hostapi.ts OPTIONAL seat_bind)
+            "seat_bind": {"arrival"},   # P547: the new host's HMAC'd arrival (dashboard hostapi.ts OPTIONAL seat_bind)
+            "seat_leave": {"host"}}     # the binding that is left; any other one is "not found"
 # the live 0.14 dashboard (agentjarvis/dashboard/src/hostapi.ts at the 0.14 release): same KEYS, report OPTIONAL only
 # ["agent_name", "machine"] (anything else → 400 bad_request in openEnvelope, before the seq gate), and no upgrade-auth route
 # (→ the front Worker's bare `404 Not Found`, text/plain)
@@ -86,6 +87,8 @@ class FakeCP:
         # review SS-02: /v1/host/seat-leave
         self.seat_leaves: list[dict] = []      # accepted (signature-valid) seat-leave bodies
         self.leave_script: list = []           # scripted answers: "not_found" | "rate" | int (5xx)
+        self.seat_host = "h_seat"              # the host id of every seat bound here
+        self.seats_left: set[str] = set()      # host ids that left by themselves
         # A1 (0.15): the account's one language value; None = an older server (the report answer carries neither key)
         self.account_language: str | None = None
         self.account_language_at = 0
@@ -175,6 +178,9 @@ class FakeCP:
             return None, (400, {"error": "bad_request"})
         return inner, None
 
+    def host_of(self, channel: str) -> str:
+        return self.seat_host
+
     def handle(self, path: str, inner: dict):
         with self.lock:
             if path == "/v1/host/login":
@@ -253,11 +259,17 @@ class FakeCP:
                     return 429, {"error": "rate_limited"}
                 if isinstance(step, int):
                     return step, {"error": "internal"}
-                if step == "not_found" or inner["channel"] not in self.seat_channel_bound:
+                if (step == "not_found" or inner["channel"] not in self.seat_channel_bound
+                        or inner.get("host", self.host_of(inner["channel"])) != self.host_of(inner["channel"])):
+                    if step != "not_found" and inner.get("host") in self.seats_left:   # its own leave, asked again
+                        return 200, {"status": "left"}
                     return 404, {"error": "not_found"}
+                self.seats_left.add(self.host_of(inner["channel"]))
                 self.seat_channel_bound.discard(inner["channel"])
                 self.seat_bound_token.pop(inner["channel"], None)
                 return 200, {"status": "left"}
+            if path == "/v1/host/credential-revoke" and inner["channel"] not in self.seat_channel_bound:
+                return 403, {"error": "not_bound"}
             if path == "/v1/host/rename":
                 self.renames.append(inner)
                 step = self.rename_script.pop(0) if self.rename_script else None

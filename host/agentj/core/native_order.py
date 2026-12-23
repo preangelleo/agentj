@@ -21,6 +21,7 @@ from types import SimpleNamespace
 
 from .. import danger, provenance
 from ..state import State
+from ..state_present import _present
 from . import askbridge, dispatcher, orders, process_evidence
 
 
@@ -235,7 +236,7 @@ class Host:
         self.prior_tokens = {k: sum(int((r.get('tokens') or {}).get(k) or 0) for r in hist)
                              for k in ('input', 'output')}
         self.budget_path = order.path / 'native-budget.json'
-        if self.budget_path.exists():
+        if _present(self.budget_path):
             try:
                 saved = json.loads(self.budget_path.read_text())
                 if saved['active'] is not False:

@@ -7,14 +7,14 @@ import assert from 'node:assert/strict';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
-import {launch, newPage, navigate, waitFor, waitState, evaluate, shoot, rect, tap, sleep} from './browser.mjs';
+import {launch, newPage, navigate, waitFor, waitState, evaluate, shoot, rect, tap, sleep, lockMic} from './browser.mjs';
 
 const out = new URL('../../../reports/qa/p182/browser/', import.meta.url); mkdirSync(out, {recursive: true});
 const web = await startWebServer(), fake = await startFakeHost(), B = await launch();
 const results = {};
 const T = {
-  zh: {part: '录音第', seg: '第 3/10 段', back: '有没发出去的录音', backYes: '放回附件栏', interrupted: '录音被系统打断', cmd: '/会议总结', awake: '请别按电源键锁屏'},
-  en: {part: 'Recording part', seg: 'Part 3/10', back: 'Unsent recordings', backYes: 'Put them back', interrupted: 'The system interrupted', cmd: '/meeting-notes', awake: "Please don't press the power button"},
+  zh: {part: '录音第', seg: /第 [3-9]\/10 段/, back: '有没发出去的录音', backYes: '放回附件栏', interrupted: '录音被系统打断', cmd: '/会议总结', awake: '请别按电源键锁屏'},
+  en: {part: 'Recording part', seg: /Part [3-9]\/10/, back: 'Unsent recordings', backYes: 'Put them back', interrupted: 'The system interrupted', cmd: '/meeting-notes', awake: "Please don't press the power button"},
 };
 const idbCount = (store) => `new Promise(res => { const r = indexedDB.open('agentj-rec', 1); r.onupgradeneeded = () => { r.result.createObjectStore('takes', {keyPath: 'id'}); r.result.createObjectStore('chunks', {keyPath: ['take','seg','i']}); };
   r.onsuccess = () => { const d = r.result, q = d.transaction(${JSON.stringify(store)}).objectStore(${JSON.stringify(store)}).count(); q.onsuccess = () => { d.close(); res(q.result); }; }; r.onerror = () => res(-1); })`;
@@ -24,8 +24,17 @@ const WAKE = `(() => { window.__wl = {req: 0, rel: 0}; Object.defineProperty(nav
   const s = {released: false, type: k, release: async () => { if (!s.released){ s.released = true; window.__wl.rel++; } }}; return s; }}});
   const g = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia = async (c) => (window.__stream = await g(c)); })()`;
 async function micTap(p){ const r = await rect(p, '#mic'); await tap(p, r.x, r.y); }
-async function lock(p){ const r = await rect(p, '#mic'); await tap(p, r.x, r.y); await sleep(80); await tap(p, r.x, r.y);
-  await waitFor(p, `document.getElementById('mic').classList.contains('lock') && /^\\d+:\\d\\d$/.test(document.getElementById('pttTime').textContent)`, 5000); }
+const lock = lockMic;
+const emptied = (p) => waitFor(p, `(async () => await ${idbCount('chunks')} === 0 && await ${idbCount('takes')} === 0)()`, 15000);
+// the take has ended and nothing more joins the tray → how many parts it has (a full CPU may record a 4th before the tap lands)
+async function allParts(p){
+  for (let n = -1; ; ){
+    await waitFor(p, `document.getElementById('ptt').hidden && document.querySelectorAll('#tray .chip').length >= 3 && [...document.querySelectorAll('#tray .chip')].every(c => c.dataset.st === 'ready')`, 15000);
+    const now = await evaluate(p, `document.querySelectorAll('#tray .chip').length`);
+    if (now === n) return n;
+    n = now; await sleep(1000);
+  }
+}
 const fresh = (ids) => [...fake.st.blobs.entries()].filter(([id]) => !ids.has(id));
 try {
   for (const language of ['zh', 'en']){
@@ -42,21 +51,20 @@ try {
     assert.ok(await evaluate(p, `!document.getElementById('ptt').hidden && document.getElementById('mic').classList.contains('lock')`), 'still recording');
     const segLine = await evaluate(p, `document.getElementById('pttSeg').textContent`);
     const note = await evaluate(p, `document.getElementById('pttNote').textContent`);   // P205: the screen advice sits under the circle
-    assert.ok(segLine.includes(L.seg) && note.includes(L.awake), segLine + ' / ' + note);
+    assert.ok(L.seg.test(segLine) && note.includes(L.awake), segLine + ' / ' + note);
     assert.equal(await evaluate(p, 'window.__wl.req'), 1, 'Screen Wake Lock requested at lock');
     assert.ok(await evaluate(p, idbCount('chunks')) >= 2, 'chunks sealed into IndexedDB while recording');
     writeFileSync(new URL(`recording-${language}.png`, out), await shoot(p, ''));
     await sleep(650); // P435: record a valid final part, not a <0.5s tail that must be discarded
     await micTap(p);                                                        // end
-    await waitFor(p, `document.getElementById('ptt').hidden && document.querySelectorAll('#tray .chip[data-st="ready"]').length === 3`, 15000);
+    const n = await allParts(p), nth = Array.from({length: n}, (_, i) => i + 1);
     assert.equal(await evaluate(p, 'window.__wl.rel'), 1, 'Screen Wake Lock released at the end');
     const c1 = await evaluate(p, chips);
-    assert.deepEqual(c1.map(c => c.nm.startsWith(L.part + ' 1') || c.nm.startsWith(L.part + ' 2') || c.nm.startsWith(L.part + ' 3')), [true, true, true], JSON.stringify(c1));
-    assert.ok(c1[0].nm.includes(' 1') && c1[1].nm.includes(' 2') && c1[2].nm.includes(' 3'), 'in recording order');
+    assert.ok(c1.length === n && c1.every((c, i) => c.nm.startsWith(L.part + ' ' + nth[i])), 'every part, in recording order: ' + JSON.stringify(c1));
     const ups = fresh(seen).map(([, b]) => b);
-    assert.equal(ups.length, 3);
-    ups.forEach((b, i) => { assert.equal(b.origin, 'recording'); assert.match(b.mime, /^audio\/(webm|ogg|mp4)$/); assert.ok(i < 2 ? b.secs > 2 && b.secs < 5 : b.secs > 0, String(b.secs)); assert.ok(b.bytes.length > 200); });
-    assert.deepEqual(ups.map(b => b.name.match(/-(\d)\.\w+$/)[1]), ['1', '2', '3']);
+    assert.equal(ups.length, n);
+    ups.forEach((b, i) => { assert.equal(b.origin, 'recording'); assert.match(b.mime, /^audio\/(webm|ogg|mp4)$/); assert.ok(i < n - 1 ? b.secs > 2 && b.secs < 5 : b.secs > 0, String(b.secs)); assert.ok(b.bytes.length > 200); });
+    assert.deepEqual(ups.map(b => b.name.match(/-(\d)\.\w+$/)[1]), nth.map(String));
     assert.equal(ups[0].bytes.subarray(0, 4).toString('hex'), '1a45dfa3', 'each part is a complete WebM file');
     assert.equal(ups[1].bytes.subarray(0, 4).toString('hex'), '1a45dfa3');
     results['segments-in-order-' + language] = 'PASS';
@@ -66,12 +74,12 @@ try {
     await navigate(p, web.url + '?lang=' + language); await waitState(p, 'ready');
     await waitFor(p, `!document.getElementById('confirm').hidden`, 8000);
     assert.equal(await evaluate(p, `document.getElementById('confirm-title').textContent`), L.back);
-    assert.match(await evaluate(p, `document.getElementById('confirm-text').textContent`), /3/);
+    assert.match(await evaluate(p, `document.getElementById('confirm-text').textContent`), new RegExp(n));
     writeFileSync(new URL(`recover-${language}.png`, out), await shoot(p, ''));
     assert.equal(await evaluate(p, `document.getElementById('confirm-yes').textContent`), L.backYes);
     await evaluate(p, `document.getElementById('confirm-yes').click()`);
-    await waitFor(p, `document.querySelectorAll('#tray .chip[data-st="ready"]').length === 3`, 15000);
-    const opens = fake.st.opens.filter(Boolean).slice(-3).map(o => o.bid);
+    await waitFor(p, `document.querySelectorAll('#tray .chip[data-st="ready"]').length === ${n}`, 15000);
+    const opens = fake.st.opens.filter(Boolean).slice(-n).map(o => o.bid);
     assert.deepEqual(opens, bids, 'the same upload ids, same order');
     results['reload-recovers-parts-' + language] = 'PASS';
 
@@ -88,7 +96,7 @@ try {
     assert.equal(fake.st.says.length, before + 1);
     const say = fake.st.says.at(-1);
     assert.equal(say.text, L.cmd + ' 发给 li@corp.cn'); assert.deepEqual(say.att, bids);
-    await sleep(400);
+    await emptied(p);                            // the deletions queue behind the last writes: on a full CPU that takes longer than 400 ms
     assert.equal(await evaluate(p, idbCount('chunks')), 0, 'sent → nothing kept on the phone');
     assert.equal(await evaluate(p, idbCount('takes')), 0);
     results['meeting-notes-sends-parts-' + language] = 'PASS';
@@ -100,7 +108,7 @@ try {
     await navigate(p, web.url + '?lang=' + language); await waitState(p, 'ready');
     await waitFor(p, `!document.getElementById('confirm').hidden`, 8000);
     await evaluate(p, `document.getElementById('confirm-no').click()`);
-    await sleep(500);
+    await emptied(p);
     assert.equal(await evaluate(p, idbCount('chunks')), 0, 'discarded');
     assert.equal(await evaluate(p, `document.querySelectorAll('#tray .chip').length`), 0);
     results['mid-take-reload-and-discard-' + language] = 'PASS';

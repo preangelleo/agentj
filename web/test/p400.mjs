@@ -81,18 +81,21 @@ export async function runP400() {
         await step('c', async () => {
           fake.setUp(false);
           await waitState(p, 'waiting-host');
-          await waitFor(p, `!${$('offDlg')}.hidden`, 10000); await sleep(350);
-          check(!(await evaluate(p, `!!${$('offDlg')}.querySelector('a[href^="https:"]')`)), 'the card has no site link of its own (#84) ' + tag);
+          // 0.30.6: the offline card is #connDlg, up after 10 s of a down link; it has 稍后 / 立即重试 only, 紧急修复 is in Settings
+          await waitFor(p, `!${$('connDlg')}.hidden && ${$('connDlg')}.dataset.state === 'down'`, 16000); await sleep(350);
+          check(!(await evaluate(p, `!!${$('connDlg')}.querySelector('a[href^="https:"]')`)), 'the card has no site link of its own (#84) ' + tag);
           await save('offline-card');
-          await evaluate(p, `${$('offRescue')}.click()`);
-          await waitFor(p, `!${$('settings')}.hidden && ${$('offDlg')}.hidden`, 4000);
+          await evaluate(p, `${$('connLater')}.click()`);
+          await waitFor(p, `${$('connDlg')}.hidden`, 4000);
+          await evaluate(p, `${$('setBtn')}.click()`); await waitFor(p, `!${$('settings')}.hidden`, 4000);
+          await evaluate(p, `document.querySelector('[data-set-jump="set-s-rescue"]')?.click()`); await sleep(200);
           await evaluate(p, `${$('rs-support')}.scrollIntoView({block:'center'})`); await sleep(250);
-          isLink(await linkInfo(p, 'rs-support'), s.link, 'card → 紧急修复 ' + tag);
+          isLink(await linkInfo(p, 'rs-support'), s.link, 'offline → 紧急修复 ' + tag);
           await save('offline-rescue');
           await esc(p); await waitFor(p, `${$('settings')}.hidden`);
           fake.setUp(true);
           await waitState(p, 'ready');
-          await waitFor(p, `${$('offDlg')}.hidden`, 4000);
+          await waitFor(p, `${$('connDlg')}.hidden`, 4000);
         });
 
         if (w === 390) await step('d', async () => {

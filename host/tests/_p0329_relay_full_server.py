@@ -11,6 +11,7 @@ The phone answers each card per mode; `reuse` replays the first signed allow for
 approval). Fake harness binaries live in <root>/bin (PATH first); they never contact a network.
 """
 import _hermetic  # noqa
+import _ctl_sock
 import asyncio
 import contextvars
 import json
@@ -151,7 +152,7 @@ async def main():
                 if mode == 'tamper':
                     answer = phone.answer(card, True, summary=card['summary'] + ' changed')
                 await host._app(session, answer)
-    server = await asyncio.start_unix_server(host.on_ctl, path=str(st.sock_path))
+    server = await _ctl_sock.bind(host.on_ctl,st.sock_path)
     watcher = asyncio.create_task(answers())
     trig = asyncio.create_task(triggers())
     print('READY', flush=True)

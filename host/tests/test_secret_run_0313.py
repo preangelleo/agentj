@@ -353,8 +353,8 @@ class Journey(Base):
         self.assertEqual(len(self.asks), 1)
         tool, card, kw = self.asks[0]
         self.assertEqual(tool, "agentj secret run")
-        self.assertEqual((kw.get("require_passkey"), kw.get("always_ask"), kw.get("grant_info"), kw.get("batch")),
-                         (True, True, True, False))
+        self.assertEqual((kw.get("require_passkey"), kw.get("grant_info"), kw.get("batch")),
+                         (True, True, False))
         self.assertEqual(card["names"], [NAME])
         self.assertEqual(card["script"], "~/x/tts.py")
         for words in ("subfolders included, up to 4 levels deep", "node_modules", "含子目录，最深 4 层", "虚拟环境",
@@ -420,8 +420,13 @@ class Journey(Base):
         (venv / "python").symlink_to(shutil.which("python3"))
         self.assertEqual((await self.run_(".venv/bin/python", "tts.py"))["card"], True)
         self.assertEqual((await self.run_(".venv/bin/python", "tts.py"))["card"], False)
+        # really another interpreter: `python3` on PATH and sys.executable are the same file on many computers
+        other = self.root / "other-python" / "python3"
+        other.parent.mkdir()
+        other.write_text(f'#!/bin/sh\nexec "{os.path.realpath(sys.executable)}" "$@"\n')
+        other.chmod(0o755)
         (venv / "python").unlink()
-        (venv / "python").symlink_to(os.path.realpath(sys.executable))
+        (venv / "python").symlink_to(other)
         r = await self.run_(".venv/bin/python", "tts.py")
         self.assertEqual((r["status"], r["card"], len(self.asks)), ("completed", True, 5), r)
 

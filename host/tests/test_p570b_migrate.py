@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 from argparse import Namespace
 from unittest import mock
 
@@ -1216,6 +1217,9 @@ class Round3(Base):
         self.assertEqual(sysmigrate.load(self.st)["offers"], {}, "after a reinstall the card may come again")
 
 
+TAG = f"{uuid.uuid4().int % 10**9:09d}"       # `pgrep -f` sees the whole machine: only this test process's own sleeps count
+
+
 def _pids(pat):
     r = subprocess.run(["pgrep", "-f", pat], capture_output=True, text=True)
     return [int(x) for x in r.stdout.split()]
@@ -1230,25 +1234,27 @@ class _Sigterm:
     def sigterm_run(self, pat, n):
         """The scheduler's run entry as its own process; launchctl kill TERM / systemctl stop = SIGTERM to it."""
         import signal
-        import time
         self.addCleanup(self.kill_left, pat)
         p = subprocess.Popen([sys.executable, "-P", "-m", "agentj.sysmigrate", "run", "daily", str(self.st.root)],
                              stdin=subprocess.DEVNULL)
-        for _ in range(300):
-            if len(_pids(pat)) >= n:
-                break
-            time.sleep(0.05)
+        self.until(lambda: len(_pids(pat)) >= n)
         self.assertEqual(len(_pids(pat)), n, "the harness is running")
         p.send_signal(signal.SIGTERM)
         rc = p.wait(20)
-        time.sleep(0.3)
+        self.until(lambda: not _pids(pat))        # killed ones may need a moment to be reaped; a survivor fails the caller
         return rc
+
+    def until(self, ready, limit=60):
+        import time
+        end = time.monotonic() + limit
+        while not ready() and time.monotonic() < end:
+            time.sleep(0.05)
 
 
 class Round4(_Sigterm, Base):
     """Security review round 3 (M1-R2, L-f, L-a2, L-g; PoCs ~/.cache/p570b-sec/poc/test_sec_poc_r3.py) and QA round 3 L2–L6."""
-    slow = "echo QA-STARTED\nsleep 35181 &\nsleep 35182\n"
-    pat = "sleep 3518[12]"
+    slow = f"echo QA-STARTED\nsleep 35181.{TAG} &\nsleep 35182.{TAG}\n"
+    pat = rf"sleep 3518[12]\.{TAG}"
 
     def test_m1r2_sigterm_to_the_run_ends_the_harness_and_says_stopped(self):
         task(self.work, "daily")
@@ -1276,13 +1282,13 @@ class Round4(_Sigterm, Base):
             with mock.patch.object(sysmigrate, "os", NoKillpg()), \
                     mock.patch("agentj.controls.estop_state", lambda st: {"on": True}), \
                     mock.patch.object(sysmigrate.subprocess, "run", lambda a, **k: calls.append(a) or real(["true"])):
-                rc, why = sysmigrate._supervise(self.st, ["sleep", "35183"], str(self.home), dict(os.environ), None, *fds)
+                rc, why = sysmigrate._supervise(self.st, ["sleep", f"35183.{TAG}"], str(self.home), dict(os.environ), None, *fds)
         finally:
             for fd in fds:
                 os.close(fd)
         self.assertEqual(why, "stopped")
         self.assertEqual(calls[0][:4], ["taskkill", "/T", "/F", "/PID"], calls)
-        self.assertEqual(_pids("sleep 35183"), [], "p.kill() still ends the direct child")
+        self.assertEqual(_pids(rf"sleep 35183\.{TAG}"), [], "p.kill() still ends the direct child")
 
     def test_lf_the_record_keeps_the_verified_tsha(self):
         task(self.work, "daily")
@@ -1390,9 +1396,9 @@ class Round4Fence(_Sigterm, Base):
         (self.bin / "codex").write_text("#!/bin/bash\ncat > /dev/null\necho 'VERDICT: PASS fenced'\n")
         rows = sysmigrate.migrate(self.st, ["daily"], plat="linux")
         self.assertEqual(rows[0]["result"], "migrated", rows)
-        (self.bin / "codex").write_text("#!/bin/bash\ncat > /dev/null\nsetsid sleep 35191 &\nsleep 35192 &\nsleep 35193\n")
-        self.assertEqual(self.sigterm_run("sleep 3519[123]", 3), 1)
-        self.assertEqual(_pids("sleep 3519[123]"), [])
+        (self.bin / "codex").write_text(f"#!/bin/bash\ncat > /dev/null\nsetsid sleep 35191.{TAG} &\nsleep 35192.{TAG} &\nsleep 35193.{TAG}\n")
+        self.assertEqual(self.sigterm_run(rf"sleep 3519[123]\.{TAG}", 3), 1)
+        self.assertEqual(_pids(rf"sleep 3519[123]\.{TAG}"), [])
         self.assertEqual(self.last("daily")["why"], "stopped")
 
 

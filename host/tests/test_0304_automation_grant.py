@@ -69,7 +69,7 @@ class Base(_Svc):
     async def sign(self, tool, inp, **kw):
         if tool != AG.TOOL:                      # an ordinary mail card (owner turn): allow without UV
             return {"behavior": "allow"}
-        self.assertTrue(kw["always_ask"] and kw["require_passkey"] and kw["grant_info"])
+        self.assertTrue(kw["require_passkey"] and kw["grant_info"])
         self.cards.append(inp["summary"])
         summary, channel, rid = inp["summary"], self.st.config()["channel"], "request-id"
         d = approvals.shown_digest(tool, summary)

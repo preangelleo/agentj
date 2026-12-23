@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOST = HERE.parent
@@ -64,6 +65,7 @@ class Flow(unittest.TestCase):
         async def run():
             host = _owner_host(self.st, [])
             host.ask_ttl = 5
+            host.credential_revocations.sync = mock.AsyncMock(return_value=True)   # the two-ended one: test_vr_linked_host_1222
             phone = Phone(self.st, with_passkey=True)
             session = _ready(host, phone)
             server = await asyncio.start_unix_server(host.on_ctl, path=str(self.st.sock_path))

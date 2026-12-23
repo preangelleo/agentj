@@ -44,7 +44,7 @@ class UVOnly(unittest.TestCase):
                           ('agentj support', {})):
             self.assertFalse(provenance.owner_grant_required(a, tool, inp), tool)
         self.assertIsNone(google_api.refusal(a, None, 'drive_ls', {'t': 'google_api', 'op': 'drive_ls'}), 'a delegated read runs like any same-owner task')
-        self.assertIsNone(google_api.refusal(a, None, 'gmail_send', {'t': 'google_api', 'op': 'gmail_send'}), 'send still raises its own signed card later')
+        self.assertIsNone(google_api.refusal(a, None, 'gmail_send', {'t': 'google_api', 'op': 'gmail_send'}), 'a delegated send passes the turn gate; the live request frame decides')
         with mock.patch.object(application_ingress, 'allowed', return_value=False):
             gate = plaza_perms.turn_gate(host_for(a))
         self.assertEqual((gate['gated'], gate['via'], gate['otg']), (False, 'delegated', True))

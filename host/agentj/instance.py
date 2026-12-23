@@ -136,7 +136,8 @@ def apply(n: int | None, environ=None) -> int:
 
 def exists(n: int, home=None) -> bool:
     r = state_root(n, home)
-    return (r / "host_x25519.key").exists() and (r / "config.json").exists()
+    from .state_present import _present
+    return all([_present(r / "host_x25519.key"), _present(r / "config.json")])
 
 
 def numbers(home=None) -> list[int]:
@@ -256,10 +257,11 @@ def create(n: int, out=sys.stdout) -> pathlib.Path:
 def remove(n: int) -> dict:
     """Stop and delete instance n ≥ 2 (service, browser service, state, preferences). The workspace stays."""
     import shutil
+    from .state_present import _present
     if n == 1:
         raise InstanceError("实例 1 不能用这个命令删除 / instance 1 cannot be removed here")
     root = state_root(n)
-    if (root / "cloud.json").exists():
+    if _present(root / "cloud.json"):
         raise InstanceError(f"实例 {n} 还绑着账号席位：先运行 agentj --instance {n} unlink / "
                             f"instance {n} is still on an account seat: run agentj --instance {n} unlink first")
     _run(["browser", "disable"], n, check=False)

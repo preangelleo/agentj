@@ -107,6 +107,7 @@ def scan(work,values):
 
 def inventory(fd,prefix='',max_files=MAX_FILES):
     out={}
+    os.lseek(fd,0,os.SEEK_SET)  # btrfs lists a held folder as it was when opened, until it is rewound
     for name in sorted(os.listdir(fd)):
         path=relative(prefix+name);info=os.stat(name,dir_fd=fd,follow_symlinks=False)
         if stat.S_ISDIR(info.st_mode):
@@ -418,7 +419,7 @@ async def handle(host,request):
                         and (frame.kind=='terminal' or provenance.owner_intent(provenance.turn_source(actor),send)) and host.agent_cfg is cfg and all(a is b for a,b in zip(first[:3],ceiling[:3])) and first[3]==ceiling[3])
             except (task_create.Refused,OSError):return False
         input_sha=sha(encode(inp))
-        answer=await host.ask(TOOL,inp,grant_info=True,batch=False,always_ask=True,require_passkey=True)
+        answer=await host.ask(TOOL,inp,grant_info=True,batch=False,require_passkey=True)
         grant=answer.get('grant_info') or {};until=time.monotonic()+min(30,host.ask_ttl)
         from . import approval_level
         if (sha(encode(inp))!=input_sha or answer.get('behavior')!='allow' or not (grant.get('uv') is True or approval_level.zero_card_proof(host,grant)) or not grant.get('device') or not grant.get('rid') or not grant.get('sign_pub') or host.st.sign_key(grant['device'])!=grant['sign_pub']):raise Refused('fresh_owner_uv_required')

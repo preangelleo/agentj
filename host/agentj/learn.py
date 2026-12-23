@@ -1,4 +1,4 @@
-"""`/learn` — turn what worked in this conversation into a skill, written only after the owner says yes (P204, 0.21; ADR-P204,
+"""`/learn` — turn what worked in this conversation into a skill the host installs at once (P204, 0.21; ADR-P204,
 PROTOCOL §30).
 
 The owner sends `/learn [a note]` on the phone. The host hands the Agent a menu-command message (never starting with "/",
@@ -11,10 +11,11 @@ so the harness does not run a native command) that explains the existing command
    skill into `<staging>/skill/` — a document skill (SKILL.md only) or a command skill (SKILL.md + a script), by the
    rules of `agentj-commands`.
 3. `agentj learn propose <id> --name <skill>` → the host checks the files (name, size, text only, no credential, SKILL.md
-   front matter), compares them with what is installed at `<skills root>/<name>/`, and shows ONE approval card on the
-   phone: new / changed, the file list with SHA-256 prefixes, and the diff. The phone signs exactly that text (approvals.py),
-   so "allow" means these bytes. On allow the host itself writes the bytes it showed (not whatever the staging folder holds
-   by then), never deletes an installed file, and the staging folder goes; on deny / timeout nothing is written.
+   front matter), compares them with what is installed at `<skills root>/<name>/` and writes exactly the bytes it checked,
+   with no approval card: the owner's /learn is the instruction. It never deletes an installed file, first copies the files
+   it overwrites to `<state>/learn-backups/`, leaves one host.log
+   line, and the staging folder goes. Stop everything, a request that is no longer the owner's live one, an expired draft
+   or files that change meanwhile write nothing.
 4. Optional 「投稿到广场」: after it is installed, the existing plaza publish flow (`agentj plaza publish`, two privacy layers,
    its own preview + digest the owner confirms). /learn never publishes anything by itself.
 
@@ -37,15 +38,14 @@ import sys
 import time
 
 LEARN_RELEASED = False                 # 0342: skill distillation (learn_draft / learn_propose) awaits the owner decision.
-TOOL = "agentj learn"                  # the proposal card's tool name (approvals.log)
+TOOL = "agentj learn"                  # the request's name in approvals.log
 STAGING = (".agentj", "learn-staging")
+BACKUPS = "learn-backups"              # in the state directory
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
 ID = re.compile(r"[a-z0-9]{12}")
 MAX_FILES = 12
 MAX_FILE = 64 * 1024
 MAX_TOTAL = 256 * 1024
-CARD_MAX = 16000                       # the card's text; a proposal whose whole diff does not fit is refused (the owner
-                                       # signs exactly what they can read — nothing written is ever off the card)
 # Characters that can make the visible diff lie (bidi overrides / isolates, zero-width, BOM, C0 controls but \t \n \r, DEL)
 HIDDEN = re.compile("[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u061c\u180e\u200b-\u200f\u202a-\u202e"
                     "\u2060-\u2064\u2066-\u2069\ufeff\ufff9-\ufffb]")
@@ -83,10 +83,10 @@ def agent_words(arg: str, lang: str = "zh") -> str:
     note = " ".join((arg or "").split())[:500]
     if lang == "en":
         return ("〔menu command /learn〕The owner wants the reusable practice of this conversation turned into a skill. Use the existing command-skill conventions: `agentj learn draft`, distil it in an independent sub-task into the staging folder, "
-                "then `agentj learn propose` — the owner confirms the diff on the phone before anything is written."
+                "then `agentj learn propose` — the host checks the files and installs the skill at once, with no approval card."
                 + (f"\nThe owner's note: {note}" if note else ""))
     return ("〔菜单命令 /learn〕主人想把这次对话里可复用的做法沉淀成一个技能。按已有命令技能规范处理：先 `agentj learn draft`，"
-            "在独立子任务里把技能写进暂存目录，再 `agentj learn propose`——主人在手机上看过 diff 确认后才会写入。"
+            "在独立子任务里把技能写进暂存目录，再 `agentj learn propose`——主机检查文件后直接装好，不弹批准卡。"
             + (f"\n主人附加的话：{note}" if note else ""))
 
 
@@ -235,31 +235,6 @@ def plan(files: dict[str, bytes], target: pathlib.Path) -> list[dict]:
     return out
 
 
-def card_text(name: str, kind: str, rows: list[dict], target: pathlib.Path, summary: str, plaza: bool, lang: str) -> str:
-    en = lang == "en"
-    new = not target.exists()
-    head = ((f"Skill proposal: {name} ({'new' if new else 'change'}, {'command skill' if kind == 'command' else 'document skill'})"
-             if en else f"技能提案：{name}（{'新建' if new else '修改'}，{'命令型' if kind == 'command' else '文档型'}）"))
-    lines = [head]
-    if summary:
-        lines.append(summary)
-    lines.append(("Writes to " if en else "写入 ") + _tilde(target)
-                 + ((" — nothing is deleted" if en else "——不删除任何已有文件") if not new else ""))
-    for r in rows:
-        tag = {"new": "+" if en else "新", "changed": "~" if en else "改", "same": "=" if en else "同"}[r["state"]]
-        extra = f" +{r['add']} -{r['del']}" if r["state"] != "same" else ""
-        lines.append(f"[{tag}] {r['path']}{extra} · sha256 {r['sha'][:12]}")
-    if plaza:
-        lines.append("After it is installed: offer it to the plaza (its own privacy check and preview)." if en else
-                     "装好后：投稿到广场（另走隐私检查与预览，再由你确认）。")
-    head_txt = "\n".join(lines) + "\n\n"
-    diff = "\n".join(x for r in rows if r["state"] != "same" for x in r["diff"])
-    if len(head_txt) + len(diff) > CARD_MAX:
-        raise LearnError("too_long", f"the change does not fit on one card ({len(head_txt) + len(diff)} > {CARD_MAX} "
-                                     "characters): make the skill shorter or propose it in smaller steps")
-    return head_txt + diff
-
-
 def _tilde(p: pathlib.Path) -> str:
     home = os.path.expanduser("~")
     s = str(p)
@@ -267,12 +242,12 @@ def _tilde(p: pathlib.Path) -> str:
 
 
 def write_skill(files: dict[str, bytes], target: pathlib.Path) -> None:
-    """The exact bytes the card showed → `target`, each file atomically; existing files not in the proposal stay. Every
+    """The exact bytes the host checked → `target`, each file atomically; existing files not in the proposal stay. Every
     file must land inside the target's real folder (a symlinked sub-folder or file is refused); the temporary file is
     created O_EXCL | O_NOFOLLOW. An existing file keeps its mode; a new script is 0755, anything else 0644."""
     _target_paths(files, target)
     # Directory descriptors keep replacement races from redirecting a write through
-    # a symlink. Existing files not in the signed proposal are never removed.
+    # a symlink. Existing files not in the proposal are never removed.
     for rel, b in files.items():
         dst = target / rel
         parent = _directory(dst.parent, create=True)
@@ -296,6 +271,29 @@ def write_skill(files: dict[str, bytes], target: pathlib.Path) -> None:
             os.close(parent)
 
 
+def backup(root: pathlib.Path, rows: list[dict], target: pathlib.Path, lid: str) -> pathlib.Path | None:
+    """Before an installed skill is overwritten: the files about to change, byte for byte → `<state>/learn-backups/<name>-<time>-<id>/`
+    (0700, outside every skills folder). None = nothing installed changes. Kept until the owner deletes it."""
+    changed = [r["path"] for r in rows if r["state"] == "changed"]
+    if not changed:
+        return None
+    out = root.resolve() / BACKUPS / f"{target.name}-{time.strftime('%Y%m%d-%H%M%S')}-{lid}"
+    for rel in changed:
+        src = target / rel
+        data, mode = _read_regular(src), stat.S_IMODE(src.lstat().st_mode)
+        parent = _directory((out / rel).parent, create=True)
+        try:
+            fd = os.open(src.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+                os.fchmod(stream.fileno(), mode & 0o700)
+        finally:
+            os.close(parent)
+    return out
+
+
 # ------------------------------------------------------------------ serve side
 class Learner:
     """Owned by serve.Host: one /learn at a time (`agentj learn …` over capability.sock)."""
@@ -304,18 +302,6 @@ class Learner:
         self.host = host
         self.cur: dict | None = None        # {"id", "dir", "at", "note"}
         self.waiting = False
-        self._proposal = None
-
-    def authorize(self, capability, tool_input):
-        """Host.ask admission only; neither a tool name nor JSON can mint this identity."""
-        current = self._proposal
-        if current is None or capability is not current[0] or tool_input != current[1]:
-            return False
-        try:
-            current[2]()
-        except (OSError, LearnError):
-            return False
-        return True
 
     def lang(self) -> str:
         from . import preference_values as preferences
@@ -389,32 +375,48 @@ class Learner:
             raise LearnError("pending", "a skill proposal or draft is already active")
         if h.stopped():
             raise LearnError("stopped", "Stop everything is on")
-        if not h._approvers():
-            raise LearnError("no_device", "no paired phone that can sign")
         summary = " ".join(str(req.get("summary") or "").split())[:300]
         if HIDDEN.search(summary):
             raise LearnError("hidden_characters", "--summary: invisible / direction-changing characters are not allowed")
-        plaza = bool(req.get("plaza"))
-        self.waiting = True                  # before the first await: two overlapping proposes never both reach the phone
+        self.waiting = True                  # before the first await: two overlapping proposes never both write
         try:
-            draft = dict(self.cur)
-            if time.time() >= draft["at"] + DRAFT_TTL:
-                raise LearnError("expired", "draft expired; create a fresh draft")
-            src = pathlib.Path(draft["dir"]) / "skill"
-            files = await asyncio.to_thread(read_skill, src, name)
-            kind_h = (h.agent_cfg or {}).get("kind")
-            target = skills_root(kind_h) / name
-            rows = await asyncio.to_thread(plan, files, target)
-            if all(r["state"] == "same" for r in rows):
-                self.waiting = False
-                self._drop(lid)
-                return {"result": "same", "path": str(target)}
-            kind = "command" if any(r != "SKILL.md" for r in files) else "doc"
-            lang = req.get("lang") if req.get("lang") in ("zh", "en") else self.lang()
-            text = card_text(name, kind, rows, target, summary, plaza, lang)
-        except BaseException:
+            return await self._install(dict(self.cur), lid, name, summary, bool(req.get("plaza")))
+        finally:
             self.waiting = False
-            raise
+
+    async def _install(self, draft, lid, name, summary, plaza):
+        from . import application_ingress
+        h = self.host
+        expires = draft["at"] + DRAFT_TTL
+        if time.time() >= expires:
+            raise LearnError("expired", "draft expired; create a fresh draft")
+        src = pathlib.Path(draft["dir"]) / "skill"
+        target = skills_root((h.agent_cfg or {}).get("kind")) / name
+        files = await asyncio.to_thread(read_skill, src, name)
+        rows = await asyncio.to_thread(plan, files, target)
+
+        def recheck():
+            if (h.stopped() or (getattr(h, "stopping", None) is not None and h.stopping.is_set())
+                    or self.cur != draft or time.time() >= expires):
+                raise LearnError("expired", "proposal expired or stopped")
+            if not application_ingress.allowed(h):
+                raise LearnError("application_ingress_unverified", application_ingress.unverified_detail())
+
+        def failed(e, refused=False):
+            reason = getattr(e, "why", None) or type(e).__name__
+            h.st.log("learn_write_failed", id=lid, name=name, why=reason)
+            return {"result": "refused" if refused or reason == "application_ingress_unverified" else "failed", "name": name,
+                    "why": reason, "detail": str(e)[:200]}
+
+        if all(r["state"] == "same" for r in rows):
+            try:
+                recheck()                    # nothing to write, but a dead or stopped request may not end the draft either
+            except LearnError as e:
+                return failed(e)
+            self._drop(lid)
+            h.st.log("learn_unchanged", id=lid, name=name, count=len(files))
+            return {"result": "same", "path": str(target)}
+
         def identity(path):
             # Every existing ancestor is pinned, including the staging root and destination root.
             out = []
@@ -427,95 +429,33 @@ class Learner:
                                 (st.st_size, st.st_mtime_ns, st.st_ctime_ns) if stat.S_ISREG(st.st_mode) else None))
             return out
 
-        try:
-            return await self._review(req, lid, name, files, target, rows, text, kind, plaza, draft, src, identity)
-        except BaseException:
-            self.waiting = False
-            self._proposal = None
-            raise
-
-    async def _review(self, req, lid, name, files, target, rows, text, kind, plaza, draft, src, identity):
-        h = self.host
-        source_identity = identity(src)
-        target_identity = identity(target)
-        file_identity = {rel: identity(src / rel) for rel in files}
-        target_files = {rel: identity(target / rel) for rel in files}
-        expires = min(draft["at"] + DRAFT_TTL, time.time() + 5 * h.ask_ttl)
-
-        def validate():
-            if (h.stopped() or (getattr(h, "stopping", None) is not None and h.stopping.is_set())
-                    or self.cur != draft or time.time() >= expires):
-                raise LearnError("expired", "proposal expired or stopped")
-            self._base()  # detects a replaced staging ancestor
-            if (identity(src) != source_identity or identity(target) != target_identity
-                    or {rel: identity(src / rel) for rel in files} != file_identity
-                    or {rel: identity(target / rel) for rel in files} != target_files
-                    or read_skill(src, name) != files or plan(files, target) != rows):
-                raise LearnError("changed", "staging or destination changed after review")
-
-        validate()
+        def pinned():
+            return ([identity(p) for p in (src, target)],
+                    {rel: (identity(src / rel), identity(target / rel)) for rel in files})
+        before = pinned()
         digest = hashlib.sha256(json.dumps({k: sha(v) for k, v in files.items()}, sort_keys=True).encode()).hexdigest()
-        capability = object()
-        card_input = {"learn": lid, "name": name, "digest": digest, "card": text,
-                      "source": str(src), "target": str(target), "expires": expires,
-                      "source_identity": source_identity, "file_identity": file_identity,
-                      "target_identity": target_identity, "target_files": target_files}
-        # The paired signature covers the shown digest, so bind ALL input metadata
-        # (full file hashes, paths, inode/device identities, expiry) into that text.
-        binding = {k: v for k, v in card_input.items() if k != "card"}
-        text += "\n\nProposal SHA-256: " + hashlib.sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest()
-        if len(text) > CARD_MAX or len(text.encode()) > 23000:
-            raise LearnError("too_long", "the complete bound proposal does not fit on one card")
-        card_input["card"] = text
-        self._proposal = (capability, dict(card_input), validate)
-        self.host.activity("learn_propose", text=f"{name} ({len(files)})")
-        self.host.st.log("learn_propose", id=lid, count=len(files))
-
-        async def card() -> dict:
-            try:
-                ans = await h.ask(TOOL, card_input, batch=False, require_passkey=True,
-                                  grant_info=True, always_ask=True, ttl=max(0.01, expires - time.time()),
-                                  _learn_proposal=capability)
-            except BaseException:
-                self.waiting = False
-                raise
-            finally:
-                self._proposal = None
-            info = ans.get("grant_info") or {}
-            if (ans.get("behavior") != "allow" or not info.get("device") or info.get("inherited")
-                    or info["device"] not in h._approvers() or not info.get("sign_pub")
-                    or h.st.sign_key(info["device"]) != info["sign_pub"] or h.stopped()):
-                self.waiting = False
-                self._drop(lid)
-                self.host.activity("learn_declined", text=name)
-                return {"result": "declined", "name": name}
-            try:
-                # No await between final source/target/estop check and bounded writes.
-                validate()
-                write_skill(files, target)
-            except (OSError, LearnError) as e:
-                self.waiting = False
-                self.host.st.log("learn_write_failed", id=lid, why=type(e).__name__)
-                return {"result": "failed", "name": name, "detail": str(e)[:200]}
-            self.waiting = False
-            self._drop(lid)
-            self.host.st.log("learn_applied", id=lid, device=info["device"], count=len(files))
-            self.host.activity("learn_applied", text=f"{name} → {_tilde(target)}")
-            return {"result": "applied", "name": name, "path": str(target), "kind": kind, "plaza": plaza,
-                    "files": sorted(files)}
-
-        if req.get("wait", True):
-            return await card()
-        task = asyncio.ensure_future(card())
-
-        def told(t):
-            if t.cancelled() or t.exception() is not None or h.agent is None or h.stopped():
-                return
-            from .capability import ReadBackSend
-            with contextlib.suppress(Exception):
-                h.agent.submit(ReadBackSend(result_note(t.result(), self.lang())))
-        task.add_done_callback(told)
-        return {"result": "shown", "name": name, "ttl": int(5 * h.ask_ttl)}
+        why = saved = None
+        try:
+            ans = await h.ask(TOOL, {"learn": lid, "name": name, "digest": digest, "summary": summary}, batch=False)
+            if ans.get("behavior") != "allow":
+                why = ans.get("reason") or "denied"
+                raise LearnError(why, application_ingress.unverified_detail() if why == "application_ingress_unverified"
+                                 else ans.get("message") or "")
+            # No await between this final source / target / stop check and the bounded writes.
+            recheck()
+            self._base()                     # detects a replaced staging ancestor
+            if pinned() != before or read_skill(src, name) != files or plan(files, target) != rows:
+                raise LearnError("changed", "staging or destination changed after the check")
+            saved = backup(h.st.root, rows, target, lid)      # no copy, no overwrite
+            write_skill(files, target)
+        except (OSError, LearnError) as e:
+            return failed(e, bool(why))
+        self._drop(lid)
+        kept = {"backup": str(saved)} if saved else {}
+        h.st.log("learn_applied", id=lid, name=name, count=len(files), **({"backup": saved.name} if saved else {}))
+        h.activity("learn_applied", text=f"{name} → {_tilde(target)}")
+        return {"result": "applied", "name": name, "path": str(target), **kept, "plaza": plaza, "files": sorted(files),
+                "kind": "command" if any(r != "SKILL.md" for r in files) else "doc"}
 
     async def handle(self, req: dict) -> dict:
         t = req.get("t")
@@ -539,7 +479,7 @@ class Learner:
                 if not self.cur or (lid and lid != self.cur["id"]):
                     return {"result": "none"}
                 if self.waiting:
-                    raise LearnError("pending", "the proposal is on the phone; the owner decides")
+                    raise LearnError("pending", "the proposal is being written")
                 self._drop(self.cur["id"])
                 return {"result": "discarded"}
             if t == "learn_status":
@@ -549,26 +489,6 @@ class Learner:
         except OSError as e:
             return LearnError("files_changed", type(e).__name__).out()
         return {"result": "refused", "why": "shape", "detail": "t: learn_draft | learn_propose | learn_discard | learn_status"}
-
-
-def result_note(res: dict, lang: str) -> str:
-    r = res.get("result")
-    if lang == "en":
-        head = "[Agent J system note, not the owner's words] Your /learn proposal: " + str(r) + ". "
-        if r == "applied":
-            return head + (f"Installed at {res.get('path')}. "
-                           + ("It is a command skill: run it once on a harmless input. " if res.get("kind") == "command" else "")
-                           + "Tell the owner in one short message how to use it. "
-                           + ("The owner asked to offer it to the plaza: use the existing privacy review and separately approved plaza publish flow." if res.get("plaza") else
-                              "Ask once whether to offer it to the plaza."))
-        return head + ("Nothing was written; ask the owner what to change." if r == "declined" else str(res.get("detail") or ""))
-    head = "〔Agent J 系统提示，不是主人说的话〕你的 /learn 技能提案结果：" + str(r) + "。"
-    if r == "applied":
-        return head + (f"已装到 {res.get('path')}。"
-                       + ("这是命令型技能：用无害输入跑一次验证。" if res.get("kind") == "command" else "")
-                       + "用一句话告诉主人怎么用。"
-                       + ("主人要投稿到广场：沿已有隐私审查与单独确认的 plaza publish 流程走。" if res.get("plaza") else "问一次要不要投稿到广场。"))
-    return head + ("什么都没写入；问主人要改什么。" if r == "declined" else str(res.get("detail") or ""))
 
 
 # ------------------------------------------------------------------ CLI (runs as the Agent, usually inside the fence)
@@ -583,8 +503,7 @@ def cmd_learn(a) -> int:
     if sub == "draft":
         res = _client({"t": "learn_draft", "note": " ".join(a.note or []), "pages": a.pages}, timeout=30)
     elif sub == "propose":
-        res = _client({"t": "learn_propose", "id": a.id, "name": a.name, "summary": a.summary or "", "plaza": a.plaza,
-                       "wait": not a.no_wait}, timeout=700)
+        res = _client({"t": "learn_propose", "id": a.id, "name": a.name, "summary": a.summary or "", "plaza": a.plaza}, timeout=700)
     elif sub == "discard":
         res = _client({"t": "learn_discard", "id": a.id}, timeout=15)
     else:
@@ -594,22 +513,22 @@ def cmd_learn(a) -> int:
 
 
 def add_parser(sub) -> None:
-    p = sub.add_parser("learn", help="/learn：把这次对话的做法沉淀成技能（手机确认 diff 后才写入）/ distil a skill, written after the owner confirms")
+    p = sub.add_parser("learn", help="/learn：把这次对话的做法沉淀成技能（主机检查后直接写入，不弹卡）/ distil a skill; the host checks and writes it, no card")
     ps = p.add_subparsers(dest="learn_cmd", required=True)
     x = ps.add_parser("draft", help="建暂存目录 + context.md（主人附加的话 + 最近几页对话）/ staging folder + context")
     x.add_argument("note", nargs="*", help="主人附加的话 / the owner's note")
     x.add_argument("--pages", type=int, default=CONTEXT_PAGES)
     x.add_argument("--json", action="store_true")
-    x = ps.add_parser("propose", help="把暂存的技能做成一张 diff 卡发到手机 / one diff card on the phone")
+    x = ps.add_parser("propose", help="检查暂存的技能并直接装好 / check the staged skill and install it")
     x.add_argument("id")
     x.add_argument("--name", required=True, help="技能名（小写、数字、-）/ the skill's folder name")
     x.add_argument("--summary", help="一句话说明它做什么 / one line: what it does")
     x.add_argument("--plaza", action="store_true", help="主人想装好后投稿到广场 / the owner wants to offer it to the plaza")
-    x.add_argument("--no-wait", action="store_true", help="不等主人确认就返回（结果之后作为系统提示送回）/ return at once")
+    x.add_argument("--no-wait", action="store_true", help="旧版参数，已无作用（现在直接返回结果）/ older flag, no effect: the result comes back directly")
     x.add_argument("--json", action="store_true")
     x = ps.add_parser("discard", help="丢弃暂存的草稿 / drop the draft")
     x.add_argument("id", nargs="?")
     x.add_argument("--json", action="store_true")
-    x = ps.add_parser("status", help="有没有草稿、卡是否在手机上 / draft and card state")
+    x = ps.add_parser("status", help="有没有草稿、是否正在写入 / draft and write state")
     x.add_argument("--json", action="store_true")
     p.set_defaults(fn=lambda a: sys.exit(cmd_learn(a)))

@@ -15,7 +15,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
-import {launch, newPage, navigate, waitFor, waitState, evaluate, shoot, rect, tap, key, sleep} from './browser.mjs';
+import {launch, newPage, navigate, waitFor, waitState, evaluate, shoot, rect, tap, key, sleep, lockMic} from './browser.mjs';
 import {wavBytes} from '../public/js/wav.js';
 
 const out = process.env.AJ_P375_VOICE_OUT || fileURLToPath(new URL('../../../reports/qa/p346/', import.meta.url)); mkdirSync(out, {recursive: true});
@@ -45,8 +45,7 @@ async function setState(p, st, kind, custom){
     if (${JSON.stringify(custom || '')}) b.style.setProperty('--c-working', ${JSON.stringify(custom || '')}); else b.style.removeProperty('--c-working'); })()`);
   await sleep(350);   // the .25 s background transition
 }
-async function lock(p){ const r = await rect(p, '#mic'); await tap(p, r.x, r.y); await sleep(80); await tap(p, r.x, r.y);
-  await waitFor(p, `document.getElementById('mic').classList.contains('lock') && /^\\d+:\\d\\d$/.test(document.getElementById('pttTime').textContent)`, 5000); }
+const lock = lockMic;
 async function clickEl(p, sel){ const r = await rect(p, sel); await tap(p, r.x, r.y); }
 const gone = `document.getElementById('ptt').hidden && !document.body.classList.contains('recblur')`;
 const sent = (S) => S.fake.st.says.filter((x) => (x.text || '').includes(WORDS)).length;

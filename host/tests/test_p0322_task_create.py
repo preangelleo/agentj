@@ -1,4 +1,4 @@
-"""Actual CLI child -> kernel owner-terminal frame -> UDS Host -> signed UV -> atomic files."""
+"""Actual CLI child -> kernel owner-terminal frame -> UDS Host -> atomic files, never a card."""
 import _hermetic  # noqa
 import copy
 import fcntl
@@ -27,7 +27,9 @@ class Create(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(prefix='aj-tc-');self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name);(self.root/'outside').mkdir()
-        self.env=os.environ.copy()
+        # 1223: stop() ends the server by signal, so its atexit never runs; its temp folders go with this one
+        tmp=tempfile.TemporaryDirectory(prefix='aj-tc-tmp-');self.addCleanup(tmp.cleanup)
+        self.env={**os.environ,'TMPDIR':tmp.name}
         for key in ('CLAUDECODE','CLAUDE_CODE_ENTRYPOINT','CODEX_SANDBOX','CODEX_SANDBOX_NETWORK_DISABLED','OPENCODE','AGENTJ_PERM_TOKEN','AGENTJ_PERM_SOCK','AGENTJ_FENCED'):
             self.env.pop(key,None)
         self.env.update(HOME=str(self.root),AGENTJ_STATE_DIR=str(self.root/'state'),XDG_CONFIG_HOME=str(self.root/'config'),
@@ -73,33 +75,21 @@ class Create(unittest.TestCase):
         from agentj.state import State
         return State(self.root/'state')
 
-    def test_transfer_cli_signed_uv_binds_contract_and_writes_informational_limit_once(self):
+    def test_transfer_cli_writes_informational_limit_once_without_card(self):
         self.start();r=self.cli(contract(True));self.assertEqual(r.returncode,0,r.stdout+r.stderr)
-        card=json.loads((self.root/'cards.json').read_text())[0]
-        self.assertTrue(card['passkey_required']);self.assertIn('1200.50',card['summary'])
         row=tasks.find(str(self.root/'work'),'new-work');self.assertFalse(row['problems'])
         body=(self.root/'work/new-work/PROMPT.md').read_text();self.assertIn('1200.50 USDT',body)
-        self.assertIn('not enforced',body)
+        self.assertIn('not enforced',body);self.assertNotIn('approved',body.lower());self.assertNotIn('批准',body)
         self.assertNotEqual(self.cli(contract(True)).returncode,0)
-        self.assertEqual(len(json.loads((self.root/'cards.json').read_text())),1)
-
-    def test_denied_missing_uv_unsigned_revoked_wrong_digest_leave_no_task(self):
-        for mode in ('deny','no_uv','unsigned','revoke','wrong_hash','timeout'):
-            with self.subTest(mode=mode):
-                self.start(mode);r=self.cli(contract(True));self.assertNotEqual(r.returncode,0)
-                self.assertFalse((self.root/'work/new-work').exists());self.stop()
-                # fresh isolated host keys and state for each transport journey
-                import shutil
-                for name in ('state','work','cards.json'):
-                    p=self.root/name
-                    if p.is_dir():shutil.rmtree(p)
-                    elif p.exists():p.unlink()
+        self.assertFalse((self.root/'cards.json').exists())
 
     def test_unverified_nonterminal_source_cannot_create_even_ordinary(self):
-        self.start();r=self.cli(contract(),tty=False);self.assertNotEqual(r.returncode,0)
+        self.start()
+        for value in (contract(),contract(True)):
+            r=self.cli(value,tty=False);self.assertNotEqual(r.returncode,0)
         self.assertFalse((self.root/'work/new-work').exists());self.assertFalse((self.root/'cards.json').exists())
 
-    def test_root_symlink_swap_during_uv_never_writes_outside(self):
+    def test_root_symlink_swap_during_checks_never_writes_outside(self):
         self.start('root_swap');r=self.cli(contract(True));self.assertNotEqual(r.returncode,0)
         self.assertFalse((self.root/'outside/new-work').exists());self.assertFalse((self.root/'old-work/new-work').exists())
 
@@ -171,13 +161,13 @@ class Create(unittest.TestCase):
                         if p.is_dir():shutil.rmtree(p)
                         elif p.exists():p.unlink()
 
-    def test_later_enable_uses_existing_path_without_reapproving_financial_declaration(self):
+    def test_later_enable_uses_existing_path_without_a_card(self):
         self.start();r=self.cli(contract(True));self.assertEqual(r.returncode,0,r.stdout+r.stderr)
         r=subprocess.run([sys.executable,'-m','agentj.cli','tasks','enable','new-work'],env=self.env,
                          capture_output=True,text=True,timeout=10)
         self.assertEqual(r.returncode,0,r.stdout+r.stderr)
         self.assertTrue(tasks.rows(self.server_state(),str(self.root/'work'))[0]['enabled'])
-        self.assertEqual(len(json.loads((self.root/'cards.json').read_text())),1)
+        self.assertFalse((self.root/'cards.json').exists())
 
     def test_old_enable_record_cannot_activate_new_same_contract_creation(self):
         for mode in ('allow','armed_stage_swap','armed_published_swap'):
@@ -199,7 +189,7 @@ class Create(unittest.TestCase):
                     self.assertFalse(any(row['enabled'] for row in tasks.rows(self.server_state(),str(self.root/'work'))))
                     self.assertEqual(tasks.load(self.server_state())['on'],before)
                     self.assertEqual(((old/'task.json').read_bytes(),(old/'PROMPT.md').read_bytes()),old_bytes)
-                    self.assertEqual(len(json.loads((self.root/'cards.json').read_text())),1)
+                    self.assertFalse((self.root/'cards.json').exists())
                 finally:
                     self.stop()
                     import shutil
@@ -279,10 +269,10 @@ class Create(unittest.TestCase):
                         if p.is_dir():shutil.rmtree(p)
                         elif p.exists():p.unlink()
 
-    def test_uv_does_not_survive_native_write_ceiling_downgrade(self):
+    def test_native_write_ceiling_downgrade_during_checks_creates_nothing(self):
         self.start('drop_write');r=self.cli(contract(True));self.assertNotEqual(r.returncode,0)
         self.assertFalse((self.root/'work/new-work').exists())
 
-    def test_thread_replacement_during_uv_is_not_the_original_creation_context(self):
+    def test_thread_replacement_during_checks_is_not_the_original_creation_context(self):
         self.start('replace_thread');r=self.cli(contract(True));self.assertNotEqual(r.returncode,0)
         self.assertFalse((self.root/'work/new-work').exists())

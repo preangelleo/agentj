@@ -13,11 +13,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from agentj import claude_inbound as inbound, preferences, cli
 from agentj.state import State
 from agentj.serve import Host, Session
+from _testtmp import TEST_TMP   # a long TMPDIR puts the state sockets past the AF_UNIX limit
 
 class Defaults(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
-        self.home = Path(self.tmp.name)/'workspace'; self.home.mkdir()
+        self.tmp = tempfile.TemporaryDirectory(dir=TEST_TMP); self.addCleanup(self.tmp.cleanup)
+        self.home =Path(self.tmp.name)/'workspace'; self.home.mkdir()
         env = patch.dict(os.environ, {'HOME': str(Path(self.tmp.name)), 'CLAUDE_CONFIG_DIR': str(self.home/'cc'),
               'XDG_CONFIG_HOME': str(self.home/'config'), 'AGENTJ_STATE_DIR': str(self.home/'st')})
         env.start(); self.addCleanup(env.stop)

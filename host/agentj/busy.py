@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import signal
 import contextlib
+import copy
 from collections import deque
 import json
 import os
@@ -834,7 +835,10 @@ def delivery_status(it, code):
     path = Path(it["report"])
     if not path.is_absolute():
         base = it.get("cwd") or os.getcwd()
-        if base.startswith("~"):      # stored redacted (~/…): the wrapper itself runs in that folder
+        from .privacy import redact
+        if it.get("pid") == os.getpid() and base == redact(clean(os.getcwd(), META_LIMITS["cwd"])):
+            base = os.getcwd()        # the wrapper itself: "cwd" is stored redacted, a random folder name can be gone from it
+        elif base.startswith("~"):      # stored redacted (~/…): the wrapper itself runs in that folder
             base = os.getcwd() if os.getcwd().endswith(base[1:]) else os.path.expanduser(base)
         path = Path(base) / path
     try:
@@ -865,13 +869,22 @@ def write_finished(root, it, code):
     _write_private(d / (_safe(it["key"]) + ".json"), data)
 
 
+_RECEIPTS: dict = {}       # receipt path → (file identity, item): a receipt waiting to be collected is parsed and redacted once
+
+
 def finished_items(root):
+    global _RECEIPTS
     d = items_dir(root) / "finished"
-    out = []
+    out, read = [], {}
     for p in sorted(d.glob("*.json"))[:256]:
         try:
             info = p.lstat()
             if not stat.S_ISREG(info.st_mode) or info.st_size > RECEIPT_MAX:
+                continue
+            sig, old = (info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns), _RECEIPTS.get(str(p))
+            if old is not None and old[0] == sig:
+                read[str(p)] = old
+                out.append(copy.deepcopy(old[1]))
                 continue
             v = json.loads(p.read_text())
             if not isinstance(v, dict) or not isinstance(v.get("key"), str):
@@ -888,9 +901,11 @@ def finished_items(root):
                 it["log_tail"] = redact(v["log_tail"], paths=True)[-2048:]
             it["ended"] = v.get("ended") if isinstance(v.get("ended"), (int, float)) else time.time()
             it["exit_code"] = v.get("exit_code") if type(v.get("exit_code")) is int else None
+            read[str(p)] = (sig, copy.deepcopy(it))
             out.append(it)
         except (OSError, ValueError, TypeError):
             continue
+    _RECEIPTS = read
     return out
 
 
@@ -1147,6 +1162,8 @@ class Board:
         if harness:
             it["harness"] = harness
         it.update(task_meta(meta))
+        if meta.get("agent") or (old or {}).get("agent") or ":th:" in str(key) or ":s:" in str(key):
+            it["agent"] = True      # a sub-agent: no exit code by nature
         if isinstance(meta.get("pid"), int):
             it["pid"] = meta["pid"]
         if old:
@@ -1276,7 +1293,7 @@ class Board:
             key = f"{scope}:{sid}:{aid or uuid.uuid4().hex}"
             self.start(key, who_of(typ), "temp",
                        (match or {}).get("desc") or typ, session=f"{scope}:{sid}",
-                       harness="claude", model=ev.get("model"), cwd=ev.get("cwd"), role=typ)
+                       harness="claude", model=ev.get("model"), cwd=ev.get("cwd"), role=typ, agent=True)
             self.native_status(key, "running")
             if (match or {}).get("tool_id"):
                 self._alias(f"{scope}:{sid}:tu:{match['tool_id']}", f"{scope}:{sid}:{aid}")
@@ -1331,7 +1348,7 @@ class Board:
         if typ == "subagent":
             role = clean(t.get("agent_type"), WHO_MAX)
             self.start(key, who_of(role), "temp", t.get("description") or role, session=f"{scope}:{sid}",
-                       harness="claude", role=role or None, late=late)
+                       harness="claude", role=role or None, late=late, agent=True)
         else:                                  # "shell" (run_in_background Bash) and anything newer: labelled by its description
             if typ == "shell" and wait_loop(t.get("command")):
                 return key  # polling is part of the Agent turn, never a worker/result
@@ -1363,7 +1380,7 @@ class Board:
                 if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") in AGENT_TOOLS:
                     inp = b.get("input") if isinstance(b.get("input"), dict) else {}
                     self.start(f"{scope}:tu:{clean(b.get('id'), 80)}", who_of(inp.get("subagent_type")), "temp",
-                               inp.get("description") or inp.get("subagent_type") or "", session=scope, role=inp.get("subagent_type"))
+                               inp.get("description") or inp.get("subagent_type") or "", session=scope, role=inp.get("subagent_type"), agent=True)
         elif t == "user" and not ev.get("parent_tool_use_id"):
             blocks = [b for b in (ev.get("message") or {}).get("content") or []
                       if isinstance(b, dict) and b.get("type") == "tool_result"]
@@ -1393,7 +1410,7 @@ class Board:
             if tid and (previous is None or inventory_only) and ev.get("task_type") in (None, "local_agent", "agent", "local_bash"):
                 if inventory_only:
                     self.mem.pop(key)
-                self.start(key, None, "temp", ev.get("description") or "", session=scope,
+                self.start(key, None, "temp", ev.get("description") or "", session=scope, agent="agent" in str(ev.get("task_type")),
                            **({"role": "shell"} if ev.get("task_type") == "local_bash" else {}))
                 if inventory_only or ev.get("is_backgrounded") is True:
                     self.mem[key]["bg_task"] = True    # 0393: judged by the harness's live-task list
@@ -1608,7 +1625,7 @@ class Board:
                 k = f"{scope}:task:{clean(part.get('callID') or part.get('id'), 80)}"
                 if st.get("status") in ("pending", "running"):
                     self.start(k, who_of(inp.get("subagent_type")), "temp",
-                               inp.get("description") or inp.get("subagent_type") or "", session=scope)
+                               inp.get("description") or inp.get("subagent_type") or "", session=scope, agent=True)
                     self.native_status(k, "running")
                     meta = st.get("metadata") if isinstance(st.get("metadata"), dict) else {}
                     if isinstance(meta.get("sessionId"), str):

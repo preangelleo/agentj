@@ -213,7 +213,7 @@ async def handle(host,request):
         inp={'purpose':'relink_owner_custom_skill','id':prepared['id'],'source':prepared['source'],'entry':prepared['mapping']['entry'],
              'snapshot_sha256':core.sha(core.encode(prepared)),'source_sha256':prepared['source_sha256'],
              'effect':'Create only this missing owner-custom skill link; no code execution or compatibility proof. / 只创建这个缺失的主人自定义技能链接；不执行代码、不证明功能兼容。'}
-        input_sha=core.sha(core.encode(inp));answer=await host.ask(TOOL,inp,grant_info=True,batch=False,always_ask=True,require_passkey=True)
+        input_sha=core.sha(core.encode(inp));answer=await host.ask(TOOL,inp,grant_info=True,batch=False,require_passkey=True)
         grant=answer.get('grant_info') or {};until=time.monotonic()+min(30,host.ask_ttl)
         from . import approval_level
         if (input_sha!=core.sha(core.encode(inp)) or answer.get('behavior')!='allow' or not (grant.get('uv') is True or approval_level.zero_card_proof(host,grant))

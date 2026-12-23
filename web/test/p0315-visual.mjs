@@ -6,7 +6,7 @@ import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
-import {launch,newPage,navigate,waitFor,waitState,evaluate,shoot,rect,tap,sleep} from './browser.mjs';
+import {launch,newPage,navigate,waitFor,waitState,evaluate,shoot,rect,tap,sleep,lockMic} from './browser.mjs';
 const out=process.env.P0315_VISUAL_OUT || join(homedir(),'coding/.agentj/outbox/0315-int');
 mkdirSync(out,{recursive:true});
 const checks=[];
@@ -21,8 +21,7 @@ try {
    await fake.send({t:'status',s:'idle',agent:'claude',name:'Agent J'});
    await evaluate(p,`document.getElementById('phone-env-dismiss')?.click();document.getElementById('a2hs-ok')?.click();document.documentElement.dataset.theme='${theme}'`);
    // The actual mic pointer gesture and Chromium's fake capture, not a DOM-only mock card.
-   const mic=await rect(p,'#mic');await tap(p,mic.x,mic.y);await sleep(80);await tap(p,mic.x,mic.y);
-   await waitFor(p,`document.getElementById('mic').classList.contains('lock') && /^\\d+:\\d\\d$/.test(document.getElementById('pttTime').textContent)`,7000);
+   await lockMic(p,7000);
    const micState=await evaluate(p,`({hint:document.getElementById('pttHint').textContent,mode:document.getElementById('pttMode').textContent,seg:document.getElementById('pttSeg').textContent,media:window.__ajMediaDiagnostics,overflow:document.documentElement.scrollWidth>innerWidth})`);
    assert.ok(micState.hint && micState.mode && !micState.overflow && micState.media.some(x=>x.kind==='getUserMedia.ok'));
    writeFileSync(`${out}/mic-${width}-${theme}.png`,await shoot(p));

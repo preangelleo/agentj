@@ -49,12 +49,11 @@ P553_UNKNOWN_BEFORE = frozenset({
 P0300_UV_HOST = frozenset({'pair_device','AuthRescue','agentj mail workflow-grant',
                          'agentj goal grant','agentj secret grant',
                          'agentj automation grant',
-                         # 0.30.22: closed, reviewed friend-send/local-record/local-relink executors; never derive from the runtime table.
-                         'FriendsTellOnce','agentj local record','agentj local relink',
+                         # 0.30.22: closed, reviewed local-record/local-relink executors; never derive from the runtime table.
+                         'agentj local record','agentj local relink',
                          # 0.30.29: the reviewed full-permission Agents Relay executor (relay_full).
                          'agentj relay'})
                          # 0.33.0: 'agentj unlock-self' removed with the code lock (Agent may edit Agent J's program files).
-P0300_REVIEWED_ACTIONS = {'plan.bounded': {'main':'uv','channel':'handoff','friend':'handoff','support':'deny'}}
 
 
 async def native_tap(host, phone, session, tool, inp, *, approve=True, **kwargs):
@@ -340,7 +339,7 @@ class LegacyFloors(unittest.TestCase):
         uv |= P539_REVIEWED    # reviewed new action: unknown-deny → mandatory passkey card (never automatic)
         p551 = {'mail.send','calendar.write','publish'}   # chairman #318: ② reversible, main layer uv → hold only
         dispatch = {'agent.dispatch', 'agent.session'}     # chairman #321 (P551): sending a sub-agent off is ①; P553: its own housekeeping
-        covered = free | native | reversible | uv | dispatch | {'file.read','company.read'} | set(P0300_REVIEWED_ACTIONS)
+        covered = free | native | reversible | uv | dispatch | {'file.read','company.read'}
         self.assertEqual(set(p.REGISTRY),covered)
         rank = {'allow':0,'hold':1,'uv':2,'handoff':3,'deny':3}
         for action in set(p.REGISTRY) | {'unknown','new.read'}:
@@ -354,9 +353,7 @@ class LegacyFloors(unittest.TestCase):
             }
             for layer in p.LAYERS:
                 with self.subTest(layer=layer,action=action):
-                    if action in P0300_REVIEWED_ACTIONS:
-                        self.assertEqual(p.decision(layer, action), P0300_REVIEWED_ACTIONS[action][layer])
-                    elif layer == 'main' and action == 'file.write':
+                    if layer == 'main' and action == 'file.write':
                         self.assertEqual(p.decision(layer, action), 'allow')  # chairman #274 / F14
                     elif layer == 'main' and action in p551:
                         self.assertEqual(p.decision(layer, action), 'hold')   # chairman #318 (P551)
@@ -387,9 +384,7 @@ class LegacyFloors(unittest.TestCase):
                 # Friend/support native tools never gain their canonical answer/API permission.
                 if layer in ('friend', 'support') and tool != action:
                     self.assertNotEqual(actual, 'allow', (layer, tool))
-                if action in P0300_REVIEWED_ACTIONS:
-                    self.assertEqual(actual, P0300_REVIEWED_ACTIONS[action][layer])
-                elif layer == 'main' and action == 'file.write':
+                if layer == 'main' and action == 'file.write':
                     self.assertEqual(actual, 'allow')  # #274/F14 intentional owner-only change
                 elif layer == 'main' and action in P573_BUTTON:
                     self.assertEqual(actual, 'hold')   # P573 (#386 ⑤): Face ID → one button, never silent

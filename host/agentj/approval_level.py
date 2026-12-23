@@ -568,15 +568,14 @@ ZERO_CARD_SOURCES = frozenset({"owner_remote", "owner_terminal", "owner_channel"
 # Both keep their card under Full access.
 ZERO_CARD_KEEPS = frozenset({"AskUserQuestion", "agentj secret request", "agentj secret send", "agentj secret grant",
                              "keys.copy", "vault.share", "terminal.open", "AuthRescue", "SandboxOnce",
-                             "AgentJBoundedPlan", "approval.set", "pair_device", "passkey.reset", "passphrase_reset",
+                             "approval.set", "pair_device", "passkey.reset", "passphrase_reset",
                              "agentj mail workflow-grant", "agentj automation grant", "agentj hook owner-channel",
                              "agentj notify allow", "assist_grant", "assist_term_grant", "browser_grant",
                              "agentj api manage", "owner_hosts_set", "fr_set [op=owner-confirm-v3]", "pk_peer_answer",
                              "agentj verify-owner"})
 
 
-def zero_card(host, tool: str, *, background=None, settings_context=None, only=None, task_actions=None,
-              bounded_context=None) -> str | None:
+def zero_card(host, tool: str, *, background=None, settings_context=None, only=None, task_actions=None) -> str | None:
     """vr-full-allow-zero-card-1220c: the live Full access grant id when this fingerprint-list confirmation is
     answered by the grant itself (0 cards, 0 UV, audited), else None.
 
@@ -584,7 +583,7 @@ def zero_card(host, tool: str, *, background=None, settings_context=None, only=N
     and delegated requests never do (external_request); they keep their refusal. Owner input / delivery cards,
     phone-initiated controls (`only`), Settings and the approval / pairing / passkey controls keep their card.
     """
-    if (settings_context is not None or only is not None or task_actions is not None or bounded_context is not None
+    if (settings_context is not None or only is not None or task_actions is not None
             or tool in ZERO_CARD_KEEPS or tool in HOST_CARDS and tool not in HARNESS_FREE):
         return None
     st = getattr(host, "st", None)

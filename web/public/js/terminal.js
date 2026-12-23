@@ -33,7 +33,7 @@ import { elevateChallenge, canAssert, approve } from './faceid.js';
 import { registerLayer } from './layers.js';
 import { phoneConfirmation } from './tvremote.js';
 import { t, lang, onLang } from './t.js';
-import { mk, executionToast as toast, toastAction } from './ui.js';
+import { mk, executionToast as toast, toastAction, noUndo } from './ui.js';
 import { copyable, copyNow } from './copycode.js';   // P292: the shown line / argv can be copied (icon only) · P414: 「复制输出」
 import { assertPrf, salt32 } from './vault.js';   // P414 (M3): PRF eval.first + eval.second, prf1 ‖ prf2
 import { SVG } from './icons.js';
@@ -123,7 +123,7 @@ function build() {
   const wrap = mk('div', 'term-sheetwrap'); wrap.id = 'term-sheetwrap'; wrap.hidden = true;
   const sheet = mk('form', 'term-sheet box'); sheet.id = 'term-sheet'; sheet.autocomplete = 'off'; sheet.noValidate = true;
   sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-modal', 'true'); sheet.setAttribute('aria-labelledby', 'term-sh-title');
-  const shPw = mk('input', 'term-input term-pw', undefined, 'aj-terminal'); shPw.id = 'term-sh-pw';
+  const shPw = noUndo(mk('input', 'term-input term-pw', undefined, 'aj-terminal')); shPw.id = 'term-sh-pw';
   Object.assign(shPw, { type: 'password', autocomplete: 'off', spellcheck: false });
   for (const [k, v] of [['autocapitalize', 'off'], ['autocorrect', 'off'], ['enterkeyhint', 'done']]) shPw.setAttribute(k, v);
   const shPwLab = mk('label', 'term-pwlab'); shPwLab.id = 'term-sh-pwlab'; shPwLab.htmlFor = 'term-sh-pw';

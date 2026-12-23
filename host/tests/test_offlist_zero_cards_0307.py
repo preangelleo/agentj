@@ -197,10 +197,10 @@ class TypedSource(_Matrix):
 
 class CardListInventory(unittest.TestCase):
     def test_card_list_is_closed(self):
-        self.assertEqual({'AskUserQuestion', 'SandboxOnce', 'AuthRescue', 'AgentJBoundedPlan', 'company.write',
-                          'agentj core mcp add', 'agentj learn', 'agentj plaza',
-                          'FriendsTellOnce', 'agentj local record', 'agentj local relink',
-                          'agentj data', 'agentj relay', 'agentj google youtube upload',
+        self.assertEqual({'AskUserQuestion', 'SandboxOnce', 'AuthRescue', 'company.write',
+                          'agentj core mcp add', 'agentj plaza',
+                          'agentj local record', 'agentj local relink',
+                          'agentj data', 'agentj relay',
                           'agentj notify allow'},   # R-0087: held-notify registration card
                          set(approval_offlist.CARD_LIST))   # 0.33.0: 'agentj unlock-self' card removed with the code lock
         self.assertEqual({'AskUserQuestion'}, set(approval_offlist.NATIVE_CARDS))

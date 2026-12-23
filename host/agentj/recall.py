@@ -7,7 +7,9 @@ through privacy.redact, so a key pasted into an old message does not come back i
 
 Native harness sandboxes may deny Unix socket connections (Codex with network disabled). In that case a bounded
 redacted export of the latest 50 excerpts is read from the current serve's explicit AGENTJ_RECALL_INDEX, under its
-working root .agentj/recall/serve-*/index.json. History-off deletes it, changes refresh synchronously, shutdown removes it.
+working root .agentj/recall/serve-*/index.json. History-off deletes it, shutdown removes it. A change of the history is
+exported by a worker thread, never on serve's event loop: changes that arrive while one export runs share the next one. A
+cleared or replaced history withdraws the export at once, and an export begun before that can no longer be published.
 No state visibility or sandbox permissions are widened; older or unexcerpted text still needs the socket.
 
 How the fenced Agent reaches it: the state directory is an empty tmpfs inside the fence (fence.py), so reading
@@ -21,9 +23,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import collections
 import contextlib
 import datetime as dt
-import functools
+import heapq
 import json
 import os
 import pathlib
@@ -34,6 +37,7 @@ import secrets
 import stat
 import hashlib
 import re
+import threading
 import time
 
 SOCK_NAME = "recall.sock"
@@ -45,6 +49,8 @@ LIMIT = 10
 LIMIT_MAX = 50
 Q_MAX = 200
 REQ_MAX = 4096
+STOP_WAIT = 5.0             # s: shutdown waits this long for an export that is giving up
+CACHE_MAX = 1024            # redacted excerpts kept in memory (≤ EXCERPT characters each)
 
 
 # ------------------------------------------------------------------ the search (pure over turns)
@@ -53,11 +59,10 @@ def _day(ts_ms) -> str:
 
 
 def _who(src: dict) -> str:
-    from .privacy import redact
     k = src.get("k") if isinstance(src.get("k"), str) else "?"
     name = src.get("name") if isinstance(src.get("name"), str) else ""
-    name = redact(name)  # device labels are owner text too; redact before truncating a key prefix
-    return (k + (":" + name[:64] if name else ""))[:80]
+    name = _redacted(name, 64)  # device labels are owner text too; redact before truncating a key prefix
+    return (k + (":" + name if name else ""))[:80]
 
 
 def _cut(s, n=EXCERPT) -> str:
@@ -66,44 +71,77 @@ def _cut(s, n=EXCERPT) -> str:
     return s if len(s) <= n else s[:n] + "…"
 
 
-@functools.lru_cache(maxsize=512)
-def _excerpt(text: str) -> str:
-    """Redact the whole text, then cut. Cached: refresh_index runs on the event loop at every history change."""
+_cache: "collections.OrderedDict[tuple, str]" = collections.OrderedDict()   # (SHA-256 of the text, cut) → its redacted cut
+_cache_lock = threading.Lock()
+
+
+def _redacted(s, n: int | None = None) -> str:
+    """The WHOLE text redacted, then cut (`n` characters, or an excerpt) — a key across the cut is gone before the cut.
+    The result is remembered; the text itself is not. Same text → same result: these rules read nothing but the text."""
     from .privacy import redact
-    return _cut(redact(text))
+    s = s if isinstance(s, str) else ""
+    if not s:
+        return ""
+    key = (hashlib.sha256(s.encode("utf-8", "surrogatepass")).digest(), n)
+    with _cache_lock:
+        if (hit := _cache.get(key)) is not None:
+            _cache.move_to_end(key)
+            return hit
+    out = redact(s)
+    out = _cut(out) if n is None else out[:n]
+    with _cache_lock:
+        _cache[key] = out
+        while len(_cache) > CACHE_MAX:
+            _cache.popitem(last=False)
+    return out
+
+
+class Superseded(Exception):
+    """The history was cleared, replaced or turned off while this export was being made."""
+
+
+def _ts(t: dict):
+    return t.get("ts") if isinstance(t.get("ts"), (int, float)) else 0
+
+
+def _hit(t: dict, archived: bool) -> dict:
+    src = t.get("src") if isinstance(t.get("src"), dict) else {}
+    reply = t.get("reply") if isinstance(t.get("reply"), dict) else {}
+    ts = _ts(t)
+    return {"id": t["id"], "ts": int(ts), "time": dt.datetime.fromtimestamp(ts / 1000).strftime("%Y-%m-%d %H:%M") if ts else "",
+            "who": _who(src), "said": _redacted(src.get("text")), "reply": _redacted(reply.get("text")), "archived": archived}
 
 
 def search(turns, query: str = "", days: float | None = None, date: str | None = None, limit: int = LIMIT,
            now: float | None = None) -> list[dict]:
     """turns: iterable of (turn, archived). Every word of the query (case-insensitive) must appear in the page (the user's
-    words, the reply, the sender's name). Newest first. Excerpts are redacted."""
+    words, the reply, the sender's name). Newest first. Excerpts are redacted — only those of the pages returned."""
     words = [w.casefold() for w in (query or "").split() if w][:20]
     now = time.time() if now is None else now
     since = now - days * 86400 if isinstance(days, (int, float)) and days > 0 else None
-    out, seen = [], set()
+    limit = max(1, min(int(limit or LIMIT), LIMIT_MAX))
+    best, seen = [], set()                        # best: a heap of the newest `limit` pages; ids are unique, so no ties
     for t, archived in turns:
         if not isinstance(t, dict) or type(t.get("id")) is not int or t["id"] in seen:
             continue
-        src = t.get("src") if isinstance(t.get("src"), dict) else {}
-        reply = t.get("reply") if isinstance(t.get("reply"), dict) else {}
-        ts = t.get("ts") if isinstance(t.get("ts"), (int, float)) else 0
+        ts = _ts(t)
         if since is not None and ts / 1000 < since:
             continue
         if date and _day(ts) != date:
             continue
         if words:
-            hay = " ".join(str(x) for x in (src.get("text"), reply.get("text"), src.get("name")) if isinstance(x, str)).casefold()
+            src = t.get("src") if isinstance(t.get("src"), dict) else {}
+            reply = t.get("reply") if isinstance(t.get("reply"), dict) else {}
+            hay = " ".join(x for x in (src.get("text"), reply.get("text"), src.get("name")) if isinstance(x, str)).casefold()
             if not all(w in hay for w in words):
                 continue
         seen.add(t["id"])
-        out.append({"id": t["id"], "ts": int(ts), "time": dt.datetime.fromtimestamp(ts / 1000).strftime("%Y-%m-%d %H:%M")
-                    if ts else "", "who": _who(src), "said": src.get("text") if isinstance(src.get("text"), str) else "",
-                    "reply": reply.get("text") if isinstance(reply.get("text"), str) else "", "archived": archived})
-    out.sort(key=lambda h: (h["ts"], h["id"]), reverse=True)
-    out = out[:max(1, min(int(limit or LIMIT), LIMIT_MAX))]
-    for h in out:                       # only what is returned is redacted, never the whole history
-        h["said"], h["reply"] = _excerpt(h["said"]), _excerpt(h["reply"])
-    return out
+        row = (int(ts), t["id"], t, archived)
+        if len(best) < limit:
+            heapq.heappush(best, row)
+        elif row[:2] > best[0][:2]:
+            heapq.heapreplace(best, row)
+    return [_hit(t, archived) for _, _, t, archived in sorted(best, key=lambda r: r[:2], reverse=True)]
 
 
 def _read(path) -> list[dict]:
@@ -114,16 +152,18 @@ def _read(path) -> list[dict]:
 
 def from_files(root: pathlib.Path, current: list[dict] | None = None):
     """(turn, archived) pairs: the current conversation (given, or current.jsonl) first, then the archives, newest first."""
-    d = root / "history"
-    for t in current if current is not None else _read(d / "current.jsonl"):
+    for t in current if current is not None else _read(root / "history" / "current.jsonl"):
         yield t, False
-    arch = d / "archive"
-    files = []
-    with contextlib.suppress(OSError):
-        files = sorted(arch.glob("*.jsonl"), key=lambda p: (p.stat().st_mtime, p.name), reverse=True)
-    for p in files:
+    for p in _archives(root):
         for t in _read(p):
             yield t, True
+
+
+def _archives(root: pathlib.Path) -> list[pathlib.Path]:
+    """Newest first."""
+    with contextlib.suppress(OSError):
+        return sorted((root / "history" / "archive").glob("*.jsonl"), key=lambda p: (p.stat().st_mtime, p.name), reverse=True)
+    return []
 
 
 def check(req: dict) -> dict:
@@ -155,6 +195,14 @@ class Server:
         self.index_dir = None
         self.index_path = None
         self.work = None
+        self._shown = None                 # (history, epoch) the export may show
+        self._rev = 0                      # +1 = every export begun before is void
+        self._lock = threading.Lock()      # _rev and the publishing rename; held for one rename / unlink only
+        self._making = threading.Lock()    # one export at a time
+        self._dirty = False
+        self._closed = False               # shut down: nothing is exported any more
+        self._task = None
+        self._old: dict = {}               # archive file → {"sig", "ids": [(id, ts)], "hits": {id: hit}}
 
     @property
     def path(self) -> pathlib.Path:
@@ -209,7 +257,7 @@ class Server:
                 self.index_dir = dest / name
             finally:
                 os.close(fd)
-            self.index_path = self.index_dir / "index.json"
+            self.index_path, self._closed = self.index_dir / "index.json", False
             os.environ[INDEX_ENV] = str(self.index_path)
             self.bind_history()
         except OSError:
@@ -252,38 +300,130 @@ class Server:
         self.refresh_index()
 
     def refresh_index(self) -> None:
-        if self.index_path is None:
+        """The history changed. On the event loop only the withdrawal of a cleared history happens here; the export itself
+        is made by a worker thread. Without a loop (CLI, a worker thread) it is made at once."""
+        if self.index_path is None or self._closed:
+            return
+        h = getattr(self.host, "hist", None)
+        on = h is not None and h.on
+        if not on or self._shown is None or self._shown[0] is not h or self._shown[1] != h.epoch:
+            self._withdraw()
+            self._shown = (h, h.epoch) if on else None
+        if not on:
             return
         try:
-            h = getattr(self.host, "hist", None)
-            if h is None or not h.on:
-                self.remove_index()
-                return
-            # At most 50 newest excerpts, both sides redacted; cards, attachments and full body never exported.
-            hits = search(self.turns(), limit=LIMIT_MAX)
-            row = {"v": 1, "root": str(self.work), "epoch": h.epoch, "hits": hits}
-            while len(json.dumps(row, ensure_ascii=False).encode()) > INDEX_MAX and hits:
-                hits.pop()
-            fd = os.open(self.work, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            self._make()
+            return
+        self._dirty = True
+        if self._task is None or self._task.done():
+            self._task = loop.create_task(self._refresh(), name="recall_index")
+
+    async def _refresh(self) -> None:
+        while self._dirty:
+            self._dirty = False
+            await asyncio.to_thread(self._make)
+
+    def _withdraw(self) -> None:
+        """No export of what was there before: the file goes now, and one still being made is never published."""
+        with self._lock:
+            self._rev += 1
             try:
-                for part in self.index_dir.relative_to(self.work).parts:
-                    nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
-                    os.close(fd); fd = nxt
-                tmp = "index.tmp"
-                filefd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
-                try:
-                    with os.fdopen(filefd, "wb") as f:
-                        f.write(json.dumps(row, ensure_ascii=False).encode())
-                    os.replace(tmp, self.index_path.name, src_dir_fd=fd, dst_dir_fd=fd)
-                finally:
-                    with contextlib.suppress(OSError):
-                        os.unlink(tmp, dir_fd=fd)
-            finally:
-                os.close(fd)
-        except (OSError, ValueError):
-            with contextlib.suppress(OSError):
                 self.remove_index()
-            self.host.st.log("recall_index", result="unavailable")
+            except OSError:
+                self.host.st.log("recall_index", result="unavailable")
+
+    def _make(self) -> None:
+        with self._making:
+            rev = self._rev
+            h = getattr(self.host, "hist", None)
+            if self._closed or self.index_path is None or h is None or not h.on:
+                return
+            try:
+                epoch = h.epoch
+                # At most 50 newest excerpts, both sides redacted; cards, attachments and full body never exported.
+                hits = self._newest(list(h.turns.values()), rev)
+                row = {"v": 1, "root": str(self.work), "epoch": epoch, "hits": hits}
+                while len(json.dumps(row, ensure_ascii=False).encode()) > INDEX_MAX and hits:
+                    hits.pop()
+                self._publish(json.dumps(row, ensure_ascii=False).encode(), rev)
+            except Superseded:
+                return
+            except Exception:  # noqa: BLE001 — an export that failed is withdrawn, never left out of date
+                with self._lock:
+                    if rev != self._rev:
+                        return
+                    with contextlib.suppress(OSError):
+                        self.remove_index()
+                self.host.st.log("recall_index", result="unavailable")
+
+    def _newest(self, current: list[dict], rev: int) -> list[dict]:
+        """search(self.turns(), limit=LIMIT_MAX), word for word, without reading an unchanged archive again: an archive file
+        is written once, so its ids and times are remembered, with the excerpts the last export showed from it."""
+        from .history import History
+        files, old = {}, {}
+        for p in _archives(self.host.st.root):
+            self._current(rev)
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            sig, known = (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns), self._old.get(p.name)
+            if known is None or known["sig"] != sig:
+                known = {"sig": sig, "ids": [(t["id"], _ts(t)) for t in _read(p)], "hits": {}}
+            files[p], old[p.name] = known, known
+        self._old = old
+        rows, seen = [], set()
+        for t in current:
+            if t["id"] not in seen:
+                seen.add(t["id"])
+                rows.append((int(_ts(t)), t["id"], t, None))
+        for p, known in files.items():
+            for tid, ts in known["ids"]:
+                if tid not in seen:
+                    seen.add(tid)
+                    rows.append((int(ts), tid, None, p))
+        rows = heapq.nlargest(LIMIT_MAX, rows, key=lambda r: r[:2])
+        for p, known in files.items():
+            want = {r[1] for r in rows if r[3] is p}
+            known["hits"] = {i: x for i, x in known["hits"].items() if i in want}
+            if missing := want - known["hits"].keys():
+                turns, _ = History._read(p)
+                for i in missing & turns.keys():
+                    self._current(rev)
+                    known["hits"][i] = _hit(turns[i], True)
+        out = []
+        for _, tid, t, p in rows:
+            self._current(rev)
+            hit = _hit(t, False) if p is None else files[p]["hits"].get(tid)
+            if hit is not None:
+                out.append(hit)
+        return out
+
+    def _current(self, rev: int) -> None:
+        if rev != self._rev:
+            raise Superseded
+
+    def _publish(self, data: bytes, rev: int) -> None:
+        fd = os.open(self.work, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            for part in self.index_dir.relative_to(self.work).parts:
+                nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                os.close(fd); fd = nxt
+            tmp = "index.tmp"
+            filefd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
+            try:
+                with os.fdopen(filefd, "wb") as f:
+                    f.write(data)
+                with self._lock:
+                    self._current(rev)
+                    os.replace(tmp, "index.json", src_dir_fd=fd, dst_dir_fd=fd)
+            finally:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp, dir_fd=fd)
+        finally:
+            os.close(fd)
 
     def remove_index(self, remove_dir=False) -> None:
         # Even failure cleanup must not traverse a directory swapped to a symlink by a same-user agent.
@@ -308,6 +448,12 @@ class Server:
         h = getattr(self.host, "hist", None)
         if h is not None and h.changed == self.refresh_index:
             h.changed = None
+        self._dirty, self._closed = False, True
+        if self.index_path is not None:
+            self._withdraw()               # an export still being made is void from here on
+        task, self._task = self._task, None
+        if task is not None and not task.done() and task.get_loop() is asyncio.get_running_loop():
+            await asyncio.wait({task}, timeout=STOP_WAIT)     # it gives up at the next page; its scratch file is gone then
         if self.index_path is not None:
             with contextlib.suppress(OSError):
                 self.remove_index(remove_dir=True)

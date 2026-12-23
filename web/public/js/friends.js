@@ -1031,6 +1031,10 @@ export function answerDone(m) {
   // Answered here → the card's usual closing line (P417 #186 「这张卡已处理…」); not answered here → that line is replaced by
   // 「已在另一台遥控器确认」 when it is true, else nothing.
   const a = S.asks.get(m.id);
+  // Any other ending (timed out, declined, stopped) folds too; only its own closing line is said, never the old digits again.
+  // Not quiet, unlike `gone` below: here the generic line names the real ending (「超时了，这条没回」) and nothing else says it;
+  // `gone` has only 「已处理」, which would be wrong for a card another remote confirmed, so soNotice speaks for it.
+  if (m.result !== 'gone' && a && pqOf(a).pairing) { H.foldCard(m.id); return; }
   if (m.result !== 'gone' || !a || !pqOf(a).pairing) return;
   H.foldCard(m.id, !mine);
   if (!mine) soNotice(pqOf(a).friend).catch(() => {});

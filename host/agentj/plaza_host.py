@@ -540,8 +540,7 @@ async def _card(host, infos: list, group: bool, before: list, gate: dict, index,
                 bindings.append((i["name"], str(target), pin, i["digest"], refs[i["name"]]))
         pending[token] = {"bindings": bindings, "session": str(host.hist.epoch),
                           "agent": host.agent, "authority": card_turn.capture(host),
-                          "input": approvals.input_digest(tool_input), "deadline": time.monotonic() + host.ask_ttl,
-                          "receipt": None}
+                          "input": approvals.input_digest(tool_input), "receipt": None}
     receipt = {}
     if refs:
         pending[token]["receipt"] = receipt
@@ -550,6 +549,8 @@ async def _card(host, infos: list, group: bool, before: list, gate: dict, index,
                                                receipt=receipt if refs else None)
         if refs:
             bound = pending.pop(token, None)  # one use, including failed validation
+            # The signed expiry counts as the approval arrives: the checks below may be slow.
+            arrived = time.time()
             proof = result.get("proof") or {}
             rid, device = proof.get("rid"), proof.get("device")
             env = proof.get("envelope") or {}
@@ -559,8 +560,7 @@ async def _card(host, infos: list, group: bool, before: list, gate: dict, index,
                      and rid and device and bound["receipt"] is receipt and receipt.get("id") == rid
                      and (not env or (env.get("request_id") == rid and env.get("session") == bound["session"]
                                       and env.get("input_sha256") == bound["input"]
-                                      and env.get("expires_at", 0) >= time.time()))
-                     and time.monotonic() <= bound["deadline"]
+                                      and env.get("expires_at", 0) >= arrived))
                      and bound["agent"] is host.agent and bound["session"] == str(host.hist.epoch)
                      and card_turn.live(host, bound["authority"])
                      and plaza_perms.install_request_live(host, tool_input, gate) and len(records) == 1

@@ -2,8 +2,8 @@
 // P566 browser leg (#364 华为 Pad 10-28 21:02 · #354 Sammi 17:50 · #357 · #346): the REAL page against the fake host in headless
 // Chromium; navigator.credentials.get is held open while the test drops the socket, the way the system's fingerprint sheet
 // does (dev_gone → resume). Checked:
-//   key card     the sheet's drop + the host's replay of the same card → the sealed value still reaches the host, signed,
-//                with the assertion, on the NEW connection; get() done while offline → 「正在补交…」 on the card, then sent
+//   key card     the sheet's drop wipes the typed value and voids that tap; the same card, typed again → sealed, signed, with the
+//                assertion, on the NEW connection · helper card (nothing typed): get() done while offline → 「正在补交…」, then sent
 //   pickup card  the same for 「用 Touch ID 查看」 → secret_out_open on the new connection → the value shows
 //   approval     api.approve with Face ID → the signed answer on the new connection
 //   refusal      the Agent J host refuses (stale) → the reason on the card + a notice above the card's scrim
@@ -91,49 +91,90 @@ async function dropDuringSheet(p, { offlineAtRelease = false } = {}) {
 }
 
 try {
-  await C('#364 key card: the drop behind the sheet + the host replaying the card → the sealed answer arrives on the new connection', async () => {
+  // 0.30.22 (approved list, web/deferred/0.30.22/manifest.json 「app.js disconnect calls elevate.forgetInput」; also pinned by
+  // p0322-ui-release.test.mjs): a dropped connection wipes a value typed on a key card at once, and an answer
+  // started from it is void. That is later than ADR-P566, which kept the typed field and handed it in; the two old checks asked for a secret
+  // to outlive the connection. Now: wiped, nothing sent for the old tap (the assertion alone is no approval), and the same card still works
+  // when the owner types it again. What P566 hands in across the drop is an answer with nothing typed — the helper card below.
+  const NEW_KEY = 'p566-typed-again-DO-NOT-LEAK-9876543210';
+  const until = async (fn, ms = 15000) => { for (const end = Date.now() + ms; Date.now() < end;) { if (fn()) return true; await sleep(50); } return fn(); };
+  const typeKey = async (p, text) => {
+    await waitFor(p, `(() => { const i = document.getElementById('elev-input'); i.focus(); return document.activeElement === i; })()`);
+    await p.send('Input.insertText', { text });
+  };
+  const wiped = async (p, card) => {
+    assert.equal(await evaluate(p, `document.getElementById('elev-input').value`), '', 'the drop wiped the typed key');
+    assert.equal(await evaluate(p, `document.documentElement.outerHTML.includes(${JSON.stringify(KEY)})`), false, 'the key is nowhere in the page');
+    assert.equal(got('elev_answer', card.m.id).length, 0, 'nothing was sent for the void tap');
+  };
+  const again = async (p, card) => {                   // the same card, typed and confirmed again → exactly one answer, for the new value
+    await waitFor(p, `${visible('#elev')} && !document.getElementById('elev-allow').disabled`, 15000);
+    const n = await evaluate(p, 'window.__get.n');
+    await evaluate(p, 'window.__get.hold = false');
+    await typeKey(p, NEW_KEY);
+    await evaluate(p, `document.getElementById('elev-allow').click()`);
+    assert.ok(await until(() => got('elev_answer', card.m.id).length), 'an answer reached the host');
+    assert.equal(await evaluate(p, 'window.__get.n'), n + 1, 'the new value asked for Face ID again');
+    await sleep(500);
+    const all = got('elev_answer', card.m.id), [a] = all;
+    assert.equal(all.length, 1, 'one answer only');
+    assert.equal(a.ok, true); assert.equal(a.n, card.m.n); assert.ok(a.fa && a.fa.id === CRED, 'with the assertion');
+    assert.equal(await openSeal(card, a), NEW_KEY, 'the sealed value is the one typed after the drop');
+  };
+
+  await C('#364 key card: the drop behind the sheet wipes the typed key, the old tap sends nothing; typed again it arrives on the new connection', async () => {
     const p = await paired();
     const card = await hostCard();
     await fake.send(card.m);
     await waitFor(p, visible('#elev'));
-    await evaluate(p, `document.getElementById('elev-input').focus()`);
-    await p.send('Input.insertText', { text: KEY });
+    await typeKey(p, KEY);
     await evaluate(p, 'window.__get.hold = true');
     await evaluate(p, `document.getElementById('elev-allow').click()`);
     await dropDuringSheet(p);
     await fake.send(card.m);                         // serve's on_ready replays every open card (same nonce)
-    await sleep(200);
-    assert.equal(await evaluate(p, `document.getElementById('elev-input').value.length`), KEY.length, 'the typed key is still in the field');
     await evaluate(p, 'window.__get.release()');
-    await waitFor(p, '1', 100);
-    for (let i = 0; i < 100 && !got('elev_answer', card.m.id).length; i++) await sleep(50);
-    const [a] = got('elev_answer', card.m.id);
-    assert.ok(a, 'an answer reached the host');
-    assert.equal(a.ok, true); assert.equal(a.n, card.m.n); assert.ok(a.fa && a.fa.id === CRED, 'with the assertion');
-    assert.equal(await openSeal(card, a), KEY, 'the sealed value opens with the card key');
+    await waitFor(p, `${visible('#elev')} && !document.getElementById('elev-allow').disabled`, 15000);
+    await sleep(500);
+    await wiped(p, card);
+    await again(p, card);
     await p.close();
   });
 
-  await C('#364 key card: get() done while offline → 「正在补交…」 on the card, then sent after the reconnect', async () => {
+  await C('#364 key card: get() done while offline → nothing is held back or sent later; typed again after the reconnect it arrives', async () => {
     const p = await paired();
     const card = await hostCard();
     await fake.send(card.m);
     await waitFor(p, visible('#elev'));
-    await evaluate(p, `document.getElementById('elev-input').focus()`);
-    await p.send('Input.insertText', { text: KEY });
+    await typeKey(p, KEY);
     await evaluate(p, 'window.__get.hold = true');
     await evaluate(p, `document.getElementById('elev-allow').click()`);
+    await dropDuringSheet(p, { offlineAtRelease: true });
+    await wiped(p, card);
+    await waitState(p, 'ready', 30000);
+    await fake.send(card.m);
+    await waitFor(p, `${visible('#elev')} && !document.getElementById('elev-allow').disabled`, 15000);
+    await sleep(500);
+    await wiped(p, card);
+    await again(p, card);
+    await p.close();
+  });
+
+  await C('#364 helper card (nothing typed): get() done while offline → 「正在补交…」 on the card, then sent after the reconnect', async () => {
+    const p = await paired();
+    const card = await hostCard({ kind: 'sudo', cmd: 'systemctl restart nginx', why: '让新配置生效', effect: '', helper: [fake.devs.at(-1).id], helper_uv: 1 });
+    await fake.send(card.m);
+    await waitFor(p, `${visible('#elev')} && document.getElementById('elev').classList.contains('nopw')`);
+    await evaluate(p, 'window.__get.hold = true');
+    await waitFor(p, `(() => { if (!window.__get.n) document.getElementById('elev-allow').click(); return window.__get.n === 1; })()`);
     await dropDuringSheet(p, { offlineAtRelease: true });
     const handing = await tr(p, 'p566.handing');
     await waitFor(p, `${txt('#elev-err')} === ${JSON.stringify(handing)}`, 8000);
     assert.equal(got('elev_answer', card.m.id).length, 0);
     await waitState(p, 'ready', 30000);
     await fake.send(card.m);
-    for (let i = 0; i < 200 && !got('elev_answer', card.m.id).length; i++) await sleep(50);
+    assert.ok(await until(() => got('elev_answer', card.m.id).length), 'handed in after the reconnect');
     const [a] = got('elev_answer', card.m.id);
-    assert.ok(a && a.fa, 'handed in after the reconnect');
-    assert.equal(a.n, card.m.n);
-    assert.equal(await openSeal(card, a), KEY);
+    assert.ok(a.ok === true && a.n === card.m.n && a.fa && a.fa.id === CRED, 'the same arming, with the assertion');
     await p.close();
   });
 

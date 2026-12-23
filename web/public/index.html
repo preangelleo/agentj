@@ -98,7 +98,7 @@
 <link rel="preload" href="brand/fonts/ubuntu-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="brand/palette.css">
 <link rel="stylesheet" href="brand/base.css?rev=4ebbf8a24525675f9aacd5db531ce989faba86f7a790097883193ff287435b84">
-<link rel="stylesheet" href="app.css?rev=3b0d4843c9c3ed1201f921e9742981d77328ad664240d484da773ddb971a4470">
+<link rel="stylesheet" href="app.css?rev=c5abebd8b2590bf03abb38b0a2bdb155a8fc1a041b3c6a1dae4bbb22f8fcca8e">
 <link rel="stylesheet" href="menu.css">
 <script src="brand/ui.js" defer></script>
 <link rel="stylesheet" href="five-pages.css">
@@ -108,15 +108,6 @@
 
 </head>
 <body data-status="unknown" data-conn="off" data-view="pair" data-agent="none" data-aj-owner="aj-shell">
-  <!-- P150 Global Design: one centred rounded-square dialog (gdlg). Version notice: never takes focus (P120), ESC / outside = later. -->
-  <aside id="version-notice" class="gdlg" role="dialog" aria-modal="false" aria-labelledby="version-notice-title" hidden>
-    <div class="sq">
-      <div class="gdlg-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg></div>
-      <h2 id="version-notice-title" data-i18n="ver.title" data-aj-owner="aj-dialog">我升级了</h2>
-      <p id="version-notice-text" aria-live="polite"></p>
-      <div class="gdlg-row"><button class="aj-dialog-action" id="version-dismiss" type="button" data-aj-owner="aj-dialog-action"></button><button id="version-refresh" class="go aj-dialog-action aj-dialog-action--primary" type="button" data-aj-owner="aj-dialog-action"></button></div>
-    </div>
-  </aside>
   <!-- 0.30.6: offline / reconnecting / needs-update / reconnected — the one centred dialog (js/conn-dlg.js), only after 10 s; never takes focus. -->
   <aside id="connDlg" class="gdlg conndlg" role="dialog" aria-modal="false" aria-labelledby="connTitle" data-state="down" hidden data-aj-owner="aj-recovery">
     <div class="sq">

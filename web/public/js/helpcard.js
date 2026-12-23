@@ -7,7 +7,7 @@
 // · help_err {id, why}. Phone → help_done / help_cancel {id, n} · help_text {id, n, text ≤ 200}.
 import { sendApp, gen } from './session.js';
 import { t, onLang } from './t.js';
-import { mk, toast } from './ui.js';
+import { mk, toast, noUndo } from './ui.js';
 import { registerLayer } from './layers.js';
 
 const cards = new Map();            // id → card (arrival order)
@@ -35,7 +35,7 @@ function build() {
   frame.addEventListener('click', () => { if (root.dataset.kind === 'screen' || root.classList.contains('zoom')) root.classList.toggle('zoom'); });
   const form = node('form', 'hlp-form', 'hlp-form');
   const label = node('label', 'hlp-label', 'hlp-label');
-  const input = node('input', 'hlp-input', 'aj-input hlp-input');
+  const input = noUndo(node('input', 'hlp-input', 'aj-input hlp-input'));
   input.type = 'text'; input.maxLength = ANSWER_MAX; input.autocomplete = 'one-time-code'; input.spellcheck = false;
   input.setAttribute('autocapitalize', 'off'); label.htmlFor = 'hlp-input';
   const send = node('button', 'hlp-send', 'aj-action aj-action--primary'); send.type = 'submit';

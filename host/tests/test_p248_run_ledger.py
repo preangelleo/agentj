@@ -93,8 +93,9 @@ class Ledger(unittest.TestCase):
                 task_dir(root / 'work', 'daily', 'fake', mode='normal', schedule='* * * * *')
                 h = Host(root)
                 tasks.set_enabled(h.st, h.agent_cfg['dir'], 'daily', True, 'terminal')
+                (root / 'tmp').mkdir()     # 1223: a killed child never runs atexit; its temp folders go with this root
                 p = subprocess.Popen([sys.executable, __file__, '--child', str(root), cut],
-                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                                     env={**os.environ, 'TMPDIR': str(root / 'tmp')}, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 try:
                     deadline = time.monotonic() + 15
                     while not (root / 'cut').exists() and p.poll() is None and time.monotonic() < deadline:

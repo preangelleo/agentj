@@ -167,8 +167,7 @@ class InstallCard(CardFixture):
         real = self.host.ask
 
         async def unsigned_allow(tool, inp, **kw):
-            # always_ask is gone (Host.ask ignores it since the 2026-11-08 explicit-list cutover): `agentj plaza` is a
-            # CARD_LIST tool, asked one card at a time (batch=False) with the signed grant info.
+            # `agentj plaza` is a CARD_LIST tool, asked one card at a time (batch=False) with the signed grant info.
             self.assertEqual((tool, kw.get("grant_info"), kw.get("batch")), ("agentj plaza", True, False))
             self.assertIn(tool, approval_offlist.CARD_LIST)
             return {"behavior": "allow", "updatedInput": inp}
@@ -350,7 +349,6 @@ class InstallCard(CardFixture):
         self.package()
         original = self.host.ask
         async def background_ask(*args, **kwargs):
-            self.assertNotIn("always_ask", kwargs)                    # CARD_LIST asks every time (4c4228a208)
             self.assertTrue(kwargs["grant_info"])
             self.assertFalse(kwargs["batch"])
             return await original(*args, **kwargs, background="order")

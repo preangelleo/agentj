@@ -278,7 +278,6 @@ COMMANDS = MappingProxyType({
     "agentj api manage": "Change the owner-signed seat API contract, routing, caller keys or callbacks.",
     'agentj local record': 'Record exact owner-approved local patch/feature bytes without applying them.',
     'agentj provider default': 'Change the owner\'s default Codex / Claude Code model or effort from a turn the owner did not start.',
-    'FriendsTellOnce': 'Send exactly one approved message to one fixed friend without widening the native sandbox.',
     'agentj mail workflow-grant': 'Create a durable delegation allowing a workflow to send mail to the owner.',
     'agentj automation grant': 'Create a durable grant letting one webhook / scheduled task mail listed third-party recipients.',
     'agentj hook owner-channel': 'Let one self-built webhook entry speak as the owner in the main conversation (R-0081).',
@@ -341,7 +340,6 @@ def config_keys(changes):
 
 def entries():
     return ([{'command': command, 'reason': reason} for command, reason in COMMANDS.items()]
-        + [{'command':'agentj tasks create --contract FILE','reason':'Only an explicitly declared large bank/crypto transfer; informational limit, no runtime enforcement.'}]
         + [{'command':'agentj config set approval.*','reason':'Change approval policy, expiry or preauthorization.'}]
         + [{'command':'agentj agent <harness> '+flag,'reason':reason} for flag,reason in (   # 0372: display rows; the gate is cli._scope_gate
             ('--unfenced','Turn Agent isolation off (as agent.isolation false; a change requires a running host). / 关掉 Agent 隔离（同 agent.isolation false；变更需主机在线）。'),
@@ -353,8 +351,6 @@ _SHELL_OPS = ('bash', 'exec_command', 'shell_command', 'execute_command', 'shell
 def required(tool, tool_input=None, *, cwd=None, env=None, trigger=None):
     """Agent J's own commands that carry their own owner verification (UV). Nothing here reads a harness tool call:
     only the names of Agent J's own programs and their own requests."""
-    if tool == 'agentj tasks create' and isinstance(tool_input, dict):
-        return tool_input.get('purpose') == 'declared_large_transfer_creation'
     if tool in COMMANDS:
         return True
     if tool == 'agentj config' and isinstance(tool_input, dict):
@@ -369,7 +365,7 @@ def required(tool, tool_input=None, *, cwd=None, env=None, trigger=None):
 # Device records contain the WebAuthn public keys and counters (state.py F20).
 STATE_FILES = (
     'config.json', 'settings.json', 'devices.json', 'removed.json', 'approver.json',
-    'host_x25519.key', 'host_ed25519.key', 'cloud.json', 'estop.json',
+    'host_x25519.key', 'host_ed25519.key', 'cloud.json', 'seat_leave_pending.json', 'estop.json',
     'owner-hosts.json', 'owner-hosts.revision', 'functions.json', 'goal.json',
     'approval-operation-once.sqlite3', 'approval-operation-once.sqlite3-wal',
     'approval-operation-once.sqlite3-shm',

@@ -109,7 +109,7 @@ class SubsetDelivery(FixedDelivery):
         self.assertEqual(self.smtp.sent, [])
         retry = await retry_in_frame(self, request, os.getpid())
         self.assertTrue(retry['retry_once'], retry)
-        self.assertTrue(self.ask.await_args.kwargs['require_passkey'])
+        self.assertNotIn('require_passkey', self.ask.await_args.kwargs)
         self.assertTrue((await self.service.send(req, os.getpid()))['ok'])
         self.assertEqual(len(self.smtp.sent), 1)
         self.assertEqual((await self.service.send(req, os.getpid()))['why'], 'duplicate')

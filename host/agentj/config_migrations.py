@@ -9,6 +9,7 @@ import os
 from . import isolation
 from . import preferences as p
 from .state import State, _write_private
+from .state_present import _present
 
 # Version 1 starts with sparse overrides. No older public JSON5 format existed.
 def _sparse_v1(raw):
@@ -36,7 +37,7 @@ MIGRATIONS = (("202610040001", _sparse_v1), ("202610050047", _tts_successor), ("
 def run(st=None, *, pending=False):
     st = st or State()
     directory = st.root / 'config-migrations'
-    remaining = [(name, fn) for name, fn in MIGRATIONS if not (directory / (name+'.json')).exists()]
+    remaining = [(name, fn) for name, fn in MIGRATIONS if not _present(directory / (name+'.json'))]
     if pending:
         return {'ok': True, 'pending': [name for name, _ in remaining], 'version': 1}
     st.root.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -44,7 +45,7 @@ def run(st=None, *, pending=False):
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         # Another process may have completed the migration while we waited.
-        remaining = [(name, fn) for name, fn in MIGRATIONS if not (directory / (name+'.json')).exists()]
+        remaining = [(name, fn) for name, fn in MIGRATIONS if not _present(directory / (name+'.json'))]
         if not remaining:
             return {'ok': True, 'pending': [], 'applied': [], 'version': 1}
         from .names import ctl_call, ServeBusy
@@ -63,9 +64,9 @@ def run(st=None, *, pending=False):
         for name, transform in remaining:
             old = p.path().read_bytes()
             good = p.runtime(st)
-            oldgood = good.read_bytes() if good.exists() else None
+            oldgood = good.read_bytes() if _present(good) else None
             choice_file = isolation.choice_path(st)
-            old_choice = choice_file.read_bytes() if name == isolation.MIGRATION and choice_file.exists() else None
+            old_choice = choice_file.read_bytes() if name == isolation.MIGRATION and _present(choice_file) else None
             marker = directory/(name+'.json')
             try:
                 choice = None

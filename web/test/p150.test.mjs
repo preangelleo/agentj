@@ -22,14 +22,22 @@ test('P150 busy: sanitize bounds, strips control characters, fixes colours and n
   assert.equal(MAX_DOTS, 6);
 });
 
-test('P150 busy: host text only through textContent; the dialog and dots exist once in the page', () => {
+test('P150 busy: host text only through textContent; the dialog and dots exist once in the page; the version dialog is gone', () => {
   const src = readFileSync(new URL('../public/js/busy.js', import.meta.url), 'utf8');
   assert.ok(!/innerHTML|insertAdjacentHTML|outerHTML/.test(src));
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  for (const id of ['busyDots', 'busyDlg', 'busyTitle', 'busySub', 'busyList', 'busyClose', 'version-notice', 'version-notice-title'])
+  for (const id of ['busyDots', 'busyDlg', 'busyTitle', 'busySub', 'busyList', 'busyClose'])
     assert.equal(html.split(`id="${id}"`).length, 2, id);
+  // 0.30.22: a changed server page is followed by itself at input idle; the 「我升级了 · 刷新」 dialog and its words went with it
+  for (const id of ['version-notice', 'version-notice-title', 'version-notice-text', 'version-refresh', 'version-dismiss'])
+    assert.ok(!html.includes(`id="${id}"`), id + ' is gone');
+  for (const f of ['web.zh.src', 'web.zh', 'web.en', 'web.zh.override']) {
+    const words = JSON.parse(readFileSync(new URL(`../i18n/${f}.json`, import.meta.url), 'utf8'));
+    for (const k of ['ver.title', 'ver.body', 'ver.refresh', 'ver.later', 'ver.new']) assert.ok(!(k in words), `${k} is gone from ${f}`);
+    for (const k of ['ver.later_line', 'ver.updated']) assert.equal(typeof words[k], 'string', `${k} stays in ${f}`);
+  }
   const i18n = readFileSync(new URL('../public/i18n.js', import.meta.url), 'utf8');
-  for (const k of ['busy.temp', 'busy.title', 'busy.title1', 'busy.sub', 'busy.close', 'busy.aria', 'ver.title', 'ver.body', 'ver.refresh', 'r.agent.tip'])
+  for (const k of ['busy.temp', 'busy.title', 'busy.title1', 'busy.sub', 'busy.close', 'busy.aria', 'r.agent.tip'])
     assert.equal(i18n.split(`"${k}":`).length, 3, k + ' in zh and en');
   const css = readFileSync(new URL('../public/app.css', import.meta.url), 'utf8');
   // only Leo's Heavy / Light pairs (p150-ticker-palette*.txt)

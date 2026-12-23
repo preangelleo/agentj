@@ -90,7 +90,7 @@ class SystemTurnReads(LaunchSource):
                            ("Bash", {"command": "agentj card todo due --json && agentj card cal due"}),
                            ("Bash", {"command": "agentj busy list --json"})))
         self.assert_passed(self.outside_writes() + (("Bash", {"command": f"ls {self.out.parent}"}),))
-        self.assertIn("这一轮可以直接读报告", send.text, "no follow-up grant here: the notice names what it can run")
+        self.assertIn("先读实际报告与证据", send.text, "no follow-up grant here: the notice asks for the check only (1223)")
         self.assertNotIn("先跑派单写好的验收命令", send.text)
 
     def test_systurn_foreign_completion_is_named_and_says_what_it_may_do(self):

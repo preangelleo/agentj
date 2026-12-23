@@ -1,4 +1,4 @@
-"""Native JSON-RPC readonly denial -> fixed UV app action, never accept/run original command."""
+"""Native JSON-RPC readonly denial -> fixed host send, never accept/run original command."""
 import _hermetic
 import asyncio
 import copy
@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 import shlex
 from unittest.mock import patch
-from agentj import provenance
+from agentj import friends_tell_action,provenance
 from agentj.agent_codex import CodexAgent
 import test_0311_friends_tell_card as app_fixture
 
@@ -18,7 +18,7 @@ class NativeJourney(app_fixture.Journey):
         locals()[_method]=None
     del _method
 
-    async def native_request(self,flag=True,outcome='allow',source=None,command=None,during=None,research=False,mode=None,owner_turn=None):
+    async def native_request(self,flag=True,source=None,command=None,during=None,research=False,mode=None,owner_turn=None):
         actor=CodexAgent(self.host,dict(self.actor.cfg))
         actor.tid='friends-native-thread';actor.turn_id='friends-native-turn'
         actor.native_source=source or provenance.terminal();actor.research=research
@@ -38,24 +38,22 @@ class NativeJourney(app_fixture.Journey):
         async def cleanup():
             if proc.returncode is None:proc.kill();await proc.wait()
         self.addAsyncCleanup(cleanup)
-        before=copy.deepcopy(actor.thread);start=len(self.cards());answered=False
+        before=copy.deepcopy(actor.thread);start=len(self.cards())
+        clean=friends_tell_action._clean
+        async def checked(*args):                 # `during` lands while the host checks the message, before any send
+            result=await clean(*args)
+            if during and not args[0].__dict__.setdefault('_during',False):
+                args[0]._during=True
+                value=during(actor)
+                if hasattr(value,'__await__'):await value
+            return result
         # The only child is the already-running stand-in native SDK above.
         # The original CLI/shell/browser command must never be launched.
-        with patch('asyncio.create_subprocess_exec',side_effect=AssertionError('No shell/native child may be started by this action')):
+        with patch('asyncio.create_subprocess_exec',side_effect=AssertionError('No shell/native child may be started by this action')), \
+                patch.object(friends_tell_action,'_clean',checked):
             reader=asyncio.create_task(actor._read(proc))
             until=asyncio.get_running_loop().time()+app_fixture.HANG
             while asyncio.get_running_loop().time()<until:
-                cards=self.cards()[start:]
-                if cards and not answered:
-                    answered=True
-                    if during:
-                        value=during(actor)
-                        if hasattr(value,'__await__'):await value
-                    if outcome in ('allow','deny','no_uv'):
-                        answer=self.phone.answer(cards[-1],outcome!='deny')
-                        if outcome=='no_uv':answer.pop('fa')
-                        await self.host._app(self.s,answer)
-                        app_fixture.close_card(self.host,cards[-1]['id'])
                 if receipt.exists():break
                 await asyncio.sleep(.01)
             await asyncio.wait_for(reader,app_fixture.HANG)
@@ -67,10 +65,7 @@ class NativeJourney(app_fixture.Journey):
 
     async def test_readonly_native_flag_request_sends_only_fixed_message_but_original_rpc_is_declined(self):
         cards=await self.native_request()
-        self.assertEqual(len(cards),1)
-        if os.environ.get('AJ_FRIENDS_NATIVE_CARD_OUT'):
-            Path(os.environ['AJ_FRIENDS_NATIVE_CARD_OUT']).write_text(json.dumps(cards[0],ensure_ascii=False))
-        self.assertTrue(cards[0]['passkey_required']);self.assertEqual(cards[0]['tool'],'FriendsTellOnce')
+        self.assertFalse(cards)
         sent=self.service.net.of('pmsg');self.assertEqual(len(sent),1)
         self.assertEqual((sent[0][0],sent[0][1]['text']),(self.fid,'Synthetic fixed message'))
 
@@ -78,55 +73,47 @@ class NativeJourney(app_fixture.Journey):
         cards=await self.native_request(flag=False)
         self.assertFalse(cards);self.assertFalse(self.service.net.of('pmsg'))
 
-    async def test_native_denial_has_card_but_no_send(self):
-        cards=await self.native_request(outcome='deny')
-        self.assertEqual(len(cards),1);self.assertFalse(self.service.net.of('pmsg'))
-
-    async def test_native_signed_answer_without_uv_has_no_send(self):
-        cards=await self.native_request(outcome='no_uv')
-        self.assertEqual(len(cards),1);self.assertFalse(self.service.net.of('pmsg'))
-
-    async def test_native_research_cannot_get_app_card(self):
+    async def test_native_research_cannot_get_a_fixed_send(self):
         self.assertFalse(await self.native_request(research=True));self.assertFalse(self.service.net.of('pmsg'))
 
-    async def test_native_no_tools_cannot_get_app_card(self):
+    async def test_native_no_tools_cannot_get_a_fixed_send(self):
         self.assertFalse(await self.native_request(mode='no_tools'));self.assertFalse(self.service.net.of('pmsg'))
 
-    async def test_native_system_data_cannot_get_app_card(self):
+    async def test_native_system_data_cannot_get_a_fixed_send(self):
         self.assertFalse(await self.native_request(source=provenance.system()));self.assertFalse(self.service.net.of('pmsg'))
 
-    async def test_native_guest_cannot_get_app_card(self):
+    async def test_native_guest_cannot_get_a_fixed_send(self):
         self.assertFalse(await self.native_request(source=provenance.email_guest('synthetic@example.invalid')))
         self.assertFalse(self.service.net.of('pmsg'))
 
-    async def test_native_delegated_task_cannot_get_app_card(self):
+    async def test_native_delegated_task_cannot_get_a_fixed_send(self):
         self.assertFalse(await self.native_request(source={'kind':'same_owner','role':'task'}))
         self.assertFalse(self.service.net.of('pmsg'))
 
-    async def test_native_turn_change_while_uv_waiting_prevents_effect(self):
+    async def test_native_turn_change_during_the_check_prevents_effect(self):
         cards=await self.native_request(during=lambda a:setattr(a,'turn_id','another-turn'))
-        self.assertEqual(len(cards),1);self.assertFalse(self.service.net.of('pmsg'))
+        self.assertFalse(cards);self.assertFalse(self.service.net.of('pmsg'))
 
-    async def test_native_cancelled_request_while_uv_waiting_prevents_effect(self):
+    async def test_native_cancelled_request_during_the_check_prevents_effect(self):
         def cancel(a):
             pending=a.pending['native-friends-request']
             pending.set_result(None)
         cards=await self.native_request(during=cancel)
-        self.assertEqual(len(cards),1);self.assertFalse(self.service.net.of('pmsg'))
+        self.assertFalse(cards);self.assertFalse(self.service.net.of('pmsg'))
 
     def owner_says(self,actor,text):
         from agentj import approval_review
         row=self.host.hist_add({'k':'phone','name':'你','text':text},'','open')
         actor.cur_send=NS(source=provenance.phone(),approval_origin=approval_review.remember(self.host,row,provenance.phone()))
 
-    async def test_native_new_send_while_uv_waiting_keeps_the_card(self):
-        # 0.31.1 card_turn: an unrelated new owner message no longer voids the card; the exact message is sent once.
+    async def test_native_new_send_during_the_check_keeps_the_send(self):
+        # 0.31.1 card_turn: an unrelated new owner message no longer voids the request; the exact message is sent once.
         cards=await self.native_request(owner_turn='告诉小鹿一声',during=lambda a:self.owner_says(a,'顺便看看明天的日程'))
-        self.assertEqual(len(cards),1);self.assertEqual(len(self.service.net.of('pmsg')),1)
+        self.assertFalse(cards);self.assertEqual(len(self.service.net.of('pmsg')),1)
 
-    async def test_native_owner_withdrawal_while_uv_waiting_prevents_effect(self):
+    async def test_native_owner_withdrawal_during_the_check_prevents_effect(self):
         cards=await self.native_request(owner_turn='告诉小鹿一声',during=lambda a:self.owner_says(a,'撤回那张卡，先别发了'))
-        self.assertEqual(len(cards),1);self.assertFalse(self.service.net.of('pmsg'))
+        self.assertFalse(cards);self.assertFalse(self.service.net.of('pmsg'))
 
     async def test_native_shell_suffix_is_not_a_fixed_app_intent(self):
         cmd=shlex.join(['agentj','friends','tell',self.fid,'Synthetic fixed message','--sandbox-card'])+' && echo unsafe'
@@ -140,4 +127,4 @@ class NativeJourney(app_fixture.Journey):
                     'command':shlex.join(['agentj','friends','tell',self.fid,'Synthetic fixed message','--sandbox-card']),
                     'cwd':str(self.work)}})
         cards=await self.native_request(during=duplicate)
-        self.assertEqual(len(cards),1);self.assertFalse(self.service.net.of('pmsg'))
+        self.assertFalse(cards);self.assertFalse(self.service.net.of('pmsg'))

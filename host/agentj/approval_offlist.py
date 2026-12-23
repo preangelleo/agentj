@@ -6,9 +6,9 @@ import secrets
 
 # Host-owned explicit cards: each one is a concrete host executor's own question / grant, not a harness request.
 # Together with uv_list.required() this IS the card list. A native (harness) request may only use AskUserQuestion.
-CARD_LIST = frozenset({"FriendsTellOnce", "AskUserQuestion", "SandboxOnce", "AuthRescue", "AgentJBoundedPlan", "company.write",
-                       "agentj core mcp add", "agentj learn", "agentj plaza", "agentj local record", "agentj local relink",
-                       "agentj data", "agentj relay", "agentj google youtube upload", "agentj notify allow"})
+CARD_LIST = frozenset({"AskUserQuestion", "SandboxOnce", "AuthRescue", "company.write",
+                       "agentj core mcp add", "agentj plaza", "agentj local record", "agentj local relink",
+                       "agentj data", "agentj relay", "agentj notify allow"})
 NATIVE_CARDS = frozenset({"AskUserQuestion"})
 
 _SYSTEM_KINDS = {"heartbeat": ("host_heartbeat", None, "host"),

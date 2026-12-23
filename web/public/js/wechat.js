@@ -5,7 +5,7 @@ import { sendApp, gen } from './session.js';
 import { signedWrite, signedWriteFa } from './controls.js';
 import { faceIdUnbind, unbindFaWhy } from './remotes.js';   // P551: unbind = Face ID, like unbinding another remote
 import { t, onLang, lang, fillText } from './t.js';
-import { mk, toast } from './ui.js';
+import { mk, toast, noUndo } from './ui.js';
 import { registerLayer } from './layers.js';
 import * as forwarding from './forward-choice.js';
 let hooks = {};
@@ -63,7 +63,7 @@ function build() {
     const n = mk(tag, tag === 'p' ? 'setnote' : '', undefined, 'aj-channel'); n.id = id; box.append(n);
   }
   const row = mk('div'); row.id = 'wc-code-row'; row.hidden = true;
-  const code = mk('input', 'aj-input', undefined, 'aj-channel'); code.id = 'wc-code'; code.type = 'password'; code.inputMode = 'numeric'; code.maxLength = 16; code.autocomplete = 'one-time-code';
+  const code = noUndo(mk('input', 'aj-input', undefined, 'aj-channel')); code.id = 'wc-code'; code.type = 'password'; code.inputMode = 'numeric'; code.maxLength = 16; code.autocomplete = 'one-time-code';
   const verify = mk('button', 'aj-action', undefined, 'aj-action', 'dialog'); verify.id = 'wc-verify'; verify.type = 'button';
   row.append(code, verify); box.append(row);
   for (const id of ['wc-setup','wc-unbind']) {

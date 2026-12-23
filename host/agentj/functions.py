@@ -123,7 +123,7 @@ async def handle(host, req: dict, *, peer=None) -> dict:
                 raise Refused("not_registered")
             proposed = before
         answer = await host.ask("agentj fn " + op, proposed, require_passkey=True,
-                                always_ask=True, grant_info=True, batch=False)
+                                grant_info=True, batch=False)
         grant = answer.get("grant_info") or {}
         if answer.get("behavior") != "allow":
             raise Refused(answer.get("reason") or "not_approved")

@@ -20,6 +20,7 @@ from unittest import mock
 
 from agentj import (background_done, binaries, native_advisory, phone_restart, reconnect, refusal_intent, rescue_repair, reset,
                     session_stuck, shared, shared_dialog, shared_pty, turn_heal)
+from _pty_host import as_host
 from test_controls import sign
 from test_l1 import Phone, _host, _ready, _state
 
@@ -265,6 +266,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
         return [kw for ev, kw in self.logs if ev == name]
 
     # ---------------------------------------------------------------- the incident, end to end
+    @as_host
     async def test_restart_whose_first_action_asks_still_answers_the_phone(self):
         """重启 Agent → 新进程首个动作弹权限框 → 90 秒内手机收到回话。"""
         self.history('default')
@@ -278,6 +280,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.events('shared_terminal_decides'), [])
         self.assertTrue(any(e.get('reason') == 'harness' and e.get('decision') == 'allow' for e in self.events('ask_done')))
 
+    @as_host
     async def test_restart_keeps_the_mode_the_conversation_ran_in(self):
         self.history('default', 'auto', ('default', True))
         await self.background('--permission-mode', 'plan', '--allowedTools', 'Read')
@@ -286,6 +289,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(argv[1:], ['--permission-mode', 'auto', '--allowedTools', 'Read', '--resume', SID])
         self.assertTrue((await rescue_repair.probe(self.host, 20))['ok'])
 
+    @as_host
     async def test_restart_after_an_upgrade_runs_the_new_version(self):
         self.history('auto')
         old = self.home / '.local/share/mise/installs/claude/2.1.296/claude'
@@ -307,6 +311,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.starts()[-1]['exe'], str(self.exe))
 
     # ---------------------------------------------------------------- the owner's terminal
+    @as_host
     async def test_terminal_resume_of_the_same_conversation_is_followed(self):
         self.history('auto')
         a = await self.background()
@@ -318,6 +323,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await rescue_repair.probe(self.host, 20))['ok'], 'the phone talks to the terminal now')
         self.assertEqual(self.host.st.agent_session('claude'), SID)
 
+    @as_host
     async def test_terminal_resume_waits_for_a_healthy_turn(self):
         self.history('auto')
         a = await self.background()
@@ -328,6 +334,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
         a.native_turn = False
         self.assertTrue(await until(lambda: (getattr(self.host.agent, 'session', None) or {}).get('pid') == pid, 20))
 
+    @as_host
     async def test_restart_attaches_the_open_terminal_instead_of_starting_a_copy(self):
         self.history('auto')
         a = await self.background()
@@ -339,6 +346,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.host.agent.session['pid'], pid)
         self.assertEqual(len(self.starts()), n, 'no second background process')
 
+    @as_host
     async def test_a_failed_resume_prefers_the_open_terminal_over_an_empty_new_session(self):
         self.history('auto')
         self.history('auto', sid=OTHER)
@@ -365,6 +373,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(await until(lambda: a.state.status == 'waiting' and getattr(a, '_reg_status', None) == 'waiting', 20))
         return a
 
+    @as_host
     async def test_reconnect_from_the_terminal_leaves_a_stuck_turn_but_never_a_running_one(self):
         with mock.patch.object(shared_dialog, 'hookless', return_value=False, create=True):
             a = await self.stuck()
@@ -382,6 +391,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.host.agent.session['pid'], pid)
         self.assertFalse(rescue_repair._alive(copy))
 
+    @as_host
     async def test_a_running_turn_is_never_cut_by_reconnect(self):
         self.history('auto')
         a = await self.background()
@@ -392,6 +402,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await self.host.agent_reconnect(OTHER))['ok'])
         self.assertEqual(self.host.agent.session['pid'], pid)
 
+    @as_host
     async def test_m3_a_stale_stuck_mark_never_ends_a_turn_that_runs(self):
         self.history('auto')
         a = await self.background()
@@ -403,6 +414,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.host.agent_reconnect(OTHER))['why'], 'busy')
         self.assertTrue(rescue_repair._alive(copy))
 
+    @as_host
     async def test_m2_a_terminal_gone_meanwhile_keeps_the_owners_limits(self):
         self.history('auto')
         a = await self.background('--disallowedTools', 'WebFetch')
@@ -420,6 +432,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
             self.assertTrue((await phone_restart.run(self.host, target=target))['ok'])
         self.assertEqual(self.starts()[-1]['argv'][1:], ['--permission-mode', 'auto', '--disallowedTools', 'WebFetch', '--resume', SID])
 
+    @as_host
     async def test_na_an_unrecognised_terminal_ends_nothing(self):
         self.history('auto')
         a = await self.background()
@@ -430,6 +443,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(rescue_repair._alive(a.native.pid))
         self.assertIs(self.host.agent, a)
 
+    @as_host
     async def test_nb_reconnect_works_after_stop(self):
         """The busy text tells the owner to tap Stop and run it again."""
         self.history('auto')
@@ -440,6 +454,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await self.host.agent_reconnect(OTHER))['ok'], self.logs[-10:])
         self.assertEqual(self.host.agent.session['pid'], pid)
 
+    @as_host
     async def test_nc_a_stopping_service_presses_nothing(self):
         self.history('default')
         (self.work / 'no-hook').touch()
@@ -451,6 +466,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(native_advisory.registry(a)['status'], 'waiting')
         self.assertEqual(self.events('shared_dialog_self_answered'), [])
 
+    @as_host
     async def test_a_refused_dialog_without_its_hook_is_closed_with_no_and_asked_once(self):
         self.history('default')
         (self.work / 'no-hook').touch()
@@ -463,6 +479,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.events('shared_dialog_self_answered')[0]['allow'])
         self.assertIn('done: deny', shared.claude_transcript(str(self.work), SID).read_text())
 
+    @as_host
     async def test_stop_really_ends_a_turn_at_a_dialog_nobody_can_answer(self):
         with mock.patch.object(shared_dialog, 'hookless', return_value=False, create=True):
             a = await self.stuck()
@@ -472,6 +489,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
             row = native_advisory.registry(a)
         self.assertEqual(row['status'], 'idle')
 
+    @as_host
     async def test_a_dialog_without_its_hook_is_answered_and_recorded(self):
         """The hook was lost (service restarted under it): Agent J answers its own terminal, through the audited ask."""
         self.history('default')
@@ -481,6 +499,7 @@ class Live(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([e['result'] for e in self.events('shared_dialog_self_answered')], ['sent'])
         self.assertTrue(any(e.get('reason') == 'harness' for e in self.events('ask_done')))
 
+    @as_host
     async def test_an_unanswered_message_is_named_when_the_phone_moves_on(self):
         with mock.patch.object(shared_dialog, 'hookless', return_value=False, create=True):
             self.history('default')

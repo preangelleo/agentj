@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives import serialization
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from agentj import approvals, controls, gate, pair_card, passkey, serve, wire  # noqa: E402
+from agentj.noise import IKPSK2, CipherState, Handshake, Keypair  # noqa: E402
 
 PASS = "test-passphrase-P153"
 NEW = "网页 · Android Chrome"
@@ -25,6 +26,28 @@ NEW = "网页 · Android Chrome"
 
 def _raw(sk):
     return sk.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+
+
+class Remotes:
+    """The far end of the relay socket: opens every frame the host writes with that connection's own Noise state (a frame that
+    is out of order, for another connection or not encrypted fails right here)."""
+
+    def __init__(self):
+        self.recv, self.defrag, self.sent, self.ops, self.hs, self.out = {}, {}, [], [], {}, {}
+
+    async def send(self, data):
+        op, cid, payload = data[0], int.from_bytes(data[1:5], "big"), data[5:]
+        self.ops.append((op, cid, payload))
+        if op != wire.OP_DATA:
+            return
+        if payload[0] == wire.HS_RESP:
+            self.hs[cid].read_message(payload[1:])
+            return
+        assert payload[0] == wire.DATA
+        m = wire.unpad_json(self.recv[cid].decrypt(b"", payload[1:]), wire.MAX_JSON_P33)
+        m = self.defrag.setdefault(cid, wire.Defrag()).feed(m)
+        if m is not None:
+            self.sent.append((cid, m))
 
 
 class Flow(unittest.TestCase):
@@ -37,18 +60,9 @@ class Flow(unittest.TestCase):
         self.host = serve.Host(st, events="jsonl", read_stdin=False)
         self.host.cfg = {**getattr(self.host, "cfg", {}), "web": "https://m.agentj.app", "relay": "wss://relay.agentj.app"}
         self.host.relay_up = True
-        self.sent, self.ops = [], []
-
-        async def send_app(s, obj):
-            if self.host.sessions.get(s.cid) is not s:
-                return False
-            self.sent.append((s.cid, obj))
-            return True
-
-        async def op(o, cid, payload=b""):
-            self.ops.append((o, cid, payload))
-        self.host.send_app = send_app
-        self.host._op = op
+        # The host's own send_app, encryption and relay framing run; only the socket is ours.
+        self.wire = self.host.ws = Remotes()
+        self.sent, self.ops = self.wire.sent, self.wire.ops
         self.keys = {}
         # two paired remotes that render the card (A = this computer's browser, B = the phone) and one old page (C)
         self.A = self._remote(10, "网页 · Linux Chrome", pair1=True)
@@ -62,7 +76,10 @@ class Flow(unittest.TestCase):
         pub, sk = os.urandom(32), Ed25519PrivateKey.generate()
         did = self.st.pair_device(pub, name, _raw(sk))["device"]
         self.keys[did] = sk
-        self.host.sessions[cid] = serve.Session(cid=cid, state="ready", device=did, pub=pub, name=name, p33=True, pair1=pair1)
+        k = os.urandom(32)
+        self.wire.recv[cid] = CipherState(k)
+        self.host.sessions[cid] = serve.Session(cid=cid, state="ready", device=did, pub=pub, name=name, p33=True, pair1=pair1,
+                                                send=CipherState(k))
         return did
 
     def to(self, cid, t=None):
@@ -84,20 +101,36 @@ class Flow(unittest.TestCase):
         await self.host._app(self.host.sessions[cid], self._sign_control(by))
         return self.to(cid, "pair_link")[-1]
 
-    async def _arrive(self, cid=20, name=NEW):
-        """A new device that completed IKpsk2 on the open pairing, then sends its hello."""
+    async def _arrive(self, cid=20, name=NEW, caps=("p33", "lt1", "pair1")):
+        """A new device: the real IKpsk2 handshake on the open pairing, then its encrypted hello, as relay frames."""
         p = self.host.pairing
-        pub = os.urandom(32)
-        s = serve.Session(cid=cid, state="hello", mode="pair", device=wire.device_id(pub), pub=pub, name=name, h=os.urandom(32))
-        self.host.sessions[cid] = s
-        p.cid = cid
-        await self.host._app(s, {"t": "hello", "caps": ["p33", "lt1", "pair1"]})
-        await asyncio.sleep(0)
+        hs = self.wire.hs[cid] = Handshake(IKPSK2, True, Keypair.generate(), prologue=wire.pair_prologue(self.host.channel, p.pid),
+                                           rs=self.host.kp.pub, psk=p.psk)
+        await self._frame(cid, bytes([wire.PAIR_INIT]) + p.pid + hs.write_message(json.dumps({"v": 1, "name": name}).encode()))
+        self.wire.out[cid], self.wire.recv[cid], h = hs.split()
+        send = self.wire.out[cid]
+        s = self.host.sessions[cid]
+        self.assertEqual(s.h, h)
+        hello = {"t": "hello", "caps": list(caps)}
+        await self._frame(cid, bytes([wire.DATA]) + send.encrypt(b"", wire.pad_json(hello)))
+        await self._settle()
         return s
 
+    async def _frame(self, cid, data):
+        await self.host.on_frame(bytes([wire.OP_DATA]) + cid.to_bytes(4, "big") + data)
+
     async def _settle(self):
-        for _ in range(20):
-            await asyncio.sleep(0)
+        """Everything the host has started is out: real sends use worker threads, so wait for its tasks, not for spins of the
+        loop. A card nobody has decided and a pairing that is still open may keep their waiters."""
+        def busy(t):
+            name, v = t.get_coro().__name__, getattr(t.get_coro().cr_frame, "f_locals", {})
+            on = {"_pair_card_wait": lambda: v["a"].fut, "_pair_outcome": lambda: v["p"].done}.get(name)
+            return not v or on is None or on().done()        # no locals: it has just returned
+        end = time.monotonic() + 30
+        await asyncio.sleep(0)
+        while tasks := [t for t in self.host._bg_tasks if busy(t)]:
+            self.assertLess(time.monotonic(), end, f"never finished: {tasks}")
+            await asyncio.wait(tasks, timeout=0.05)
 
     # ------------------------------------------------------------------ the target flow
     def _with_passkey(self, cid):
@@ -295,6 +328,149 @@ class Flow(unittest.TestCase):
             self.assertEqual(s.card, "")
             self.assertEqual(self.to(20, "pair_wait"), [], "the first remote still uses the terminal / account page")
             self.assertLessEqual(s.deadline - time.monotonic(), serve.APPROVE_TTL + 1)
+        asyncio.run(go())
+
+    # ------------------------------------------------------------------ pair_wait: one fixed notice, to one device (§3.3)
+    def _to_new(self, cid=20):
+        """Every app frame the new device got, plus how many frames of any kind."""
+        return self.to(cid), sum(1 for o, c, _ in self.ops if o == wire.OP_DATA and c == cid)
+
+    async def _waiting(self):
+        """A device that waits with its card out and has been told so: (session, its card, frames so far)."""
+        await self._open()
+        s = await self._arrive()
+        got, frames = self._to_new()
+        self.assertEqual([m["t"] for m in got], ["pair_wait"])
+        self.assertEqual(frames, 2, "the handshake answer and the notice, nothing else")
+        return s, self.host.asks[s.card], frames
+
+    async def _quiet(self, s, frames, why):
+        await self.host._send_pair_wait(s)
+        self.assertEqual(self._to_new()[1], frames, why)
+
+    async def _end(self, s):
+        self.host._pair_card_end(s)
+        await self._settle()
+
+    def test_pair_wait_is_only_the_word_and_the_seconds_left(self):
+        async def go():
+            s, a, _ = await self._waiting()
+            m = self.to(20)[0]
+            self.assertEqual(set(m), {"t", "ttl"})
+            self.assertIs(type(m["ttl"]), int)
+            self.assertTrue(serve.APPROVE_TTL < m["ttl"] <= pair_card.CARD_TTL, m)
+            self.assertEqual(sum(1 for _, o in self.sent if o.get("t") == "pair_wait"), 1, "no other connection gets it")
+            self.assertEqual(s.state, "pending", "the notice approves nothing")
+            self.assertNotIn(s.device, self.st.devices())
+            await self._end(s)
+        asyncio.run(go())
+
+    def test_no_card_no_pair_wait(self):
+        async def go():
+            s, a, frames = await self._waiting()
+            rid, s.card = s.card, ""
+            await self._quiet(s, frames, "no card on this session")
+            s.card = secrets.token_hex(16)
+            await self._quiet(s, frames, "a card id nobody holds")
+            other = self._foreign_card(a)
+            s.card = other
+            await self._quiet(s, frames, "a card of another kind")
+            self.host.asks.pop(other)
+            s.card = rid
+            await self._end(s)
+        asyncio.run(go())
+
+    def _foreign_card(self, a):
+        """A live card of the host's own, of the same shape, that is not a pairing's (the approval-password reset)."""
+        from agentj import pass_reset
+        rid = secrets.token_hex(16)
+        x = self.host.asks[rid] = serve.Ask(rid, pass_reset.TOOL, a.summary, a.digest, a.tool_input, a.input_sha, a.deadline,
+                                            asyncio.get_running_loop().create_future())
+        self.host._bind_native_ask(x, "pass_reset", 1)
+        self.assertTrue(self.host._native_ask_live(x))
+        return rid
+
+    def test_a_page_without_pair1_gets_no_pair_wait(self):
+        """PROTOCOL §3 item 10: without the capability on either side none of these messages is sent; the card is out all the same."""
+        async def go():
+            await self._open()
+            s = await self._arrive(caps=("p33", "lt1"))
+            self.assertEqual(len(self.to(10, "ask")), 1)
+            self.assertEqual(self._to_new(), ([], 1), "only the handshake answer")
+            await self._end(s)
+        asyncio.run(go())
+
+    def test_refused_no_pair_wait(self):
+        async def go():
+            s, a, frames = await self._waiting()
+            await self.host._app(self.host.sessions[10], self._answer(self.A, self.to(10, "ask")[0], ok=False))
+            self.assertTrue(a.fut.done())
+            self.assertIs(self.host.sessions.get(20), s, "refused, the connection not closed yet")
+            await self._quiet(s, frames, "refused a moment ago")
+            await self._settle()
+            self.assertNotIn(20, self.host.sessions)
+            await self._quiet(s, frames, "refused and closed")
+        asyncio.run(go())
+
+    def test_refused_while_the_notice_waits_for_the_wire(self):
+        async def go():
+            s, a, frames = await self._waiting()
+            async with self.host.send_lock:                       # another frame is on its way out
+                late = asyncio.create_task(self.host._send_pair_wait(s))
+                await asyncio.sleep(0)
+                a.fut.set_result(("deny", self.A, self.st.sign_key(self.A), None))
+            await late
+            self.assertEqual(self._to_new()[1], frames, "checked again once the wire is free")
+            await self._settle()
+        asyncio.run(go())
+
+    def test_timed_out_no_pair_wait(self):
+        async def go():
+            s, a, frames = await self._waiting()
+            card, mine = a.deadline, s.deadline
+            s.deadline = time.monotonic() - 1
+            await self._quiet(s, frames, "the device's own time is up")
+            s.deadline, a.deadline = mine, time.monotonic() - 1
+            await self._quiet(s, frames, "the card's time is up")
+            a.deadline = card
+            await self._end(s)
+        asyncio.run(go())
+
+    def test_another_session_no_pair_wait(self):
+        async def go():
+            s, a, frames = await self._waiting()
+            p = self.host.pairing
+            twin = serve.Session(cid=20, state="pending", mode="pair", device=s.device, pub=s.pub, name=s.name, h=s.h, send=s.send,
+                                 deadline=s.deadline, card=s.card)
+            self.host.sessions[20] = twin                          # the same connection number, another session
+            await self._quiet(s, frames, "the session that opened the card is gone")
+            await self._quiet(twin, frames, "the new session has no card of its own")
+            self.host.sessions[20] = s
+            self.host.pairing = None
+            await self._quiet(s, frames, "this pairing is over")
+            self.host.pairing = p
+            s.state = "ready"
+            await self._quiet(s, frames, "no longer waiting")
+            s.state = "pending"
+            await self._end(s)
+        asyncio.run(go())
+
+    def test_a_waiting_device_gets_no_other_app_message(self):
+        async def go():
+            s, a, frames = await self._waiting()
+            for m in ({"t": "msg", "text": "secret"}, {"t": "approved"}, {"t": "ready"}, {"t": "pair_wait", "ttl": 9},
+                      {"t": "ask_done", "id": s.card, "result": "allow"}):
+                self.assertFalse(await self.host.send_app(s, m), m)
+            await self.host._send_ready(lambda x: {"t": "msg", "text": "secret"})
+            await self.host._send_device(s.device, {"t": "msg", "text": "secret"})
+            self.assertEqual(len(self.to(10, "msg")), 1, "the paired remotes do get it")
+            send = self.wire.out[20]
+            for m in ({"t": "say", "text": "hi"}, {"t": "hist_get"}, {"t": "pair_new"}, {"t": "ping"}):
+                await self._frame(20, bytes([wire.DATA]) + send.encrypt(b"", wire.pad_json(m)))
+            await self._settle()
+            self.assertEqual(self._to_new()[1], frames, "and nothing it says is answered")
+            self.assertEqual(s.state, "pending")
+            await self._end(s)
         asyncio.run(go())
 
     def test_card_text_is_one_language(self):

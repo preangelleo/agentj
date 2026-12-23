@@ -136,13 +136,15 @@ class BackgroundDone(unittest.TestCase):
 
         zh, en = self.notice("zh"), self.notice("en")
         for phrase in ("核对归你，不推给主人", "读实际报告与证据", "先向原执行者核对交付证据",
-                       "不凭退出码判断成功", "写入、联网和其他命令主机会拦下"):
+                       "不凭退出码判断成功"):
             self.assertIn(phrase, zh)
+        # 1223: 0.33.0 stopped refusing by command, so the notice no longer claims it
+        self.assertNotIn("主机会拦下", zh)
         self.assertNotIn("跑派单写好的验收命令", zh)
         for phrase in ("Checking this is your job, not the owner's", "read the actual reports and evidence",
-                       "ask the original worker to reconcile delivery evidence first", "infer success from an exit code",
-                       "the host refuses writes, network and other commands"):
+                       "ask the original worker to reconcile delivery evidence first", "infer success from an exit code"):
             self.assertIn(phrase, en)
+        self.assertNotIn("the host refuses", en)
         self.assertNotIn("Run the acceptance command", en)
         # b463f42398: a job no owner turn launched promises no acceptance run and does not hand the check to the Agent
         zh, en = self.notice("zh", foreign=True), self.notice("en", foreign=True)

@@ -18,10 +18,6 @@ AGENTJ_READ = (("card", "list"), ("card", "todo", "list"), ("card", "cal", "list
                *DUE, ("uv", "list"), ("inbox", "avatar-log"))
 REPORT_READERS = ("cat", "head", "tail")
 READERS = frozenset((*REPORT_READERS, "nl", "wc"))
-READ_TOOL, LIST_DIR = "Read", "ls"
-FILTERS = {"grep": "grep", "sed": "sed -n"}
-SYSTEM_READS = (READ_TOOL, *REPORT_READERS, LIST_DIR, *FILTERS.values(), *DUE_COMMANDS)
-READ_HINT = ", ".join(SYSTEM_READS)
 _VALUE_FLAGS = {"head": {"-n", "-c"}, "tail": {"-n", "-c"}}
 _FLAGS = {"cat": {"-n", "-b", "-A", "-v", "-E", "-T", "-s"}, "nl": {"-ba"}, "wc": {"-l", "-w", "-c", "-m"},
           "head": set(), "tail": set()}

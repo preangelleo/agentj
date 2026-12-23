@@ -36,6 +36,7 @@ async function startAdmin() {
 
 const MEASURE = `(() => {
   const s = document.createElement('select'); s.className = 'aj-select'; s.id = 'p163sel';
+  s.dataset.ajOwner = 'aj-settings';   // as every shipped <select>: the look belongs to an owner (brand/base.css), a bare one is native by design
   for (const t of ['一个很长很长的选项，看看文字会不会压到箭头上', 'B']) { const o = document.createElement('option'); o.textContent = t; s.append(o); }
   s.style.cssText = 'position:fixed;left:16px;top:120px;width:300px;z-index:99999';
   document.getElementById('p163sel')?.remove(); document.body.append(s);

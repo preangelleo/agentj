@@ -76,6 +76,9 @@ async function tapSel(p, sel) {                            // a real pointer tap
   await p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: r.x, y: r.y, button: 'left', clickCount: 1 });
 }
 const tr = (p, key, vars) => evaluate(p, `import('./js/t.js').then(({ t }) => t(${JSON.stringify(key)}, ${JSON.stringify(vars || null)} || undefined))`);
+// 0285 (chairman, ARCHITECTURE 「0285」): the peer-setup sheets speak of 「验证密钥」 and name the way each system verifies — the
+// wait / approved / ask words moved from `pkp.*` to `p0285.uv.*`, explanations sit in the card's 「详情」. The old `pkp.*` keys are no longer shown.
+const uvBio = (p) => evaluate(p, `import('./js/t.js').then(({ tRaw }) => tRaw('p0285.uv.bio.' + (/iPhone/.test(navigator.userAgent) ? 'ios' : 'linux')))`);
 const rec = (p) => evaluate(p, `import('./js/store.js').then(async (s) => { const h = await s.dbGet('host'); return h && { channel: h.channel, relay: h.relay, pk: h.pk, pkAsked: h.pkAsked, approved: h.approved, dk: h.dk, hp: new Uint8Array(h.hostPub).length }; })`);
 // keep: the notice this step is about (host_moved) · otherwise an earlier step's passing notice is put away first
 async function snap(p, tag, name, keep = false) {
@@ -104,7 +107,7 @@ async function requester(p, H, tag, full) {
   await waitFor(p, `${visible('#pkp')} && document.getElementById('pkp').dataset.mode === 'wait'`);
   ok((await evaluate(p, txt('#pkp-code'))).includes('482913'), tag + ' waiting sheet shows the 6-digit code');
   ok((await evaluate(p, txt('#pkp'))).includes(await tr(p, 'pkp.noneOnline')), tag + ' online 0 → open the page on that device');
-  ok((await evaluate(p, txt('#pkp'))).includes(await tr(p, 'pkp.eachOwn')), tag + ' each device has its own key');
+  ok((await evaluate(p, txt('#pkp'))).includes(await tr(p, 'p0285.uv.eachOwn')), tag + ' each device has its own key');
   ok(H.reqs.length === 1, tag + ' 「设置 Face ID」 sends pk_peer_req (not pk_offer_req)');
   await snap(p, tag, '1-requester-wait');
   await click(p, '#pkp-cancel');
@@ -120,7 +123,7 @@ async function requester(p, H, tag, full) {
   await fake.send({ t: 'pk_peer_done', id: H.lastId, ok: true, by: 'iPhone Safari' });
   await fake.send({ t: 'pk_offer', n: b64u(randomBytes(32)), peer: H.lastId });
   await waitFor(p, `document.getElementById('pkp').dataset.mode === 'approved' && ${visible('#pkp-save')}`);
-  ok((await evaluate(p, txt('#pkp-title'))) === await tr(p, 'pkp.approvedTitle'), tag + ' 「已批准 · 点「保存」在本机设置」');
+  ok((await evaluate(p, txt('#pkp-title'))) === await tr(p, 'p0285.uv.approvedTitle'), tag + ' 「已批准 · 点「保存」在本机设置」');
   await snap(p, tag, '2-requester-approved');
   await evaluate(p, 'window.__cred.length = 0');
   await tapSel(p, '#pkp-save');
@@ -145,7 +148,9 @@ async function approver(p, H, tag, full) {
   const id1 = b64u(randomBytes(16));
   await fake.send(ask(id1, '715204'));
   await waitFor(p, `document.getElementById('pkp')?.dataset.mode === 'ask' && ${visible('#pkp-approve')}`);
-  ok((await evaluate(p, txt('#pkp-title'))) === await tr(p, 'pkp.askTitle', { name: 'Mac Chrome' }), tag + ' card 「「Mac Chrome」请求在本机设置 Face ID」');
+  ok((await evaluate(p, txt('#pkp-title'))) === await tr(p, 'p0285.uv.askTitle', { name: 'Mac Chrome', bio: await uvBio(p) }), tag + ' card 「为「Mac Chrome」授权设置…」');
+  ok((await evaluate(p, txt('#pkp-title'))).includes('Mac Chrome') && (await evaluate(p, txt('#pkp'))).includes(await tr(p, 'p0285.uv.askText')), tag + ' card says who asks and when to approve');
+  ok((await evaluate(p, txt('#pkp-approve'))) === await tr(p, 'p0285.uv.approve', { bio: await uvBio(p) }), tag + ' the approve button names the verification');
   ok((await evaluate(p, txt('#pkp-code'))).includes('715204') && (await evaluate(p, txt('#pkp'))).includes(await tr(p, 'pkp.askAt', { time: '' }).then((s) => s.trim())), tag + ' card shows the code and the time');
   await snap(p, tag, '4-approver-card');
   await evaluate(p, 'window.__cred.length = 0');

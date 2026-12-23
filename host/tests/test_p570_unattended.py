@@ -160,11 +160,13 @@ class Unattended(Base):
         self.assertEqual(self.no_device_deny(), [])
 
     def signed_tap(self, tool, inp, approve=True, harness_permission=True):
+        from _approval_clock import approval_clock
         from _p541_device import Phone as SigningPhone, finish_phone_touch
 
         async def go():
-            # React to the real card frame instead of polling the Host's pending map
-            # inside the original 60 ms window. Keep signature checks and the real timer.
+            # React to the real card frame instead of polling the Host's pending map. The owner answers at once, so
+            # the fixture's 60 ms card life stands still meanwhile; signature checks stay. native_timeout keeps the
+            # real timer.
             card_sent = asyncio.get_running_loop().create_future()
             send = self.host.send_app
 
@@ -190,7 +192,8 @@ class Unattended(Base):
                     await asyncio.gather(request, return_exceptions=True)
                     await finish_phone_touch(self.host)
 
-        return asyncio.run(go())
+        with approval_clock():
+            return asyncio.run(go())
 
     def test_parked_face_id_allow_needs_its_face_id(self):
         key = self.host._park_key("Bash", "x")

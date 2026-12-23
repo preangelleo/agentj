@@ -585,7 +585,7 @@ class SecurityRound1(HostRequest):
         for label, patch in (("dispatch", mock.patch.object(policy_registry, "dispatch", return_value=True)),
                              ("host_card", mock.patch.object(approval_level, "host_card", return_value=False))):
             with self.subTest(branch=label), patch:
-                ans = asyncio.run(self.host.ask(plaza_perms.CARD_TOOL, inp, batch=False, grant_info=True, always_ask=True))
+                ans = asyncio.run(self.host.ask(plaza_perms.CARD_TOOL, inp, batch=False, grant_info=True))
                 self.assertNotEqual(ans.get("behavior"), "allow", label)
                 self.assertFalse([r for r in approvals.read_log(self.st) if r.get("decision") == "allow"], label)
 

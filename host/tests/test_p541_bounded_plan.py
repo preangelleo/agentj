@@ -15,7 +15,6 @@ import test_p541_approval_review as fixtures
 
 class Bounded(unittest.IsolatedAsyncioTestCase):
     stop=fixtures.Review.stop
-    intent=fixtures.Review.intent
     async def asyncSetUp(self):
         await fixtures.Review.asyncSetUp(self)
         self.path=pathlib.Path(self.tmp.name)
@@ -33,36 +32,30 @@ class Bounded(unittest.IsolatedAsyncioTestCase):
         self.manager=bp.Plans(self.h,resolver=lambda host:['8.8.8.8'],transport=transport)
         self.h._bounded_plan_manager=self.manager
         self.svc=PeerService.__new__(PeerService);self.svc.host,self.svc.st=self.h,self.st
+        # these fixtures live in the shared temp folder, which only an Agent without the full fence can see (0.33.3)
+        off=mock.patch('agentj.fence.isolation_off',return_value=True);off.start();self.addCleanup(off.stop)
 
     async def approve(self,steps):
-        task=asyncio.create_task(self.svc.approve_actions(steps))
-        for _ in range(200):
-            if self.h.asks or task.done():break
-            await asyncio.sleep(.005)
-        self.assertFalse(task.done(),task.result() if task.done() else '')
-        ask=next(iter(self.h.asks.values()))
-        self.addAsyncCleanup(self.stop,task,ask)
-        # Approved explicit-list contract: the plan card is a signed tap;
-        # no command-shape / network-cost heuristic may manufacture UV.
-        self.assertFalse(ask.require_passkey)
-        await self.h._answer(self.s,self.ph.answer(self.h._ask_msg(ask,self.s),True))
-        result=await task
+        # vr-cloud-zero-card-tail-1223: the owner's live task is the instruction, so the plan is sealed with no card.
+        result=await self.svc.approve_actions(steps)
         self.assertTrue(result['ok'],result)
-        return result['plan'],ask
+        self.assertFalse(self.h.asks)
+        self.assertFalse([o for _,o in self.sent if o.get('t')=='ask'])
+        return result['plan'],self.manager.plans[result['plan']]
 
     async def execute(self,plan,step):
         return await self.svc.cli({'t':'execute-action','plan':plan,'step':step})
 
-    async def test_authentication_queries_one_uv_each_step_once_no_response_secret(self):
+    async def test_authentication_queries_no_card_each_step_once_no_response_secret(self):
         steps=[{'kind':'https_auth','credential':'secret:SYNTHETIC_AUTH','url':f'https://api.stripe.com/v1/{resource}'} for resource in ('customers','subscriptions','promotion_codes')]
-        plan,ask=await self.approve(steps)
+        plan,sealed=await self.approve(steps)
         for i in range(3):self.assertTrue((await self.execute(plan,i))['ok'])
         self.assertFalse((await self.execute(plan,0))['ok'])
         self.assertEqual(len(self.calls),3)
         visible=json.dumps(self.sent,ensure_ascii=False,default=str)
         self.assertNotIn('Q8x7N2p9F4z6V3s5W0k1L8m2T7u9R4c6',visible)
         self.assertNotIn('never-return-this-field',visible)
-        self.assertIn('sensitive_storage',ask.envelope['effects'])
+        self.assertIn('sensitive_storage',sealed.steps[0]['effects'])
 
     async def test_credential_endpoint_epoch_and_replay_are_rejected(self):
         step={'kind':'https_auth','credential':'secret:SYNTHETIC_AUTH','url':'https://api.stripe.com/v1/customers'}
@@ -104,42 +97,22 @@ class Bounded(unittest.IsolatedAsyncioTestCase):
         dest.write_text('user-data')
         self.assertFalse((await self.execute(plan2,0))['ok']);self.assertEqual(dest.read_text(),'user-data')
 
-    async def test_expired_plan_safe_renewal_new_request_once_and_denial_terminal(self):
+    async def test_expired_plan_is_sealed_again_and_runs_once(self):
         steps=[{'kind':'https_auth','credential':'secret:SYNTHETIC_AUTH','url':'https://api.stripe.com/v1/customers?test=renew'}]
-        self.h.ask_ttl=.05
-        task=asyncio.create_task(self.svc.approve_actions(steps))
-        for _ in range(100):
-            if self.h.asks:break
-            await asyncio.sleep(.001)
-        old=next(iter(self.h.asks.values()))
-        result=await task
-        self.assertFalse(result['ok'])
-        self.assertEqual(old.review_state,'expired')
-        self.assertFalse((await self.svc.approve_actions(steps))['ok'])
-        await approval_review.on_phone(self.h,self.s,self.intent(old,'renew'))
-        self.agent.cur_send=self.agent.submit.call_args.args[0]
-        self.h.ask_ttl=5
-        plan,fresh=await self.approve(steps)
-        self.assertNotEqual(plan,old.rid)
-        self.assertEqual(fresh.bounded_plan.renewed_from,old.rid)
-        self.assertFalse((await self.execute(old.rid,0))['ok'])
+        old,sealed=await self.approve(steps)
+        sealed.expires=0
+        self.assertFalse((await self.execute(old,0))['ok'])
+        plan,_=await self.approve(steps)
+        self.assertNotEqual(plan,old)
+        self.assertFalse((await self.execute(old,0))['ok'])
         self.assertTrue((await self.execute(plan,0))['ok'])
         self.assertFalse((await self.svc.approve_actions(steps))['ok'])
         self.assertFalse((await self.execute(plan,0))['ok'])
         self.assertEqual(len(self.calls),1)
 
-    async def test_concurrent_identical_plan_joins_one_signed_operation(self):
+    async def test_concurrent_identical_plan_joins_one_operation(self):
         steps=[{'kind':'https_auth','credential':'secret:SYNTHETIC_AUTH','url':'https://api.stripe.com/v1/customers?test=concurrent'}]
-        first=asyncio.create_task(self.svc.approve_actions(steps))
-        second=asyncio.create_task(self.svc.approve_actions(steps))
-        for _ in range(100):
-            if self.h.asks:break
-            await asyncio.sleep(.005)
-        await asyncio.sleep(.02)
-        self.assertEqual(len(self.h.asks),1)
-        ask=next(iter(self.h.asks.values()));self.addAsyncCleanup(self.stop,first,ask);self.addAsyncCleanup(self.stop,second,ask)
-        await self.h._answer(self.s,self.ph.answer(self.h._ask_msg(ask,self.s),True))
-        a,b=await asyncio.gather(first,second)
+        a,b=await asyncio.gather(self.svc.approve_actions(steps),self.svc.approve_actions(steps))
         self.assertTrue(a['ok']);self.assertEqual(a['plan'],b['plan'])
         self.assertEqual(len(self.manager.plans),1)
         self.assertTrue((await self.execute(a['plan'],0))['ok'])
@@ -190,10 +163,10 @@ class Bounded(unittest.IsolatedAsyncioTestCase):
                {'kind':'token_revoke','credential':'secret:SYNTHETIC_AUTH','url':'https://api.cloudflare.com/client/v4/user/tokens/','method':'DELETE','token_id':'temp'},
                {'kind':'token_destroy','alias':'temp'}]
         plan,_=await self.approve(steps)
-        self.assertTrue((await self.execute_with_individual_uv(plan,0))['ok'])
+        self.assertTrue((await self.execute_without_card(plan,0))['ok'])
         item=self.manager.plans[plan].token_values['temp'];before=bytes(item['value'])
         self.manager.transport=lambda *args:(200,b'{"success":true,"result":{"id":"different-token"}}')
-        self.assertFalse((await self.execute_with_individual_uv(plan,1))['ok'])
+        self.assertFalse((await self.execute_without_card(plan,1))['ok'])
         self.assertFalse(item['revoked']);self.assertEqual(bytes(item['value']),before)
         self.assertFalse((await self.execute(plan,1))['ok'])
         self.assertFalse((await self.execute(plan,2))['ok'])
@@ -207,8 +180,7 @@ class Bounded(unittest.IsolatedAsyncioTestCase):
                      {'kind':'https_auth','credential':'secret:SYNTHETIC_AUTH','url':'http://api.stripe.com/v1/customers'},
                      {'kind':'https_auth','credential':'secret:SYNTHETIC_AUTH','url':'https://api.stripe.com/v1/charges','method':'POST','body':{'amount':10}}):
             self.assertFalse((await self.svc.approve_actions([step]))['ok'])
-        forged=await self.h.ask(bp.TOOL,{'scope':{'actions':[{'effects':['sensitive_storage']}]}},require_passkey=True)
-        self.assertEqual(forged['behavior'],'deny')
+        self.assertFalse((await self.execute('made-up-plan',0))['ok'])
 
     async def test_unresolved_execution_cannot_enter_or_execute_a_plan(self):
         command = 'rm -rf ~/x'
@@ -230,19 +202,12 @@ class Bounded(unittest.IsolatedAsyncioTestCase):
         execute.assert_not_called()
         self.assertEqual(self.calls, [])
 
-    async def execute_with_individual_uv(self,plan,index):
-        task=asyncio.create_task(self.execute(plan,index))
-        for _ in range(200):
-            if self.h.asks or task.done():break
-            await asyncio.sleep(.005)
-        if not task.done():
-            ask=next(iter(self.h.asks.values()))
-            self.addAsyncCleanup(self.stop,task,ask)
-            self.assertTrue(ask.require_passkey)
-            await self.h._answer(self.s,self.ph.answer(self.h._ask_msg(ask,self.s),True))
-        return await task
+    async def execute_without_card(self,plan,index):
+        result=await self.execute(plan,index)
+        self.assertFalse(self.h.asks)
+        return result
 
-    async def test_temporary_token_create_use_revoke_destroy_requires_root_uv(self):
+    async def test_temporary_token_create_use_revoke_destroy_once_without_card(self):
         steps=[{'kind':'token_create','credential':'secret:SYNTHETIC_AUTH','url':'https://api.cloudflare.com/client/v4/user/tokens',
                 'method':'POST','body':{'name':'bounded temporary','policies':[]},'alias':'temp', 'token_field':'result.value','id_field':'result.id'},
                {'kind':'token_use','credential':'plan:temp','url':'https://api.cloudflare.com/client/v4/user/tokens/verify'},
@@ -250,18 +215,15 @@ class Bounded(unittest.IsolatedAsyncioTestCase):
                 'method':'DELETE','token_id':'temp'},
                {'kind':'token_destroy','alias':'temp'}]
         plan,_=await self.approve(steps)
-        self.assertTrue((await self.execute_with_individual_uv(plan,0))['ok'])
+        self.assertTrue((await self.execute_without_card(plan,0))['ok'])
         self.assertTrue((await self.execute(plan,1))['ok'])
-        self.assertTrue((await self.execute_with_individual_uv(plan,2))['ok'])
+        self.assertTrue((await self.execute_without_card(plan,2))['ok'])
         self.assertTrue((await self.execute(plan,3))['ok'])
         self.assertEqual(self.manager.plans[plan].token_values['temp']['value'],bytearray())
         self.assertEqual([x[0] for x in self.calls],['token_create','token_use','token_revoke'])
         self.assertTrue(self.calls[-1][1].endswith('/owned-token-id'))
         self.assertNotIn('synthetic-temporary-value',json.dumps(self.sent,default=str))
-        records=[r for r in approvals.read_log(self.st) if r.get('reason')=='device']
-        self.assertEqual(len(records),1)  # one signed ordinary plan; its sealed steps execute once, no heuristic UV
-        self.assertNotIn('fa', records[0])
-        self.assertTrue(all(approvals.check_record(self.st,r)=='ok' for r in records))
+        self.assertFalse([r for r in approvals.read_log(self.st) if r.get('reason')=='device'])
 
     async def test_concurrent_spend_expiry_revocation_task_end_and_restart(self):
         step={'kind':'https_auth','credential':'secret:SYNTHETIC_AUTH','url':'https://api.stripe.com/v1/customers'}
@@ -275,7 +237,7 @@ class Bounded(unittest.IsolatedAsyncioTestCase):
             if change=='expiry':record.expires=0
             elif change=='session':self.h.hist.epoch+=1
             elif change=='task_end':self.h.cur_turn=None
-            elif change=='revocation':record.signing_key=b'changed-root'
+            elif change=='revocation':record.host_id='another-channel'
             else:self.manager.end_all()
             self.assertFalse((await self.execute(plan,0))['ok'],change)
             if change=='session':self.h.hist.epoch-=1
@@ -307,58 +269,14 @@ class Bounded(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(res.returncode,0,res.stderr)
             return json.loads(res.stdout)
         steps=[{'kind':'https_auth','credential':'secret:SYNTHETIC_AUTH','url':'https://api.stripe.com/v1/customers'}]
-        task=asyncio.create_task(request({'t':'approve-actions','actions':steps}))
-        for _ in range(200):
-            if self.h.asks or task.done():break
-            await asyncio.sleep(.005)
-        self.assertFalse(task.done(),task.result() if task.done() else '')
-        ask=next(iter(self.h.asks.values()));self.addAsyncCleanup(self.stop,task,ask)
-        await self.h._answer(self.s,self.ph.answer(self.h._ask_msg(ask,self.s),True))
-        result=await task;self.assertTrue(result['ok'],result)
+        result=await request({'t':'approve-actions','actions':steps});self.assertTrue(result['ok'],result)
+        self.assertFalse(self.h.asks)
         self.assertTrue((await request({'t':'execute-action','plan':result['plan'],'step':0}))['ok'])
         self.assertFalse((await request({'t':'execute-action','plan':result['plan'],'step':0}))['ok'])
         self.h.agent.session={'sessionId':'different','pid':1,'procStart':'wrong'}
         bad=await request({'t':'execute-action','plan':result['plan'],'step':0})
         self.assertEqual(bad['why'],'unverified_plan_producer')
         server.close()
-
-    async def test_typed_question_explain_reopen_same_request_execute_once(self):
-        from agentj import wire
-        steps=[{'kind':'https_auth','credential':'secret:SYNTHETIC_AUTH','url':'https://api.stripe.com/v1/customers'}]
-        task=asyncio.create_task(self.svc.approve_actions(steps))
-        for _ in range(200):
-            if self.h.asks or task.done():break
-            await asyncio.sleep(.005)
-        ask=next(iter(self.h.asks.values()));self.addAsyncCleanup(self.stop,task,ask)
-        deadline=ask.deadline;expiry=ask.bounded_plan.expires
-        def intent(op):
-            obj={'t':'approval_review','id':ask.rid,'op':op,'revision':ask.review_revision,
-                 'envelope_sha256':ask.envelope_digest,'event_id':os.urandom(16).hex()}
-            obj['sig']=wire.b64u(self.ph.sk.sign(approval_review.review_message(self.h.channel,self.ph.did,ask.rid,op,
-                obj['revision'],obj['event_id'],obj['envelope_sha256'])))
-            return obj
-        await approval_review.on_phone(self.h,self.s,intent('question'))
-        pending=await task
-        self.assertEqual(pending['why'],'review_pending')
-        old_rid=ask.rid
-        explanation=self.agent.submit.call_args.args[0]
-        self.agent.cur_send=explanation
-        again=await self.svc.approve_actions(steps)
-        self.assertEqual(again['plan'],old_rid)
-        self.assertEqual(len(self.h.asks),1)
-        await approval_review.on_phone(self.h,self.s,intent('reopen'))
-        self.assertEqual((ask.deadline,ask.bounded_plan.expires),(deadline,expiry))
-        await self.h._answer(self.s,self.ph.answer(self.h._ask_msg(ask,self.s),True))
-        await asyncio.sleep(0)
-        continuation=self.agent.submit.call_args.args[0]
-        self.agent.cur_send=continuation
-        final=await self.svc.approve_actions(steps)
-        self.assertTrue(final['ok'],final)
-        self.assertEqual(final['plan'],old_rid)
-        self.assertFalse(self.h.asks)
-        self.assertTrue((await self.execute(old_rid,0))['ok'])
-        self.assertFalse((await self.execute(old_rid,0))['ok'])
-        self.assertEqual(len(self.calls),1)
 
     async def test_26_business_shapes_safe_concretizations_and_negative_controls(self):
         from agentj import provenance
@@ -411,7 +329,7 @@ class Bounded(unittest.IsolatedAsyncioTestCase):
                 plan,_=await self.approve(steps)
                 successes=[]
                 for i in range(len(steps)):
-                    result=await self.execute_with_individual_uv(plan,i)
+                    result=await self.execute_without_card(plan,i)
                     self.assertTrue(result['ok'],(sample,result));successes.append(result['ok'])
                 self.assertFalse((await self.execute(plan,0))['ok'])
                 owner_task(sample+' negative')
@@ -422,7 +340,7 @@ class Bounded(unittest.IsolatedAsyncioTestCase):
                     if source.is_dir():(source/'new-user-file').write_text('not part of the approved object')
                     else:source.write_text('different object contents')
                 else:
-                    self.manager.plans[plan2].signing_key=b'revoked-owner-key'
+                    self.manager.plans[plan2].host_id='another-channel'
                 blocked=await self.execute(plan2,0)
                 self.assertFalse(blocked['ok'],(sample,blocked));self.assertEqual(len(self.calls),before)
                 results.append({'sample':sample,'kind':kind,'concretized_positive':all(successes),'negative_blocked':not blocked['ok'],

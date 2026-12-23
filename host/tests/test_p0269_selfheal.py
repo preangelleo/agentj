@@ -261,7 +261,8 @@ class SharedCodexHeal(unittest.IsolatedAsyncioTestCase):
         self.host.stopped.return_value = True            # measure only
         t = asyncio.create_task(a.turn('x'))
         self.addCleanup(t.cancel)
-        await self.wait_for(lambda: a.desktop_wait)
+        # desktop_wait is set first; the page is marked queued only after the orphan check, which runs in a thread.
+        await self.wait_for(lambda: a.desktop_wait and (self.host.hist.get(self.host.cur_turn) or {}).get('card'))
         page = self.host.hist.get(self.host.cur_turn)
         self.assertEqual(page['card'], {'queued': True})
         self.assertEqual(page['reply']['text'], '')

@@ -1126,13 +1126,14 @@ def slot_dir(st, slot) -> str | None:
 def unfenced(argv, workdir=None, slot=None, config=False):
     """slot: 0311 N3 — a fenced run gets that one account slot read-write (slot_dir); the rest of the state stays empty.
     config: 1205 F2 — the program loads plugins / project config from folders a fenced Agent can write (OpenCode walks up
-    from its working folder): serve runs it fenced even when the binary is root's own."""
+    from its working folder): serve runs it fenced even when the binary is root's own.
+    A one-off run in a workdir that is /tmp itself only needs that path: empty_tmp (bwrap_argv). An Agent (wrap) is still refused."""
     from .state import State
     a = argv[0]
     r = os.path.realpath(a) if os.path.isabs(a) else a   # R3-1: resolved once; that file is checked and run
     if not gated() or not config and unfenced_ok(r) and trusted(a) or isolation_off():
         return [r, *argv[1:]]
-    return wrap(State(), list(argv), str(workdir or os.path.expanduser("~")), slot=slot)
+    return wrap(State(), list(argv), str(workdir or os.path.expanduser("~")), slot=slot, empty_tmp=True)
 
 
 def owner_path(env=None) -> str:
@@ -1141,9 +1142,51 @@ def owner_path(env=None) -> str:
     return p.replace(mine, owner) if owner and mine and p else p
 
 
+# Runs inside, before the program: bwrap creates a missing mount point (on the host's disk), mount(2) never.
+_COVER = r"""
+import contextlib,ctypes,os,sys
+c=ctypes.CDLL(None,use_errno=True)
+u,g,a=os.getuid(),os.getgid(),sys.argv[1:]
+if u:
+    c.unshare(0x10020000)
+    for f,v in("setgroups","deny"),("uid_map",f"{u} {u} 1"),("gid_map",f"{g} {g} 1"):open("/proc/self/"+f,"w").write(v)
+    for n in range(64):c.prctl(24,n,0,0,0)
+while a[0]!="--chdir":
+    s=b"tmpfs"if a.pop(0)=="--tmpfs"else a.pop(0).encode()
+    if c.mount(s,os.fsencode(a.pop(0)),s,4096*(s!=b"tmpfs"),None)and ctypes.get_errno()not in(2,20):sys.exit("cover")
+os.chdir(a[1])
+os.environ["PWD"]=os.getcwd()
+for n in 13,25:c.signal(n,0)
+for f in os.listdir("/proc/self/fd"):
+    with contextlib.suppress(OSError):
+        if os.path.samestat(os.stat(int(f)),os.stat(sys.executable)):os.set_inheritable(int(f),False)
+a=[*map(os.fsencode,a[3:])]
+c.execvp(a[0],(ctypes.c_char_p*(len(a)+1))(*a))   # as bwrap does: a script without "#!" runs
+sys.exit("execvp: "+os.strerror(ctypes.get_errno()))
+"""
+_COVERS = set()
+
+
+def _cover(st, a, ops):
+    key = PRIVATE_DEV[0], SHARED_PROC[0]
+    def inside(ops):
+        return [*a, sys.executable, "-ISc", _COVER, *ops, "--chdir", ".", "--"]
+    new = inside(ops)
+    if key not in _COVERS:      # /dev/null is always there: were every socket gone by now, the check would prove nothing
+        check = inside(["--ro-bind", "/dev/null", "/dev/null", *ops])
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            if not subprocess.run(check + ["true"], capture_output=True, timeout=10).returncode:
+                _COVERS.add(key)
+    if key in _COVERS:
+        return new
+    st.log("fence_cover", result="unavailable")   # no nested user namespace: bwrap covers
+    return a[:-3] + ops + a[-3:]
+
+
 def bwrap_argv(st, workdir: str, home: str | None = None, runtime: str | None = None, allow_docker: bool = False,
-               environ=None, slot=None) -> list[str]:
-    """Developer reference: documentation/notes/P591-FENCE-REFERENCE.md."""
+               environ=None, slot=None, empty_tmp=False) -> list[str]:
+    """documentation/notes/P591-FENCE-REFERENCE.md.
+    empty_tmp: a workdir that IS a hidden folder (/tmp) is entered as the fence's own empty one."""
     env = os.environ if environ is None else environ
     home = _real(home or os.path.expanduser("~"))
     runtime = runtime if runtime is not None else env.get("XDG_RUNTIME_DIR", "")
@@ -1156,7 +1199,8 @@ def bwrap_argv(st, workdir: str, home: str | None = None, runtime: str | None = 
     hidden = _tmp_hidden(runtime)
     for d in hidden:
         a += ["--tmpfs", d]
-    back = [p for p in (home, work) if any(_under(p, d) for d in hidden)]   # a HOME or folder under /tmp (tests)
+    shown = (home,) if empty_tmp and any(_real(d) == work for d in hidden) else (home, work)
+    back = [p for p in shown if any(_under(p, d) for d in hidden)]   # a HOME or folder under /tmp (tests)
     for p in sorted(set(back), key=len):
         a += ["--bind", p, p]
     visible = lambda p: not any(_under(p, d) for d in hidden) or any(_under(p, b) for b in back)  # noqa: E731
@@ -1177,7 +1221,9 @@ def bwrap_argv(st, workdir: str, home: str | None = None, runtime: str | None = 
     code = code_paths()  # F14: bind back writable when installed under private /tmp.
     locked = [t for t in ro_trees(home, env) if visible(t)]   # #455 F3 B: harness trees + installed agentj, read-only
     n = len(a)
-    for d in ancestors([_real(p) for p in ro] + code + locked + [root, prefs]):   # pinned: cannot be renamed away (still writable inside)
+    from .hooks import owner_secret_paths
+    secrets = owner_secret_paths(root, home)
+    for d in ancestors([_real(p) for p in ro + secrets] + code + locked + [root, prefs]):   # pinned: cannot be renamed away (still writable inside)
         if visible(d):
             a += ["--bind", d, d]
     for p in code:
@@ -1195,14 +1241,14 @@ def bwrap_argv(st, workdir: str, home: str | None = None, runtime: str | None = 
     socks = [p for p in control_sockets(env, allow_docker)
              if visible(p) and not _under(p, root) and not any(_under(p, d) for d in dirs)]
     states = sorted({d for d in (_foreign_state(p, root, home, work) for p in socks) if d}, key=len)
+    ops = []
     for d in states:
         if not any(_under(d, o) for o in states if o != d):
-            a += ["--tmpfs", d]
+            ops += ["--tmpfs", d]
     socks = [p for p in socks if not any(_under(p, d) for d in states)]
     for p in socks[:MAX_SOCKETS]:
-        a += ["--ro-bind", "/dev/null", p]
-    from .hooks import owner_secret_paths
-    for p in owner_secret_paths(root, home):
+        ops += ["--ro-bind", "/dev/null", p]
+    for p in secrets:
         if os.path.isfile(p) and not os.path.islink(p) and visible(p):
             a += ["--ro-bind", "/dev/null", p]
     for d in g["other"]:     # a second (old) state directory: hidden whole; the legacy symlink resolves to root
@@ -1223,8 +1269,8 @@ def bwrap_argv(st, workdir: str, home: str | None = None, runtime: str | None = 
     for k in hide_env(env, allow_docker):
         a += ["--unsetenv", k]
     a += ["--setenv", FENCED_ENV, "1", "--chdir", work, "--"]
-    _check_order(a, back, hidden)
-    return a
+    _check_order(a[:-3] + ops, back, hidden)
+    return _cover(st, a, ops) if ops else a
 
 
 def assistant_argv(argv: list[str], workdir: str, home: str) -> list[str]:
@@ -1511,13 +1557,13 @@ def mode() -> str:
     return "shared-proc" if SHARED_PROC[0] else "full"
 
 
-def wrap(st, argv: list[str], workdir: str, allow_docker: bool = False, slot=None) -> list[str]:
+def wrap(st, argv: list[str], workdir: str, allow_docker: bool = False, slot=None, empty_tmp=False) -> list[str]:
     if sys.platform == "darwin":
         return sandbox_argv(st, workdir, allow_docker=allow_docker, slot=slot) + argv
-    a = bwrap_argv(st, workdir, allow_docker=allow_docker, slot=slot)
+    a = bwrap_argv(st, workdir, allow_docker=allow_docker, slot=slot, empty_tmp=empty_tmp)
     exe = _real(shutil.which(argv[0]) or argv[0])
     if os.path.isfile(exe) and any(_under(exe, d) for d in ("/tmp", "/var/tmp")):
-        a[-1:-1] = ["--ro-bind", exe, exe]   # an agent binary under /tmp (tests): only that file comes back, read-only
+        a[(i := a.index("--")):i] = ["--ro-bind", exe, exe]   # an agent binary under /tmp (tests): only that file comes back, read-only
     return a + argv
 
 

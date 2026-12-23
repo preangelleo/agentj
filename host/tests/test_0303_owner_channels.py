@@ -174,19 +174,17 @@ class TaskPlan(unittest.TestCase):
         return svc
 
     def test_gate(self):
-        from agentj import bounded_plan
         acts = [{"tool": "Bash", "input": {"command": "cp a b"}}]
-        with mock.patch.object(bounded_plan, "continuation_allowed", lambda h, x: False):
-            for via, src in OWNER.items():
-                svc = self.svc(src)
-                self.assertEqual(run(svc.approve_actions(acts)), {"ok": False, "why": "not_approved"}, via)
-                svc.host.ask.assert_awaited()          # reached the owner's card
-            for name, src in {**OUTSIDE, "friend_task": FRIEND}.items():
-                svc = self.svc(src)
-                res = run(svc.approve_actions(acts))
-                self.assertEqual(res["why"], "task_plan", name)
-                self.assertTrue(res["detail"], name)
-                svc.host.ask.assert_not_awaited()
+        for via, src in OWNER.items():
+            svc = self.svc(src)
+            self.assertEqual(run(svc.approve_actions(acts)), {"ok": False, "why": "not_approved"}, via)
+            svc.host.ask.assert_awaited()          # reached the owner's card
+        for name, src in {**OUTSIDE, "friend_task": FRIEND}.items():
+            svc = self.svc(src)
+            res = run(svc.approve_actions(acts))
+            self.assertEqual(res["why"], "task_plan", name)
+            self.assertTrue(res["detail"], name)
+            svc.host.ask.assert_not_awaited()
 
 
 class Google(unittest.TestCase):

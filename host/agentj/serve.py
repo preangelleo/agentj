@@ -27,6 +27,7 @@ from dataclasses import dataclass, field, replace as dc_replace
 from websockets.asyncio.client import connect
 
 from .text import one, pick
+from .state_present import _present
 from . import agent as agents
 from .shared import SharedClaudeAgent
 from . import action_policy, confirm_tier, harness_cmds, hold, notices, activity, approvals, cloud, controls, danger, fence, gate, login_flow, memory, slash, tasks, update, webpush, wire
@@ -39,7 +40,7 @@ from . import meeting, msg_stage
 from . import diskq
 from . import approval_policy, budget as budget_mod, interrupts as interrupts_mod, privacy   # 0269-w3-policy E1 / E3 / E4
 from .background_done import chain_turn as _chain_turn   # E2
-from . import approval_review
+from . import approval_review, bounded_plan   # loaded up front: a first import must not eat a waiting card's time
 from . import owner_grant
 from . import goal as goal_mod
 from . import approval_level
@@ -1658,7 +1659,7 @@ class Host:
             if p.phone:
                 await self._send_device(p.phone, {"t": "pair_ev", "ev": "pending", "name": s.name})
             if s.card:
-                await self.send_app(s, {"t": "pair_wait", "ttl": max(0, int(s.deadline - time.monotonic()))})
+                await self._send_pair_wait(s)
             await self.remote_pair.pending(p, s)
             await self.remotes.pending(p, s)
             return
@@ -1879,7 +1880,9 @@ class Host:
             if s.p33:
                 await self.on_mail_allow(s, obj)
         elif t == "pref_get" and s.p33 and self._paired_live(s) and wire.is_rid(obj.get("r")):
-            await self.send_app(s, {**self.preferences_msg(s), "r": obj["r"]})
+            await self._wake_ready()
+            if self._paired_live(s):
+                await self.send_app(s, {**self.preferences_msg(s), "r": obj["r"]})
         elif t == isolation.ACTION and s.p33:
             await isolation.on_phone(self, s, obj)
         elif t == "approval_set":
@@ -2265,6 +2268,17 @@ class Host:
         if a is not None and not a.fut.done():
             a.fut.set_result(("end", None, None, None))
 
+    async def _send_pair_wait(self, s: Session) -> None:
+        """PROTOCOL §3.3: a waiting device's one fixed notice; no message from the caller, only while its own card is undecided."""
+        async with self.send_lock:  # nonce order == wire order
+            a = self.asks.get(s.card)
+            left = int(s.deadline - time.monotonic())
+            if (not s.pair1 or a is None or a.tool != pair_card.TOOL or a.fut.done() or left <= 0
+                    or not self._native_ask_live(a)):
+                return
+            ct = s.send.encrypt(b"", wire.pad_json({"t": "pair_wait", "ttl": left}))
+            await self._op(wire.OP_DATA, s.cid, bytes([wire.DATA]) + ct)
+
     async def _pair_card_wait(self, p: Pairing, s: Session, a: Ask) -> None:
         try:
             await asyncio.wait({a.fut}, timeout=max(0.0, a.deadline - time.monotonic()))
@@ -2595,6 +2609,7 @@ class Host:
         with contextlib.suppress(Exception):
             if approval_level.unsigned(self.preferences, self.st):
                 await self.send_app(s, {"t": "approval_resign", "text": approval_level.resign_hint_text(self.lang)})
+                await self._wake_ready()
                 await self.send_app(s, self.preferences_msg(s))
         await self.remotes.changed()
         await self.elevate.out.on_ready(s)        # F32: open pickup cards now carry this device's Face ID (`fa`)
@@ -3258,7 +3273,7 @@ class Host:
                              and failover.ready(self, job))
                     await self._ctl_send(w, {"ok": True, "ready": ready})
                 elif cmd == "harness_hello":
-                    await self._ctl_send(w, self.harness_hello(req))
+                    await self._ctl_send(w, await self.harness_hello_ctl(req))
                 elif cmd == "harness_handoff":
                     await self._ctl_send(w, self.harness_handoff(req))
                 elif cmd == "harness_progress":
@@ -3345,6 +3360,10 @@ class Host:
                 elif cmd == "uv_security":
                     from . import list_approval
                     await self._ctl_send(w, await list_approval.security(self,req))
+                elif cmd == "revocation_sync":      # `agentj unlink`: take over the last revocations before leaving
+                    await self._ctl_send(w, await self.credential_revocations.for_unlink(req.get("host_id")))
+                elif cmd == "devices_removed":      # the CLI removed these records: end what is still open for them
+                    await self._ctl_send(w, {"ok": True, "closed": await self.removed_elsewhere(req.get("devices"))})
                 elif cmd == "revoke":
                     device = str(req.get("device", ""))
                     ans = await self.ask("agentj revoke", {"device":device}, grant_info=True)
@@ -3376,7 +3395,8 @@ class Host:
                         await self._ctl_send(w, {"ok": False, "error": "no_agent"})
                     else:
                         try:
-                            rid = self.scheduler.request(tid, "manual", caller_known=await asyncio.to_thread(self._completion_caller_known, pid, puid))
+                            rid = self.scheduler.request(tid, "manual", caller_known=await asyncio.to_thread(self._completion_caller_known, pid, puid),
+                                                         by=application_ingress.starter(self))
                             from . import diskq
                             if not await diskq.aflush():
                                 raise tasks.TaskError("busy", "运行记录尚未完成落盘；重试前请核对状态 / Run journal has not settled; inspect state before retrying")
@@ -3399,6 +3419,8 @@ class Host:
                 elif cmd == "task_create":
                     from . import task_create
                     await self._ctl_send(w, await task_create.handle(self, req))
+                elif cmd == "task_starter":         # `agentj tasks enable|disable`: whose request to write down
+                    await self._ctl_send(w, {"ok": True, "by": application_ingress.starter(self)})
                 elif cmd == "tasks_changed":
                     self.scheduler.wake.set()
                     await self._ctl_send(w, {"ok": True})
@@ -3470,6 +3492,17 @@ class Host:
             await self.remotes.changed()
         return removed, n
 
+    async def removed_elsewhere(self, ids) -> int:
+        """Only for devices whose record is already gone: this removes nobody."""
+        ids = dict.fromkeys(d for d in (ids if isinstance(ids, list) else []) if isinstance(d, str))
+        gone = [d for d in ids if self.st.removed_why(d) == "revoked" and d not in self.st.devices()]
+        n = 0
+        for did in gone:
+            n += await self._drop_device(did, "revoked", True)
+        if gone:
+            await self.remotes.changed()
+        return n
+
     def _revoked_authority(self, did: str, moved: bool = False) -> None:
         """Revoke device-bound approvals immediately. End its rounds on removal and refresh the peer roster."""
         if (agent := getattr(self, 'agent', None)) is not None:
@@ -3509,6 +3542,8 @@ class Host:
             except (ValueError, OSError):
                 self.st.log('event_revoke', reason='persistence_failed')
             self._revoked_authority(did, moved=moved)
+            if (xfer := getattr(self, "seat_xfer", None)) is not None:
+                xfer.revoked()
 
         victims = [c for c, s in list(self.sessions.items()) if s.device == did]
         for c in victims:
@@ -3686,14 +3721,23 @@ class Host:
 
         if not expected or expected.get("via") != "seat":
             return
+        from . import seat_leave
+        own = await asyncio.to_thread(seat_leave.own, self.st, expected)
+        if own is None:
+            return                       # asked again with the next account sync
         with cloud.cloud_lock(self.st):
             current = cloud.read_cloud(self.st)
-            if not current or any(current.get(k) != expected.get(k) for k in ("api", "host_id", "linked_at", "via")):
+            if not cloud.same_link(current, expected):
                 return
             if self.agent is not None:
                 from . import continuation
                 continuation.invalidate(self.agent)
             self.st.cloud_path.unlink()
+            with contextlib.suppress(OSError):      # the remotes below go in any case
+                seat_leave.drop(self.st)
+            if own:                      # the owner's unlink, cut short after the cloud had heard of it: the remotes stay
+                self.st.log("cloud_unlinked")
+                return
             devices = list(self.st.devices())
         from .core import enabled as core_enabled
         if core_enabled():
@@ -3796,6 +3840,7 @@ class Host:
             status["session_help"] = "new_device"
         await self.send_app(s, status)
         await self.send_app(s, {"t": "call_capability", "enabled": self.voice_stream.available()})
+        if s.p33: await self._wake_ready()
         if s.p33: await self.send_app(s, self.preferences_msg(s))
         if s.p33: await self.remotes.send_state(s)
         await self.send_app(s, self._estop_msg())
@@ -3893,7 +3938,19 @@ class Host:
                 await self.send_app(s, {"t": "setup_card", "show": first_run.active(rec), **fresh})
 
     # ------------------------------------------------------------ agent bridge (PROTOCOL §8)
-    def harness_hello(self, req: dict) -> dict:
+    async def harness_hello_ctl(self, req: dict) -> dict:
+        """Reading and redacting run in a thread, and the excerpt is only made for a hello that carries it."""
+        from . import handoff
+        read, excerpt = None, ""
+        if self.agent and not self.stopped() and req.get("outcome") == "ok":
+            cfg = self._switch_cfg()
+            if cfg and req.get("handoff") == "ok":
+                read = await asyncio.to_thread(handoff.switch_inline, cfg, self.lang)
+            if req.get("handoff") == "none" or read and read[1] is not None:
+                excerpt = await asyncio.to_thread(handoff.switch_fallback, dict(self.hist.turns))
+        return self.harness_hello(req, excerpt, read)
+
+    def harness_hello(self, req: dict, excerpt: str | None = None, read: tuple | None = None) -> dict:
 
         from . import switch_harness
         if not self.agent or self.stopped():
@@ -3903,12 +3960,12 @@ class Host:
         where = handoff.switch_where(cfg) if cfg else None
         inline = why = None
         if cfg and req.get("outcome") == "ok" and req.get("handoff") == "ok":
-            inline, why = handoff.switch_inline(cfg, self.lang)
+            inline, why = read or handoff.switch_inline(cfg, self.lang)
         text = switch_harness.hello_prompt(self.agent.kind, req, self.lang, where, inline, why)
         if text is None:
             return {"ok": False, "error": "bad_request"}
         if req.get("outcome") == "ok" and (req.get("handoff") == "none" or why is not None):
-            text += handoff.switch_fallback(self.hist.turns)
+            text += handoff.switch_fallback(self.hist.turns) if excerpt is None else excerpt
         at = time.time()
         self.agent.submit(switch_harness.HelloSend(text, issued_at=at))
         self.st.log("harness_hello", agent=self.agent.kind, outcome=req.get("outcome"), handoff=req.get("handoff"),
@@ -4020,6 +4077,23 @@ class Host:
         msg = self._status_msg()
         self._post(self._send_ready, lambda s: msg)
 
+    def _warm_wake(self) -> None:
+        """All that `wake.keyword` loads on first use (up to 1 s of CPU), on a thread."""
+        from . import wake
+        for load in (wake.lexicon, lambda: wake.keyword("嘿")):
+            with contextlib.suppress(Exception):
+                load()
+
+    async def _wake_ready(self) -> None:
+        """Before the loop spells a wake word."""
+        warm = self.__dict__.get("_wake_warm")
+        if warm is not None and not warm.done():
+            await asyncio.wait({warm})
+
+    async def _send_preferences(self) -> None:
+        await self._wake_ready()
+        await self._send_ready(lambda x: self.preferences_msg(x))
+
     def preferences_msg(self, s=None):
         value = dict(self.preferences)
         value = preferences.merge(value, {})
@@ -4113,6 +4187,7 @@ class Host:
     async def apply_preferences(self, raw=None, ack=None, language_at=None, build=None, asr_phone=False,
                                 isolation_authorized=False):
 
+        await self._wake_ready()
         async with self.config_apply_lock:
             if build is not None:
                 built = await build()
@@ -4192,7 +4267,7 @@ class Host:
                 self.config_problem = e.result() if isinstance(e, preferences.ConfigError) else {"ok": False, "key": "/", "error": "runtime persistence failed ("+type(e).__name__+", errno="+str(e.errno)+")"}
                 if ack:
                     await ack(self.config_problem)
-                await self._send_ready(lambda x: self.preferences_msg(x))
+                await self._send_preferences()
                 return self.config_problem
             if preferences.get(candidate, "voice.asr.mode") == "custom":
                 await asyncio.to_thread(self.asr.shutdown)
@@ -4233,7 +4308,7 @@ class Host:
                     result["needs"] = result["needs"] + ["restart the shared harness yourself"]
             if ack:
                 await ack(result)
-            await self._send_ready(lambda x: self.preferences_msg(x))
+            await self._send_preferences()
             self.configure_claude_inbound(await asyncio.to_thread(self._claude_inbound_files))
             return result
 
@@ -4568,7 +4643,7 @@ class Host:
         self.st.log("directory_defaults_withdraw", device=s.device, status=self._directory_defaults)
         if paired():
             await self.send_app(s, dict(t="directory_defaults_res", r=rid, ok=self._directory_defaults == "off"))
-        await self._send_ready(lambda x: self.preferences_msg(x))
+        await self._send_preferences()
 
     async def on_pref_set(self, s: Session, obj: dict) -> None:
 
@@ -4928,7 +5003,7 @@ class Host:
         if not ok:
             return await self._ctl_res(s, r, "forward_set", False, why="rejected")
         self.st.log("forward_set", device=s.device, status=dest + (" migrate" if migrate else ""))
-        await self._send_ready(lambda x: self.preferences_msg(x))
+        await self._send_preferences()
         await self._ctl_res(s, r, "forward_set", True, dest=dest, migrated=migrate)
 
     async def on_budget(self, s: Session, t: str, obj: dict) -> None:
@@ -5098,7 +5173,7 @@ class Host:
                              decision="allow", reason="device", device=s.device, sign_pub=sk, sig=wire.unb64u(obj["sig"]),
                              control={"n": obj["n"], "sig_ts": obj["ts"],
                                       "object_sha256": controls.object_digest("approval_set", target)})
-        await self._send_ready(lambda x: self.preferences_msg(x))   # the effective level / switch (host.approval)
+        await self._send_preferences()   # the effective level / switch (host.approval)
         self.st.log("approval_set", device=s.device, key=key, status=str(value))
         if key == approval_level.GOAL_KEY and value is False:
             d = goal_mod.load(self.st)          # a goal that started without a card ends with the switch that allowed it
@@ -5130,7 +5205,7 @@ class Host:
 
         msg = self._status_msg()
         self._post(self._send_ready, lambda s: msg)
-        self._post(self._send_ready, lambda x: self.preferences_msg(x))
+        self._post(self._send_preferences)
 
     def _post(self, coro_fn, *args) -> None:
 
@@ -5307,7 +5382,7 @@ class Host:
         progress = (view["revision"], view["status"], view["effective"])
         if progress != getattr(self, "_isolation_progress", None):
             self._isolation_progress = progress
-            self._post(self._send_ready, self.preferences_msg)
+            self._post(self._send_preferences)
 
     async def key_import_note(self) -> str:
 
@@ -5993,7 +6068,7 @@ class Host:
             return True if value is None else bool(value)     # no state: cannot tell → seen
         p = st.root / "busy" / "foreign_seen"
         if value is None:
-            return p.exists()
+            return _present(p)      # denied: raises, never «no foreign content»
         try:
             if value:
                 p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -6427,12 +6502,9 @@ class Host:
             return
         approval_review.finished(self, a, decision, reason)
         allowed = decision in ("allow", "allow_batch") and reason == "device" and not getattr(a, "secret_display_route", False)
-        bounded = getattr(a, "bounded_plan", None)
-        if bounded is not None:
-            bounded.owner.finish_approval(bounded, a.rid, did, sk, allowed)
         if allowed and picks:
             self._goal_grant_tap(a, did, picks)
-        if allowed and not self.stopped() and bounded is None:
+        if allowed and not self.stopped():
             self.__dict__.setdefault("_parked_ok", {})[a.park_key] = {
                 "rid": a.rid, "device": did, "sk": sk, "until": time.monotonic() + approval_level.PARK_OK_SECS,
                 "uv": bool(a.require_passkey and a.uv_ok)}
@@ -6459,8 +6531,6 @@ class Host:
                 if allowed and getattr(a,"list_model",False):
                     from . import list_approval
                     list_approval.bind_resume(self,a,send,did,sk,sig)
-                if getattr(a, "bounded_plan", None) is not None:
-                    send.bounded_plan_resume = a.rid
                 self.agent.submit(send)
 
     async def _parked_rewait(self, a: Ask, base: dict, gone, key: tuple, _receipt: dict | None = None) -> dict:
@@ -6636,8 +6706,8 @@ class Host:
     async def ask(self, tool: str, tool_input: dict, gone: asyncio.Future | None = None, batch: bool = True, risk_scope: bool = False, require_passkey: bool = False, context: dict | None = None,
                   ttl: float | None = None, grant_info: bool = False, origin: str | None = None,
                   allow_offer: list | None = None, _company_proposal=None, bind: dict | None = None,
-                  avatar: str | None = None, background: str | None = None, always_ask: bool = False, task_actions: list | None = None, task_target: dict | None = None, only: str | None = None, _receipt: dict | None = None,
-                  known_recipients: bool = False, _host_card: bool = False, _settings_session=None, _learn_proposal=None, _plan_only: bool = False, _bounded_context=None, _harness_permission=False, _native_context=None, _settings_context=None,
+                  avatar: str | None = None, background: str | None = None, task_actions: list | None = None, task_target: dict | None = None, only: str | None = None, _receipt: dict | None = None,
+                  known_recipients: bool = False, _host_card: bool = False, _settings_session=None, _plan_only: bool = False, _harness_permission=False, _native_context=None, _settings_context=None,
                   _front: dict | None = None, _order_owner: bool = False, _issued=None) -> dict:
 
         from . import claude_children, host_turns
@@ -6647,16 +6717,10 @@ class Host:
         if (tool == "AskUserQuestion" and self.agent and self.agent.kind == "claude"
                 and not completion and not (native and (native.notice is not None or native.launch is None))):
             return await self._ask_user_question(tool_input, gone, harness=_harness_permission)
-        from . import list_approval, bounded_plan, policy_registry
-        if tool == bounded_plan.TOOL and (not isinstance(_bounded_context, bounded_plan.SealedPlan)
-                or _bounded_context.owner is not bounded_plan.manager(self)
-                or _company_proposal is not policy_registry.HOST_CARD):
-            return {"behavior":"deny", "message":"Host-owned bounded executor requires a sealed concrete plan."}
-        if tool == "agentj learn" and (_learn_proposal is None or not self.learner.authorize(_learn_proposal, tool_input)):
-            return {"behavior":"deny", "message":"Host-owned policy registration required."}
+        from . import list_approval
         res = await list_approval.ask(self, Ask, tool, tool_input, gone=gone, ttl=ttl,
             grant_info=grant_info, receipt=_receipt, only=only, host_card=_host_card,
-            settings_session=_settings_session, bounded_context=_bounded_context, harness_permission=_harness_permission,
+            settings_session=_settings_session, harness_permission=_harness_permission,
             task_actions=task_actions, task_target=task_target, native_context=_native_context, settings_context=_settings_context,
             front=_front, issued=_issued, background=("avatar", str(avatar)[:40]) if avatar is not None else background,
             order_owner=_order_owner is True, origin=origin)
@@ -6758,7 +6822,6 @@ class Host:
         bindings = json.loads(rec["scope"]).get("object_bindings", {}) if rec.get("scope") else {}
         expected = bindings.get(tool + ":" + isha)
         if expected is not None:
-            from . import bounded_plan
             try:
                 actual = bounded_plan.shell_seal(tool, inp, (self.agent_cfg or {}).get("dir"), self.__dict__.get("_plan_seal_key")) if inp is not None else None
             except (ValueError, OSError):
@@ -6968,7 +7031,7 @@ class Host:
             if a.settings_session is s:
                 a.settings_uv_at = time.monotonic()
             a.uv_ok = True
-            if getattr(a, "list_model", False) or a.task_scope or getattr(a, "bounded_plan", None) is not None or a.tool in (owner_grant.TOOL, "agentj mail workflow-grant"):
+            if getattr(a, "list_model", False) or a.task_scope or a.tool in (owner_grant.TOOL, "agentj mail workflow-grant"):
                 a.fa = {k: obj["fa"][k] for k in ("id", "cd", "ad", "sig")}
         from . import auth_settings_uv
         if not ok:
@@ -6996,7 +7059,7 @@ class Host:
             return await refuse_verified("authority_changed")
         reserved_here, ledger = False, None
         try:
-            if answer_v == 2 and ok and getattr(a, "bounded_plan", None) is None and not getattr(a, "tg_plan_only", False):
+            if answer_v == 2 and ok and not getattr(a, "tg_plan_only", False):
                 from .bounded_plan import OperationOnce
                 ledger = self.__dict__.get("_approval_operation_once")
                 if ledger is None:
@@ -7189,7 +7252,7 @@ class Host:
         except Exception as e:  # noqa: BLE001 — a check never breaks the caller
             bg.swallowed(self.st.log, "approval_check_failed", e, every=0)
             return False
-        self._post(self._send_ready, lambda x: self.preferences_msg(x))
+        self._post(self._send_preferences)
         if not items:
             return False
         names = {i.get("device"): self._signer_name(i.get("device")) for i in items}
@@ -7656,7 +7719,7 @@ class Host:
     async def _setup_round_trip(self, s: Session) -> None:
 
         from . import first_run, onboarding
-        if getattr(s, "source_kind", None) in ("telegram", "wechat", "external_mcp", "hook"):
+        if getattr(s, "source_kind", None):        # a channel's stand-in session (mail, WeChat, …): not a phone, whatever its name says
             return
         try:
             snap = await asyncio.to_thread(first_run.phone_round_trip, self.st, onboarding.kind_of(s.name or ""),
@@ -8778,7 +8841,7 @@ class Host:
         async def run() -> None:
             res = await im.check() if t == "imsg_check" else await asyncio.to_thread(im.open_fda)
             await answer(res)
-            self._post(self._send_ready, lambda x: self.preferences_msg(x))
+            self._post(self._send_preferences)
         self._bg(run(), t)
 
     def on_news(self, s: Session, t: str, obj: dict) -> asyncio.Task | None:
@@ -8901,7 +8964,7 @@ class Host:
                     except elevate.Refused:
                         return await self.send_app(s, {**reply, "ok": False, "why": "engine"})
                     self.st.log("tts_import_remove", device=s.device, engine=obj["provider"], result="ok")
-                    self._post(self._send_ready, lambda x: self.preferences_msg(x))
+                    self._post(self._send_preferences)
                 else:
                     self._bg(self._tts_import(), "tts_import")   # the view answers now; an import pushes preferences
                 reply["view"] = await asyncio.to_thread(shared_tts.view, self)
@@ -9026,8 +9089,7 @@ class Host:
             return await self._ctl_send(w, {"ok": True, "applied": True})
         self.st.log("mail_card", keys=",".join(keys)[:200])
         zh = card_lang(self.lang) != "en"
-        ans = await self.ask("agentj mail", {"changes": keys, "before": old, "after": new}, batch=False,
-                             always_ask=True)
+        ans = await self.ask("agentj mail", {"changes": keys, "before": old, "after": new}, batch=False)
         if ans.get("behavior") != "allow":
             nocard = ans.get("reason") == "application_ingress_unverified"
             self.st.log("mail_card_done", result="unverified" if nocard else "deny")
@@ -9437,6 +9499,8 @@ class Host:
             src.update(extra_src)
         origin = provenance.normalize(getattr(s, "provenance", None))
         src.update(source_kind=origin["kind"], source_role=origin["role"])
+        if origin["kind"] == "telegram" and origin.get("owner_id") is True:
+            src["owner_id"] = True      # display only: a group page the owner wrote; its authority stays the group's
         turn = held_page or self.hist_add(src, "", "open" if self.agent else "done", card={"queued": True} if self.agent else None)
         from .report_actions import phone_source
         from .completion_recovery import notice_soon
@@ -10211,6 +10275,7 @@ class Host:
         speech = tuple((row["id"], row["name"]) for row in shared_tts.model_routes(self))
         if speech != getattr(self, "_tts_model_rows", ()):
             self._tts_model_rows = speech
+            self._post(self._wake_ready)
             self._post(self._send_p33, self.preferences_msg)
 
     def set_effort(self, effort: str | None) -> bool:
@@ -10542,7 +10607,7 @@ class Host:
         from . import tts_import
         try:
             if await asyncio.to_thread(tts_import.run, self, force=force):
-                await self._send_ready(lambda x: self.preferences_msg(x))
+                await self._send_preferences()
         except Exception:  # Never a value: only the fixed event name.
             self.st.log("tts_import", result="failed")
 
@@ -10694,6 +10759,7 @@ class Host:
     async def _run(self) -> None:
         fence.no_dump()   # same-user processes cannot read this process's memory, environment or sockets
         sys.setswitchinterval(SWITCH_INTERVAL)
+        self._wake_warm = in_daemon_thread(self._warm_wake)
         sock = self.st.sock_path
         await claim_control_sock(sock, self.st.log)
         self.dispatch_registrations.restore()

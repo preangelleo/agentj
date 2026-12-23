@@ -25,11 +25,18 @@ def owner_token(environ=None, read_file=None):
             if value: return value
     return None
 
+def _there(p):
+    # Path.exists() hides "not allowed to look" since Python 3.14
+    try: p.lstat()
+    except (FileNotFoundError, NotADirectoryError): return False
+    except PermissionError: raise ValueError('output_path_not_accessible') from None
+    return True
+
 def issue_owner(output: Path, *, opener=None, request_id=None, token=None):
     from datetime import datetime, timezone
     token = token or owner_token()
     if not token: raise ValueError('owner_issuer_not_configured')
-    if output.exists() or output.is_symlink(): raise ValueError('output_exists')
+    if _there(output): raise ValueError('output_exists')
     if not output.parent.is_dir() or output.parent.is_symlink(): raise ValueError('private_output_directory_required')
     if output.parent.stat().st_mode & 0o077: raise ValueError('private_output_directory_required')
     if opener is None:
@@ -38,7 +45,7 @@ def issue_owner(output: Path, *, opener=None, request_id=None, token=None):
         opener=urllib.request.build_opener(NoRedirect()).open
     pending=output.with_name(output.name+'.request')
     if request_id is None:
-        if pending.exists():
+        if _there(pending):
             if pending.is_symlink() or pending.stat().st_mode & 0o077: raise ValueError('unsafe_pending_request')
             request_id=pending.read_text().strip()
         else:

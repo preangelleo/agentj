@@ -191,6 +191,19 @@ async def start(root, argv, *, cwd, env):
         raise
 
 
+def withheld(pid):
+    """The kernel refuses to show this live process's environment: serve makes itself non-dumpable (fence.no_dump), so an
+    ordinary user's helper can never read its own Host's. Not true for a process that is gone (or a platform without /proc)."""
+    try:
+        with open(f"/proc/{pid}/environ", "rb"):
+            pass
+    except PermissionError:
+        return True
+    except OSError:
+        pass
+    return False
+
+
 def run(path, argv):
     import fcntl
     import select
@@ -266,7 +279,7 @@ def run(path, argv):
                             continue
                         requested = peer.recv(20, socket.MSG_WAITALL)
                         if requested == STOP:
-                            if ctl_auth.refusal(pid, os.getpid(), {child.pid}) is not None:
+                            if ctl_auth.refusal(pid, os.getpid(), {child.pid}, never_paired=bool(unit) or withheld(pid)) is not None:
                                 continue
                             stop_peer, peer = peer, None
                             if scope:
@@ -284,8 +297,9 @@ def run(path, argv):
                                                    "--value", unit], capture_output=True, timeout=2)
                             if live.returncode or live.stdout.strip() != str(pid).encode():
                                 continue
-                        # The authoritative MainPID can have a nondumpable environment.
-                        if ctl_auth.refusal(pid, os.getpid(), {child.pid}, never_paired=bool(unit)) is not None:
+                        # The Host can have a nondumpable environment, with or without a unit and after a restart too: that
+                        # alone does not refuse the control socket's owner. A readable Agent mark still does.
+                        if ctl_auth.refusal(pid, os.getpid(), {child.pid}, never_paired=bool(unit) or withheld(pid)) is not None:
                             continue
                         peer.sendmsg([f"{child.pid:020d}{os.getpid():020d}".encode()],
                                      [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [master]))])

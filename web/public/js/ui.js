@@ -277,6 +277,20 @@ function liftUnfit(box) {
   if (!box.classList.contains('on') || !box.classList.contains('rect') || box.classList.contains('over-dlg') || slotHolds(box)) return;
   document.body.appendChild(box); box.classList.add('over-dlg');
 }
+// A notice fitted around an open popup is fitted again once that popup is no longer the top layer: its place and tier were the
+// popup's, and the receipt of a saved card (P256) belongs at the centre once the password field is gone. Popups close in different
+// ways (`hidden`, body[data-sheet] for #sheet, `open` of a <dialog>, removed from the page), so this asks activeLayer(), which knows
+// them all. One observer for the page's life: opening a popup never adds another. It decides one microtask later: a popup that has
+// just opened over this one gets its aj-shared-popup class from another observer (ontop.js → cardplace.js) of the same round.
+let noticePopup = null, popupCheck = false;   // the popup the notice on screen was fitted around
+function followPopup() {
+  popupCheck = false;
+  if (!noticePopup || activeLayer()?.element() === noticePopup) return;
+  noticePopup = null; fitNotice();
+}
+if (typeof document !== 'undefined' && document.body && typeof MutationObserver !== 'undefined') new MutationObserver(() => {
+  if (noticePopup && !popupCheck) { popupCheck = true; queueMicrotask(followPopup); }
+}).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'open', 'data-sheet'] });
 function fitNotice(box) {
   if (!box) { for (const node of noticeNodes()) fitNotice(node); return; }
   liftUnfit(box);
@@ -287,6 +301,7 @@ function fitNotice(box) {
   // A result is one visual step above its current popup, not above an arbitrary future tier.
   // It never becomes a modal owner: password focus, Tab, Escape and signed UV keep their existing layer.
   const owner = activeLayer()?.element(), popup = owner?.classList.contains('aj-shared-popup') ? owner : null;
+  noticePopup = popup;
   const z = popup ? Number(getComputedStyle(popup).zIndex) : NaN;
   if (Number.isFinite(z)) {
     box.dataset.popupNotice = '1';
@@ -316,6 +331,9 @@ function fitNotice(box) {
   }
   box.style.setProperty('--aj-notice-center-y', `${bounds.top + offset}px`);
   box.style.setProperty('--aj-notice-max-height', `${bounds.maxHeight}px`);
+  // P461: an ordinary square never takes the tap meant for the control under it; #556: only one too long to show whole scrolls.
+  if (box.classList.contains('square')) box.style.setProperty('--aj-notice-square-pointer-events', box.scrollHeight > box.clientHeight + 1 ? 'auto' : 'none');
+  else box.style.removeProperty('--aj-notice-square-pointer-events');
 }
 if (typeof document !== 'undefined') {
   document.fonts?.addEventListener('loading', () => fitNotice());
@@ -393,6 +411,30 @@ export function noticeSheet(title, text) {
 export const confirmOpen = () => !el('confirm').hidden;
 export function closeConfirm(expectedAnswer) {
   if (!el('confirm').hidden && (!expectedAnswer || activeConfirm?.onAnswer === expectedAnswer)) activeConfirm?.dismiss();
+}
+
+/**
+ * A secret or one-time code emptied by script stays in the browser's undo history: redo writes it back, also into the field's next use
+ * and also when the key is pressed in another field. The step is not cancelled, as Chromium keeps a cancelled one on top of its history
+ * and ordinary fields could not undo past it; it runs, and the field is put back as it was. Call it before the field's own listeners.
+ * The same function is in dashboard/public/l10n.js (separate sites); test/secret-undo.test.mjs holds the two equal.
+ */
+export function noUndo(input) {
+  let before = null;   // what the field held, for the one step between its two events only: never kept, never written by another event
+  const history = (e) => e.inputType === 'historyUndo' || e.inputType === 'historyRedo';
+  input.addEventListener('beforeinput', (e) => {
+    before = history(e) ? { value: input.value, caret: [input.selectionStart, input.selectionEnd, input.selectionDirection] } : null;
+  });
+  input.addEventListener('input', (e) => {
+    const held = before;
+    before = null;
+    if (!history(e)) return;
+    e.stopImmediatePropagation();
+    input.value = held?.value ?? '';
+    // an e-mail field has no caret to read (null); in a field without the focus Safari would take the focus with it
+    if (held?.caret[0] != null && input.ownerDocument.activeElement === input) input.setSelectionRange(...held.caret);
+  });
+  return input;
 }
 
 export function human(n) {

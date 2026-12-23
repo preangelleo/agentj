@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
-import {launch, newPage, navigate, waitFor, waitState, evaluate, shoot, rect, tap, sleep} from './browser.mjs';
+import {launch, newPage, navigate, waitFor, waitState, evaluate, shoot, rect, tap, sleep, lockMic} from './browser.mjs';
 
 const out = '/tmp/aj-p198/rec/'; mkdirSync(out, {recursive: true});
 const web = await startWebServer(), fake = await startFakeHost(), B = await launch();
@@ -34,8 +34,7 @@ const DEAD_REC = `(() => { window.__realRec = window.__realRec || window.MediaRe
 const REAL_REC = `(() => { if (window.__realRec) window.MediaRecorder = window.__realRec; })()`;
 const toastText = `document.getElementById('toast').textContent`;
 const secsOf = (s) => { const m = /(\d+):(\d\d)/.exec(s); return m ? +m[1] * 60 + +m[2] : -1; };
-async function lock(p){ const r = await rect(p, '#mic'); await tap(p, r.x, r.y); await sleep(80); await tap(p, r.x, r.y);
-  await waitFor(p, `document.getElementById('mic').classList.contains('lock') && /^\\d+:\\d\\d$/.test(document.getElementById('pttTime').textContent)`, 5000)
+async function lock(p){ await lockMic(p)
     .catch(async (e) => { console.log('lock?', await evaluate(p, `JSON.stringify({mic: document.getElementById('mic').className, t: document.getElementById('pttTime').textContent, ptt: document.getElementById('ptt').hidden, toast: document.getElementById('toast').textContent, label: document.getElementById('micLabel').textContent})`)); throw e; }); }
 async function reset(p){
   await evaluate(p, `document.querySelectorAll('#tray .chip .x').forEach(x => x.click())`);

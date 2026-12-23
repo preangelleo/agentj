@@ -39,6 +39,8 @@ export function spanText(sec) {
   const x = span(sec);
   return x.d ? t('p303.spanD', { d: x.d, h: x.h }) : x.h ? t('p303.spanH', { h: x.h, m: x.m }) : t('p303.spanM', { m: x.m });
 }
+/** How old the numbers are, in the units people use: 「2 天 19 小时前的数据」, never a count of seconds. */
+export const ageText = (sec) => Number.isFinite(sec) ? t('r.usage.age', { when: sec < 60 ? t('busy.dur.s') : spanText(sec) }) : '';   // no number, no age
 /** 10月18日 周六 09:00 / Sat, Oct 18, 09:00 — the owner's own clock */
 function when(reset) {
   try {
@@ -48,6 +50,15 @@ function when(reset) {
 }
 
 const hhmm = (at) => { const d = new Date(at * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+
+/** An old reading of the account in use: whose it is, when it was read, and the account this conversation still runs on. */
+export function accountNote(w) {
+  const at = Number.isFinite(w.at) && w.at > 0 ? new Date(w.at * 1000) : null;
+  const day = at ? String(at.getMonth() + 1).padStart(2, '0') + '-' + String(at.getDate()).padStart(2, '0') + ' ' + hhmm(w.at) : '—';
+  const v = { a: w.account, t: day, s: w.session };
+  if (typeof w.session !== 'string') return t('quota.staleAcct', v);
+  return t(w.session ? 'quota.staleSession' : 'quota.staleSessionOther', v);
+}
 
 /** One quota window → its row + (weekly with a known reset) the 「重置周期」 row right under it. */
 export function quotaRows(w, now = Date.now()) {
@@ -64,6 +75,7 @@ export function quotaRows(w, now = Date.now()) {
   if (c && w.window === '5h') sub.push(t('p303.resetIn', { when: spanText(c.left) }));
   // P433 (#196): when this reading was measured, and 「读数可能过期」 when a confirmed limit contradicted it
   if (w.expired) sub.unshift(t('p565b.expiredWhy'));   // P565 追加 B: the status line stopped; never 「AI 已确认额度用完」
+  else if (w.stale && w.account) sub.unshift(accountNote(w));
   else if (w.stale) sub.unshift(t('p433.staleWhy'));
   else if (Number.isFinite(w.at) && w.at > 0) sub.push(t('p433.updated', { t: hhmm(w.at) }));
   const out = [row(w.label, w.pct, null, glow, sub)];
@@ -93,7 +105,7 @@ function paint() {
   list.replaceChildren(...rows);
   el('usageNone').hidden = !!d.source;
   list.hidden = !d.source && !d.heartbeat && !d.reset_credits;
-  el('usageAge').textContent = d.source && d.age != null ? t('r.usage.age', { s: Math.round(d.age) }) : '';
+  el('usageAge').textContent = d.source && d.age != null ? ageText(d.age) : '';
 }
 
 // P303: the card takes the input-message card's width (the source card when it is up, else the deck less its 2 × 12 px)

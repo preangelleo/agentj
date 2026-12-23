@@ -97,6 +97,7 @@ class _InitialRootSetup:
     def live(self, st, candidate):
         try:
             from . import isolation, preferences
+            from .state_present import _present
             import copy
             # 0311: every candidate carries the host's isolation value (transact), which is not the schema default for
             # a seat ≥ 2 or on Olares. The receipt covers the root only: it holds while that value stays as the host has it.
@@ -107,7 +108,7 @@ class _InitialRootSetup:
             return bool(st is self.state and candidate == expected
                         and not preferences.get(current, 'agent.working_root', '')
                         and not st.config().get('agent')
-                        and not st.devices() and not st.removed_path.exists()
+                        and not st.devices() and not _present(st.removed_path)
                         and self.identity == (st.config(), st.signing_pub())
                         and self.generation == self._generation(st))
         except (OSError, ValueError, TypeError):

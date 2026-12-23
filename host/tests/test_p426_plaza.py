@@ -546,7 +546,6 @@ class PermissionUnits(unittest.TestCase):
                          {"ok": False, "why": "no_signature"})
         tool, inp, kw = h.asked[0]
         self.assertEqual((tool, kw["batch"], kw["grant_info"]), ("agentj plaza", False, True))
-        self.assertNotIn("always_ask", kw, "Host.ask uses the signed card's registered policy")
         self.assertEqual(inp["sha256"], req["sha256"])
         self.assertIn(req["sha256"], inp["summary"])
         self.assertIn("运行命令行（Bash）", inp["summary"])

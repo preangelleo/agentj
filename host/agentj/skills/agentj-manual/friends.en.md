@@ -283,6 +283,6 @@ Friend reports use a light reply editor and green actions. If the previous send 
 
 ### One fixed message when the sandbox blocks sending
 
-Ask your Agent to retry the intended message with `agentj friends tell --sandbox-card <friend> <message>`. The phone shows a separate card for that exact friend, message and optional reply. Verify on your paired phone to send only this message once. This does not allow the original shell command or widen the session's sandbox. Denying the card sends nothing; changing the current task or recipient cancels the request. If the outcome is unknown, check friend history before trying again.
+Ask your Agent to retry the intended message with `agentj friends tell --sandbox-card <friend> <message>`. The host sends that exact message, with its optional reply target, to that friend once. No approval card appears. This does not allow the original shell command or widen the session's sandbox. Stop everything, a finished task or a changed recipient cancels the send. If the outcome is unknown, check friend history before trying again.
 
-The native shortcut requires Codex to emit a command approval request in the current owner session. A mode that refuses internally without such a request, including unsupported `never` configurations, cannot show this card through that shortcut. Research, guest and delegated task sessions cannot use it.
+The native shortcut requires Codex to emit a command approval request in the current owner session. A mode that refuses internally without such a request, including unsupported `never` configurations, cannot send through that shortcut. Research, guest and delegated task sessions cannot use it.

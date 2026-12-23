@@ -5,7 +5,7 @@ import { copyButton } from './copycode.js';
 // types it here), rename and unbind. Every write is a signed phone control (controls.signedWrite); reads are plain requests.
 // Labels and ids are host data: textContent only. A host without §24 (no `devs` answer) → read-only list + the commands.
 import { t, fillText, onLang, locale } from './t.js';
-import { el, mk, toast, confirmSheet } from './ui.js';
+import { el, mk, toast, confirmSheet, noUndo } from './ui.js';
 import { ask1, isReady } from './session.js';
 import { signedWrite, signedWriteFa, whyText as ctlWhy } from './controls.js';
 import { RelayMD } from './md.js';
@@ -363,7 +363,7 @@ export function configure(hooks) {
     if (!add || !add.link) return;
     await copyButton(add.link, el('rm-copy'));
   });
-  el('rm-code').addEventListener('input', () => {
+  noUndo(el('rm-code')).addEventListener('input', () => {
     const v = el('rm-code').value.replace(/[^0-9]/g, '').slice(0, 6);
     if (v !== el('rm-code').value) el('rm-code').value = v;
     el('rm-approve').disabled = v.length !== 6;

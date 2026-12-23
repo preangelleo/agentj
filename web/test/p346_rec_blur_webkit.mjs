@@ -33,7 +33,10 @@ const STUBS = () => {
   window.MediaRecorder = class {
     static isTypeSupported(t){ return t === 'audio/wav'; }
     constructor(stream){ this.stream = stream; this.mimeType = 'audio/wav'; this.state = 'inactive'; }
-    start(){ this.state = 'recording'; this.tick = setInterval(() => this.ondataavailable?.({data: new Blob([new Uint8Array(1)], {type: 'audio/wav'}).slice(0, 0)}), 1000); }
+    // Slices report bytes, as a real recorder's do, and often, so that after a stalled main thread one is due before the watch.
+    // With empty slices the product's stall watch (pttWatch, 5 s without data = a dead microphone) rightly ended a take this
+    // test held longer. A slice only says so; the whole tone comes at stop.
+    start(){ this.state = 'recording'; this.tick = setInterval(() => this.ondataavailable?.({data: Object.defineProperty(new Blob([], {type: 'audio/wav'}), 'size', {value: 1})}), 100); }
     stop(){ if (this.state === 'inactive') return; this.state = 'inactive'; clearInterval(this.tick);
       setTimeout(() => { this.ondataavailable?.({data: wav()}); this.onstop?.(); }, 30); }
   };
@@ -41,7 +44,10 @@ const STUBS = () => {
 const VEIL = () => { const px = (c) => { const cv = document.createElement('canvas'); cv.width = cv.height = 1; const x = cv.getContext('2d');
     x.clearRect(0, 0, 1, 1); x.fillStyle = 'rgba(0,0,0,0)'; x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data]; };
   const box = document.getElementById('ptt'), cs = getComputedStyle(box), r = box.getBoundingClientRect();
-  return {veil: px(cs.backgroundColor), page: px(getComputedStyle(document.body).backgroundColor), blur: cs.backdropFilter || cs.webkitBackdropFilter || '',
+  // P470 (app.css, ARCHITECTURE ADR-P470): in an iPhone Safari tab body's own background is the water colour Safari samples, and
+  // the page colour is painted by body::before. The page the eye sees is that layer wherever it is painted.
+  const layer = getComputedStyle(document.body, '::before'), paint = layer.content !== 'none' && layer.position === 'absolute' ? layer : getComputedStyle(document.body);
+  return {veil: px(cs.backgroundColor), page: px(paint.backgroundColor), blur: cs.backdropFilter || cs.webkitBackdropFilter || '',
     cover: r.left <= 0 && r.top <= 0 && r.right >= innerWidth && r.bottom >= innerHeight, act: document.getElementById('pttAct').hidden,
     body: document.body.classList.contains('recblur')}; };
 function veilOk(v, what){
@@ -72,7 +78,14 @@ try {
     const st = async (s, custom) => { await page.evaluate(STATE, [s, custom || '']); await page.waitForTimeout(350); };
     const clear = () => page.evaluate(() => { const i = document.getElementById('input'); i.value = ''; i.dispatchEvent(new Event('input')); });
     const b = await page.locator('#mic').boundingBox(); const [mx, my] = [b.x + b.width / 2, b.y + b.height / 2];
-    const lock = async () => { await page.touchscreen.tap(mx, my); await page.waitForTimeout(80); await page.touchscreen.tap(mx, my);
+    // P272: a tap (released within PTT_MIN_MS = 500 ms) locks. On a full CPU WebKit needs more than 500 ms for the driver's tap, and
+    // even for the page's own pointerdown work, and the product rightly takes that for a hold. So the two events of this tap are
+    // sent inside the page and at one instant of the page's clock. This file measures the locked card; the gesture is p181's and
+    // p272's.
+    const lock = async () => { await page.evaluate(([x, y]) => { const at = performance.now(); performance.now = () => at;
+      for (const type of ['pointerdown', 'pointerup'])
+        document.getElementById('mic').dispatchEvent(new PointerEvent(type, {bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, clientX: x, clientY: y}));
+      delete performance.now; }, [mx, my]);
       await page.waitForFunction(() => document.getElementById('mic').classList.contains('lock') && /^\d+:\d\d$/.test(document.getElementById('pttTime').textContent), null, {timeout: 5000}); };
     await st('working');
     let v;
@@ -117,7 +130,7 @@ try {
     await lock(); await page.waitForTimeout(1200);
     await page.locator('#pttSend').tap();
     await page.waitForFunction(gone, null, {timeout: 4000});
-    for (let i = 0; i < 100 && sent() === b0; i++) await page.waitForTimeout(100);
+    for (const t0 = Date.now(); Date.now() - t0 < 30000 && sent() === b0;) await page.waitForTimeout(100);
     assert.equal(sent(), b0 + 1, `${tag}: send sends`);
     results[`webkit-buttons-${tag}`] = 'PASS';
     assert.deepEqual(errors, []);

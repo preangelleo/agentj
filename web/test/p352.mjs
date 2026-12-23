@@ -38,6 +38,11 @@ async function click(p, sel) {
   await p.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: r.x, y: r.y, button: 'left', clickCount: 1 });
   await p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: r.x, y: r.y, button: 'left', clickCount: 1 });
 }
+/** Wait (by the clock) until `cond()` holds; false after `ms`. */
+async function until(cond, ms = 10000) { const end = Date.now() + ms; while (!cond()) { if (Date.now() > end) return false; await sleep(25); } return true; }
+/** The notice on screen has left by itself. A rectangle notice over the page takes the taps under it on purpose
+ *  (DESIGN_TOKENS #556: long notices can be scrolled), so the next tap on what it covers waits for it, as an owner would. */
+const noticeGone = (p) => waitFor(p, `!document.querySelector('#toast.on, #notice-fifo.on')`, 15000);
 let lang = 'zh';
 async function view(p, w, h, scheme) {
   await p.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 500 });
@@ -177,12 +182,13 @@ try {
     // ---- 修改 / 填写 / 添加 → keys_set
     await click(p, '.krow[data-name="OPENAI_API_KEY"] .kbtn--edit');
     await waitFor(p, `document.getElementById('elev')?.hidden===false`);
-    await click(p, '#elev-hide');
+    await click(p, '#elev-hide'); await noticeGone(p);   // 「已收起，没有拒绝…」 sits over the rows for its 3 s
     ok(calls.some((c) => c.op === 'set' && c.name === 'OPENAI_API_KEY'), 'edit: keys_set opens the existing key card');
     await click(p, '.krow[data-name="DEEPSEEK_API_KEY"] .kbtn--set');
-    await sleep(300);
+    await until(() => calls.some((c) => c.op === 'set' && c.name === 'DEEPSEEK_API_KEY'));
     ok(calls.some((c) => c.op === 'set' && c.name === 'DEEPSEEK_API_KEY'), 'add on an empty row: keys_set');
-    await click(p, '#elev-hide');
+    await waitFor(p, `document.getElementById('elev')?.hidden===false`);
+    await click(p, '#elev-hide'); await noticeGone(p);
     await click(p, '#keys-add');
     await waitFor(p, `!document.querySelector('.kadd').hidden && document.activeElement.id==='keys-add-name'`);
     await evaluate(p, `(()=>{const i=document.getElementById('keys-add-name');i.value='1BAD';i.dispatchEvent(new Event('input'));i.form.requestSubmit()})()`);
@@ -193,8 +199,10 @@ try {
     ok(await evaluate(p, `document.querySelector('.kadd').hidden && document.body.dataset.view==='models'`), 'Esc closes the add form only');
     await click(p, '#keys-add');
     await evaluate(p, `(()=>{const i=document.getElementById('keys-add-name');i.value='WOLFRAM_ALPHA_KEY';i.dispatchEvent(new Event('input'));i.form.requestSubmit()})()`);
-    await sleep(300);
+    await until(() => calls.some((c) => c.op === 'set' && c.name === 'WOLFRAM_ALPHA_KEY'));
     ok(calls.some((c) => c.op === 'set' && c.name === 'WOLFRAM_ALPHA_KEY'), 'add: a new NAME → keys_set');
+    await waitFor(p, `document.getElementById('elev')?.hidden===false`);
+    await click(p, '#elev-hide'); await noticeGone(p);   // Esc puts a notice away first (#556); the next Esc is for the page
 
     // ---- no passkey on this phone
     opts.fa = null;
@@ -218,6 +226,7 @@ try {
 
     // ---- Esc leaves the page
     await evaluate(p, `document.activeElement?.blur()`);
+    await noticeGone(p);
     await key(p, 'Escape'); await sleep(300);
     ok(await evaluate(p, `document.body.dataset.view!=='models'`), 'Esc leaves the page');
     ok(p.problems.length === 0, 'no page errors ' + JSON.stringify(p.problems));

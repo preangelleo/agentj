@@ -4,6 +4,7 @@ Only main-window turns are considered; no file reads, credentials or owner grant
 are transferred. Risky answers are posted only to the encrypted Web App history.
 """
 from __future__ import annotations
+import asyncio
 import json
 import re
 import time
@@ -32,14 +33,11 @@ class Reviewer(peer_session.PeerSessions):
         return REVIEW
 
 
-async def request(channel, question):
-    host = channel.h
-    turns = getattr(getattr(host, 'hist', None), 'turns', {})
-    if not isinstance(turns, dict):
-        return None
+def recent(turns):
+    """(redacted excerpts, time of the newest) of these main-window turns."""
     snippets = []
     last_at = 0
-    for turn in list(turns.values())[-30:]:
+    for turn in turns:
         src = turn.get('src') or {}
         if src.get('k') not in ('phone', 'agent') or src.get('via') or turn.get('end') == 'failed':
             continue
@@ -47,6 +45,15 @@ async def request(channel, question):
                          'answer':privacy.owner_text(str((turn.get('reply') or {}).get('text') or ''))[:2000]})
         if isinstance(turn.get('ts'), (int, float)):
             last_at = max(last_at, turn['ts'] / 1000)
+    return snippets, last_at
+
+
+async def request(channel, question):
+    host = channel.h
+    turns = getattr(getattr(host, 'hist', None), 'turns', {})
+    if not isinstance(turns, dict):
+        return None
+    snippets, last_at = await asyncio.to_thread(recent, list(turns.values())[-30:])   # 30 long replies are 0.2 s and more
     if not snippets:
         return None
     if not hasattr(channel, 'context_reviewer'):

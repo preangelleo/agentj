@@ -23,6 +23,7 @@ from .text import agent_name_problem, normalise_agent_name
 
 from .state_paths import (DEFAULT_RELAY, DEFAULT_WEB, OLD_DEFAULT_RELAY, OLD_DEFAULT_WEB,
                           DEFAULT_STATE, LEGACY_STATE, state_dir, default_state, legacy_state)
+from .state_present import _present
 MAX_DEVICES = 10
 #                   = 8, plus room); enforced here, in the one writer of the allowlist
 
@@ -112,7 +113,8 @@ class State:
 
     def exists(self) -> bool:
         try:
-            return self.x25519_path.exists() and self.ed25519_path.exists() and self.config_path.exists()
+            # all looked at: a missing one must not hide a denied one
+            return all([_present(p) for p in (self.x25519_path, self.ed25519_path, self.config_path)])
         except PermissionError:
             from . import fence
             if fence.inside():
@@ -126,10 +128,11 @@ class State:
         self._initial_root_setup = None
         from .migrate import _consume_fresh_setup
         migration_setup = _consume_fresh_setup(self.root)
-        fresh = not force and migration_setup is not False and (bool(migration_setup) or not self.root.exists()
+        fresh = not force and migration_setup is not False and (bool(migration_setup) or not _present(self.root)
                               or (self.root.is_dir() and not any(self.root.iterdir())))
         if self.exists() and not force:
             raise FileExistsError(f"already initialised: {self.root}")
+        keep_devices = _present(self.devices_path) and not force
         self.root.mkdir(parents=True, exist_ok=True)
         os.chmod(self.root, 0o700)
         kp = Keypair.generate()
@@ -144,7 +147,7 @@ class State:
         if self._initial_isolation_default:
             cfg["isolation_default"] = False
         _write_private(self.config_path, json.dumps(cfg, indent=1).encode())
-        if not self.devices_path.exists() or force:
+        if not keep_devices:
             _write_private(self.devices_path, b"{}")
         from . import clone_guard          # clone-guard 1206: the computer this identity belongs to
         clone_guard.record(self, "init")
@@ -172,7 +175,7 @@ class State:
                   self.cloud_lock_path, self.config_lock_path, self.devices_lock_path, self.unbind_path,
                   self.approvals_path, self.agent_path, self.push_path, self.vapid_path, self.approver_path,
                   self.estop_path, self.controls_path, self.tasks_path, self.migrated_path, self.root / "machine.json"):
-            if p.exists() and p.stat().st_mode & 0o077:
+            if _present(p) and p.stat().st_mode & 0o077:
                 raise PermissionError(f"{p} must be 0600")
 
     def config(self) -> dict:
@@ -207,6 +210,8 @@ class State:
             d = json.loads(self.devices_path.read_text())
         except FileNotFoundError:
             return {}
+        if not isinstance(d, dict):
+            raise ValueError("devices.json is not an object")      # unreadable, as broken JSON is
         self._devices_cache = (key, d, time.monotonic())
         return self._live_devices(copy.deepcopy(d))
 
@@ -779,7 +784,10 @@ class State:
             seen = {}
         except (OSError, ValueError):
             return True
-        return seen != {} or bool(self.removed_ledger()) or self.removed_path.exists()
+        try:
+            return seen != {} or bool(self.removed_ledger()) or _present(self.removed_path)
+        except OSError:
+            return True
 
     def set_agent_region(self, region: str | None) -> None:
         """P305: `agentj agent kimi --region mainland-cn|global` (Kimi's two sites; a kimi.com key works on both endpoints)."""
@@ -896,7 +904,7 @@ class State:
                   "source_type", "trust", "card", "signed_revision",
                   "epoch",
                   "registry", "waiting_for", "menu",
-                  "detail",
+                  "detail", "backup",   # learn: the backup folder's own name
                   "upgrade_stage", "errno", "program",   # vr-update-air-fnf-1209: update_launch_failed / update_check_failed step word, errno, fixed program name; their `detail` is the exception's own text, redacted twice, ≤ 300 chars — host-local only, never forwarded off the machine
                   "stage", "behind", "turn_age_s", "idle_s", "asking", "children", "steer", "waited_s",
                   "busy_key", "busy_refusal",   # st_oxUoy: fixed codes / ints / ids

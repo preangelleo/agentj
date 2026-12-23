@@ -210,10 +210,12 @@ export async function runP0269Term({ B, web, fake, out = OUT }) {
         const root=document.createElement('blockquote'); document.body.append(root);
         const md='On the Agent J host:\\n\\n~~~bash\\nrm -rf ./example\\n~~~';
         const pages=[{id:1,end:'done',source:{k:'phone'}},{id:1,end:'open',source:{k:'phone'}},{id:1,end:'done',source:{k:'friend_report'}},{id:1,end:'done',source:{k:'phone',quote:{id:2}}},{id:1,end:'done',source:{k:'phone',external:true}}];
-        const counts=[];for(const page of pages){root.replaceChildren(M.RelayMD.toDOM(M.RelayMD.parse(md)));C.paint(root,page);counts.push(root.querySelectorAll('.term-command').length);}
-        root.replaceChildren(M.RelayMD.toDOM(M.RelayMD.parse('> '+md.replace(/\\n/g,'\\n> '))));C.paint(root,pages[0]);counts.push(root.querySelectorAll('.term-command').length);
+        const count=()=>[root.querySelectorAll('.term-command.runbtn').length,root.querySelectorAll('.term-command.term-draft').length,root.querySelectorAll('.term-command').length].join('/');
+        const counts=[];for(const page of pages){root.replaceChildren(M.RelayMD.toDOM(M.RelayMD.parse(md)));C.paint(root,page);counts.push(count());}
+        root.replaceChildren(M.RelayMD.toDOM(M.RelayMD.parse('> '+md.replace(/\\n/g,'\\n> '))));C.paint(root,pages[0]);counts.push(count());
         root.remove();return {counts,keys:F.cardKeys().filter(c=>c.key==='terminal')};})()`);
-      check(JSON.stringify(commandChecks.counts) === '[1,0,0,0,0,0]', 'owner command only; streaming/friend/quote/external/blockquote all excluded '+tag+JSON.stringify(commandChecks));
+      // #584 put 「执行」 beside #375's draft button: the owner's own command gets exactly one of each (run/draft/all), the rest none
+      check(JSON.stringify(commandChecks.counts) === '["1/1/2","0/0/0","0/0/0","0/0/0","0/0/0","0/0/0"]', 'owner command only; streaming/friend/quote/external/blockquote all excluded '+tag+JSON.stringify(commandChecks));
       check(commandChecks.keys.length === 1 && /^Alt\+Shift\+/.test(commandChecks.keys[0].combo), 'terminal registered in card shortcut base '+tag);
 
       // Older hosts must explicitly upgrade, never silently open a chat-style terminal.
@@ -371,9 +373,11 @@ export async function runP0269Term({ B, web, fake, out = OUT }) {
       // last (it leaves the emulated viewport offset): the window changes (soft keyboard / rotation stand-in) → term_resize with the new grid
       const nr = H.resizes.length;
       await p.send('Emulation.setDeviceMetricsOverride', { width: w, height: h0 - 300, deviceScaleFactor: 1, mobile: narrow });
-      await sleep(700);
+      // wait for the frame itself (the fit is debounced and the host is this same busy process); the assert below is unchanged
+      const gridRows = () => evaluate(p, `document.querySelector('#term-xt .xterm-rows').children.length`);
+      for (let i = 0; i < 60 && !(H.resizes.length > nr && H.resizes.at(-1).rows === await gridRows()); i++) await sleep(50);
       const rs = H.resizes.slice(nr);
-      const fitted = await evaluate(p, `document.querySelector('#term-xt .xterm-rows').children.length`);
+      const fitted = await gridRows();
       check(rs.length >= 1 && rs.at(-1).rows === fitted && rs.at(-1).rows < lastRs.rows && rs.at(-1).cols >= 20, 'smaller window → term_resize with the fitted rows ' + tag + JSON.stringify({ rs, fitted }));
       await p.send('Emulation.setDeviceMetricsOverride', { width: w, height: h0, deviceScaleFactor: 1, mobile: narrow });
       await sleep(600);
@@ -405,8 +409,11 @@ export async function runP0269Term({ B, web, fake, out = OUT }) {
         await type('cat scratch.txt');await until('NATIVE_EDITOR');
         if(!nvimOnly) {
         realOutput='';await type('top -d 1');await until('Tasks:');await p.send('Input.insertText',{text:'q'});await sleep(300);
-        await p.send('Emulation.setDeviceMetricsOverride',{width:w,height:h0-280,deviceScaleFactor:1,mobile:true});await sleep(500);
-        realOutput='';await type("printf 'GRID='; stty size");await sleep(300);
+        const nGrid=H.resizes.length;
+        await p.send('Emulation.setDeviceMetricsOverride',{width:w,height:h0-280,deviceScaleFactor:1,mobile:true});
+        for(let i=0;i<60&&!(H.resizes.length>nGrid&&H.resizes.at(-1).rows===await evaluate(p, `document.querySelector('#term-xt .xterm-rows').children.length`));i++)await sleep(50);   // the resize frame itself, then the shell's own answer
+        realOutput='';await type("printf 'GRID='; stty size");for(let i=0;i<60&&!/GRID=\d+ \d+/.test(realOutput);i++)await sleep(50);
+        check(H.resizes.length>nGrid,'the smaller window resized the real PTY '+tag);
         const grid=H.resizes.at(-1);check(realOutput.includes('GRID='+grid.rows+' '+grid.cols),'real PTY stty matches resized browser grid '+tag);
         await p.send('Emulation.setDeviceMetricsOverride',{width:w,height:h0,deviceScaleFactor:1,mobile:true});await sleep(500);
 

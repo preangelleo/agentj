@@ -278,7 +278,8 @@ def api(st, purpose: str, method: str, path: str, *, body=None, headers: dict | 
 
 def disabled(doc) -> bool:
     txt = json.dumps(doc) if doc is not None else ""
-    return any(w in txt for w in ("accessNotConfigured", "SERVICE_DISABLED", "has not been used", "is disabled"))
+    return any(w in txt for w in ("accessNotConfigured", "SERVICE_DISABLED", "has not been used", "is disabled",
+                                  "API is not enabled for this OAuth project"))   # gog
 
 
 def probe(st, purpose: str) -> str | None:

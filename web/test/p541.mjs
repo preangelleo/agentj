@@ -61,7 +61,7 @@ async function setup(w,h,theme,suspect=false,seeded=false,{localKey=true}={}){
   return false;
  };
  if(process.env.P541_CAPTURE_CLOCK==='1')await ev(p,`window.__clock541=Date.now();Date.now=()=>window.__clock541;`);
- await fake.ask(card);await waitFor(p,`document.body.dataset.sheet==='1'&&document.getElementById('source541').textContent.includes('Message ID')`);if(process.env.P541_CAPTURE_CLOCK==='1')await ev(p,`window.__clock541+=1000;`);await sleep(1350);
+ await fake.ask(card);await waitFor(p,`document.body.dataset.sheet==='1'&&document.getElementById('source541').textContent.includes('实际触发消息：'+${original.id})`);if(process.env.P541_CAPTURE_CLOCK==='1')await ev(p,`window.__clock541+=1000;`);await sleep(1350);
  await ev(p,`for(const a of document.getAnimations()){if(a.effect?.getTiming().iterations===Infinity){a.pause();a.currentTime=0;}}`);
  p.fixture={original,second,suspect};return p;
 }

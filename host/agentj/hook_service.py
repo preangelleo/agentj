@@ -20,10 +20,13 @@ import asyncio
 import collections
 import contextlib
 import contextvars
+import hashlib
 import json
 import os
 import pathlib
+import re
 import secrets
+import shutil
 import socket
 import struct
 import sys
@@ -40,6 +43,8 @@ WAITERS_MAX = 8                     # concurrent `agentj hook wait` per hook
 MERGE = 3                           # triage notices per hook per minute before they merge
 WAKE_WAIT = 20
 RECONNECT = (1.0, 60.0)
+SAVE_RETRY = 20                     # s between tries to save a revocation the disk refused
+DASHED_ID = re.compile(r"-[A-Za-z0-9_-]{7,21}")     # an id, or at least its first 8 characters (what `list` prints)
 SECRET_DIR = "~/.local/share/agentj-hooks"
 OWNER_TOOL = "agentj hook owner-channel"
 PROOF_KEYS = ("rid", "device", "sig", "fa", "summary", "kind", "channel", "approval_v", "envelope")
@@ -116,6 +121,9 @@ class HookService:
         self.server = None
         self.cards: set[asyncio.Task] = set()
         self.widening: set[str] = set()                           # resident hooks with a widening card open
+        self.held: collections.deque = collections.deque(maxlen=hooks.HOOKS_MAX)   # (hook id, new secret) not in force yet
+        self.asked: collections.deque = collections.deque(maxlen=hooks.HOOKS_MAX)  # (id, secret, request) of hooks not made yet
+        self._late: asyncio.Task | None = None                    # saves a revocation the disk refused
         self._ledger: tuple = (None, {})
         provenance.HOOK_LIVE = self.owner_live
 
@@ -132,6 +140,8 @@ class HookService:
         from . import automation_grant
         with contextlib.suppress(Exception):
             automation_grant.target_gone(self.st, "hook", hid)
+        if hid in self.store.unsaved:
+            self._save_later()
 
     def hb(self) -> str | None:
         k = self._keys()
@@ -165,7 +175,12 @@ class HookService:
 
     # ------------------------------------------------------------ start / stop
     async def start(self) -> None:
-        await asyncio.to_thread(self.store.prune)
+        try:
+            await asyncio.to_thread(self.store.prune)
+        except OSError:
+            if not self.store.unsaved:
+                raise
+            self._save_later()                   # still no room for a revocation: stay up, refuse it, save it when there is
         st = self.st
         st.perm_dir.mkdir(mode=0o700, exist_ok=True)
         path = st.perm_dir / SOCK_NAME
@@ -188,8 +203,26 @@ class HookService:
             self.net_task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await self.net_task
+        if self._late:
+            self._late.cancel()
+        if self.store.unsaved:
+            with contextlib.suppress(OSError):
+                self.store.save()
         if self.server:
             self.server.close()
+
+    def _save_later(self) -> None:
+        """A revocation is not on disk: keep trying (any other hook change that is saved completes it too)."""
+        async def go():
+            while self.store.unsaved:
+                await asyncio.sleep(SAVE_RETRY)
+                with contextlib.suppress(OSError):
+                    if self.store.unsaved:
+                        self.store.save()
+            self.log("hook_revoke_saved")
+            self.changed()
+        if self._late is None or self._late.done():
+            self._late = asyncio.ensure_future(go())
 
     def estop(self, on: bool) -> None:
         if on:
@@ -299,7 +332,8 @@ class HookService:
         if h is None or h["state"] == "pending":
             return 404, {"error": "not_found"}
         def refused(why, status):
-            self.store.put_refusal(hid, meta.get("m"), status, why)
+            with contextlib.suppress(OSError):          # no room for the record: the answer is the same
+                self.store.put_refusal(hid, meta.get("m"), status, why)
             return status, {"error": why}
         if h["state"] != "active":
             return refused("gone", 410)
@@ -540,8 +574,11 @@ class HookService:
         """R-0081 `agentj hook owner-channel NAME on|off`: on = one named fingerprint card (UV list) from a paired phone,
         asked only in an owner turn; off narrows at once."""
         if req.get("on") is not True:
-            if self.store.void_owner(h, "off"):
-                self.store.save()
+            with self.store.whole(h):
+                off = self.store.void_owner(h, "off")
+                if off:
+                    self.store.save()
+            if off:
                 self.log("hook_owner_channel", hook=h["id"][:8], on=False)
                 self.changed()
             return {"ok": True, "hook": self.view(h)}
@@ -583,9 +620,10 @@ class HookService:
                 or self.store.owner_binding(cur) != binding or not owner_proof_ok(self.st, text, proof, self.ledger)):
             self.log("hook_owner_channel", hook=h["id"][:8], on=True, result="refused")
             return {"ok": False, "why": "owner_not_approved"}
-        cur["owner"] = {"binding": binding, "sender": sender, "proof": proof, "at": round(self.clock())}
-        cur.pop("owner_off", None)
-        self.store.save()
+        with self.store.whole(cur):
+            cur["owner"] = {"binding": binding, "sender": sender, "proof": proof, "at": round(self.clock())}
+            cur.pop("owner_off", None)
+            self.store.save()
         self.log("hook_owner_channel", hook=h["id"][:8], on=True, device=proof.get("device"), request=proof.get("rid"))
         self.changed()
         return {"ok": True, "hook": self.view(cur)}
@@ -725,6 +763,8 @@ class HookService:
                     res = await self.cli(req) if isinstance(req, dict) else {"ok": False, "why": "shape"}
             except (ValueError, asyncio.TimeoutError, asyncio.LimitOverrunError):
                 res = {"ok": False, "why": "shape"}
+            except OSError:                        # said as it is: without an answer the command reports "not running"
+                res = {"ok": False, "why": "not_saved"}
             self.log("hook_cli", kind=str(req.get("t"))[:12] if isinstance(req, dict) else None,
                      result="ok" if res.get("ok") else str(res.get("why"))[:24])
             w.write((json.dumps(res, ensure_ascii=False) + "\n").encode())
@@ -745,6 +785,8 @@ class HookService:
         if h.get("wake"):
             v["wake"] = h["wake"]
         v["e2e"] = bool(h.get("e2e"))      # false = the body crosses our relay in the clear (said on the CLI and the phone)
+        if h["id"] in self.store.unsaved:  # revoked and refusing, but a restart could still read the old record
+            v["unsaved"] = True
         v["owner_channel"] = self.owner_name(h)
         v["url"] = self.url(h)
         return v
@@ -757,7 +799,7 @@ class HookService:
             if t == "create":
                 return await self._create(req)
             if t == "list":
-                rows = self.store.all() if req.get("all") else self.store.live()
+                rows = self.store.all() if req.get("all") else self.store.live() + self.store.half_revoked()
                 rows = [h for h in rows if self._owns(h, req)]
                 return {"ok": True, "hooks": [self.view(h) for h in rows], "up": self.up, "net": self.last_down,
                         "quota": {"used": self.store.used_today(), "day_max": hooks.DAY_MAX, "hooks_max": hooks.HOOKS_MAX,
@@ -786,15 +828,17 @@ class HookService:
             if t == "wait":
                 return await self._wait(h, req)
             if t == "revoke":
-                self.store.end(h, "revoked")
+                with contextlib.suppress(OSError):   # revoked and refusing all the same: only its record is still to be written
+                    self.store.end(h, "revoked")
                 self.queues.pop(h["id"], None)
                 for f in self.waiters.pop(h["id"], []):
                     if not f.done():
                         f.set_result({"ok": False, "why": "gone"})
                 self.ensure_net()
                 self.changed()
-                self.log("hook_revoked", hook=h["id"][:8])
-                return {"ok": True, "hook": self.view(h)}
+                saved = h["id"] not in self.store.unsaved
+                self.log("hook_revoked", hook=h["id"][:8], **({} if saved else {"result": "not_saved"}))
+                return {"ok": True, "hook": self.view(h)} if saved else {"ok": False, "why": "revoke_not_saved", "hook": self.view(h)}
             if t == "update":
                 return await self._update(h, req)
             if t == "rotate":
@@ -815,6 +859,16 @@ class HookService:
         return not oid or h["created"]["by"] == "order:" + str(oid)
 
     async def _create(self, req: dict) -> dict:
+        """A generated secret goes to a file the command line writes, so that takes two requests, as for `_rotate`: `hold` → the
+        secret and the id the hook will have, nothing made; `take` (the secret's SHA-256) once the file is there → everything is
+        checked again and the hook is made. If the file fails there is no hook."""
+        held = None
+        if req.get("take"):
+            held = next((x for x in self.asked if hashlib.sha256(x[1]).hexdigest() == req["take"]), None)
+            if held is None:                             # the host restarted meanwhile
+                return {"ok": False, "why": "create_again"}
+            self.asked.remove(held)
+            req = held[2]                                # what was asked for then, not what comes with `take`
         spec = req.get("hook") if isinstance(req.get("hook"), dict) else {}
         by = "main"
         oid = req.get("order")
@@ -840,12 +894,14 @@ class HookService:
             spec["ttl"] = min(hooks.parse_duration(spec.get("ttl"), min(cap, hooks.ONCE_DEF), hooks.TTL_MAX), cap)
             by = "order:" + oid
         h = hooks.build(spec, by, self.clock())
+        if held:
+            h["id"] = held[0]
         h["notify"] = hooks.PRESETS[h["preset"]].get("notify", "immediate")
         event_inbox.set_mode(h, {k: spec[k] for k in ("notify", "notify_units") if k in spec})
         if h["target"].startswith("order:") and not self.orders.live(h["target"][6:]):
             return {"ok": False, "why": "bad_target", "detail": "no such live order"}
         # the stored key = the exact secret string the sender holds (HMAC key bytes / the bearer or URL token)
-        key, src = hooks.new_secret(), "generated"
+        key, src = held[1] if held else hooks.new_secret(), "generated"
         if isinstance(req.get("secret"), str) and req["secret"]:
             if h["auth"]["kind"] == "token" or not 8 <= len(req["secret"]) <= 512:
                 return {"ok": False, "why": "bad_secret"}
@@ -859,13 +915,19 @@ class HookService:
             if not self._admitted(h):
                 return {"ok": False, "why": "application_ingress_unverified"}
             h.update(self._approval())
-        self.store.add(h, key)
-        self.log("hook_created", hook=h["id"][:8], life=h["life"], kind=h["auth"]["kind"], by=by.split(":")[0])
-        out = {"ok": True, "hook": self.view(h), "secret_source": src}
-        if src == "generated":
+        hold = req.get("hold") is True and src == "generated" and not held
+        if hold:
+            self.asked.append((h["id"], key, req))
+        else:
+            self.store.add(h, key)
+            self.log("hook_created", hook=h["id"][:8], life=h["life"], kind=h["auth"]["kind"], by=by.split(":")[0])
+        out = {"ok": True, "hook": self.view(h), "secret_source": src, **({"held": True} if hold else {})}
+        if src == "generated" and not held:       # with `take` the caller has it already
             out["secret"] = key.decode()          # → the CLI's --secret-out file, never printed
             if h["auth"]["kind"] == "token":
                 out["url_secret"] = self.url(h, key.decode())
+        if hold:
+            return out
         if resident:
             self.log("hook_approved", hook=h["id"][:8], actor=h["approved"]["actor"])
         self.ensure_net()
@@ -950,12 +1012,15 @@ class HookService:
         rules, and any refusal, timeout or restart leaves it exactly as it was."""
         if h["state"] == "pending":
             return {"ok": False, "why": "pending"}
+        if h["state"] != "active":          # its secret is gone: no field can bring it back, so none is changed
+            return {"ok": False, "why": "revoked" if h["state"] == "revoked" else "ended"}
         u = req.get("set") if isinstance(req.get("set"), dict) else {}
         edit, widen = self._edit(h, u, req)
         if u.get("life") == "resident" and h["life"] != "resident":
             if req.get("order"):
                 return {"ok": False, "why": "resident_needs_owner"}
             edit.update(life="resident", expires=None)
+            self.store.room({**h, **edit}, new=False)      # the same limit as for a new resident hook
             if not self._admitted({**h, **edit}):          # refused: the temporary hook stays until its own expiry
                 return {"ok": False, "why": "application_ingress_unverified"}
             self._commit(h, {**edit, **self._approval()})
@@ -989,6 +1054,11 @@ class HookService:
         return {"ok": True, "hook": self.view(h)}
 
     async def _rotate(self, h: dict, req: dict) -> dict:
+        """A generated secret for a hook without a card goes to a file the command line writes (this host never writes to a path
+        the caller names without the owner's answer), so that takes two requests: `hold` → the new secret, nothing changed;
+        `take` (its SHA-256) once the file is there → it is in force. If the file fails, the old secret was never touched."""
+        if h["state"] not in ("active", "pending"):        # its secret is gone: a new one would only be a stray key file
+            return {"ok": False, "why": "revoked" if h["state"] == "revoked" else "ended"}
         grace = hooks.parse_duration(req.get("grace"), hooks.GRACE_DEF, hooks.GRACE_MAX) if req.get("grace") not in (0, "0") else 0
         given = isinstance(req.get("secret"), str) and req["secret"]
         if given and (h["auth"]["kind"] == "token" or not 8 <= len(req["secret"]) <= 512):
@@ -1006,6 +1076,10 @@ class HookService:
             self.changed()
             self.log("hook_rotated", hook=h["id"][:8], src="enc_key")
             return {"ok": True, "hook": self.view(h), "enc_key": True}
+        take = req.get("take")
+        held = next((x for x in self.held if x[0] == h["id"] and hashlib.sha256(x[1]).hexdigest() == take), None) if take else None
+        if take and (held is None or h["life"] == "resident"):      # restarted, or turned resident (its card decides) meanwhile
+            return {"ok": False, "why": "changed"}
         if h["life"] == "resident" and h.get("secret_set", True):
             return await self._rotate_card(h, req["secret"].encode() if given else None, grace, req.get("secret_out"))
         if given:
@@ -1016,11 +1090,20 @@ class HookService:
                 self.store.save()
             self.log("hook_rotated", hook=h["id"][:8], src="file")
             return {"ok": True, "hook": self.view(h), "secret_source": "file"}
-        key = hooks.new_secret()
-        with self.store.whole(h):
-            self.store.set_key(h["id"], key, grace)
-        self.log("hook_rotated", hook=h["id"][:8], src="generated")
-        out = {"ok": True, "hook": self.view(h), "secret_source": "generated", "secret": key.decode()}
+        key = held[1] if held else hooks.new_secret()
+        hold = req.get("hold") is True and not held
+        if hold:
+            self.held.append((h["id"], key))
+        else:
+            with self.store.whole(h):
+                self.store.set_key(h["id"], key, grace)
+            if held:
+                self.held.remove(held)
+            self.log("hook_rotated", hook=h["id"][:8], src="generated")
+        out = {"ok": True, "hook": self.view(h), "secret_source": "generated", **({"held": True} if hold else {})}
+        if held:
+            return out                         # the caller has it already
+        out["secret"] = key.decode()
         if h["auth"]["kind"] == "token":
             out["url_secret"] = self.url(h, key.decode())
         return out
@@ -1056,14 +1139,13 @@ class HookService:
                 await asyncio.sleep(0.02)
             if h["id"] in self.widening:
                 return {"ok": False, "why": "pending"}
-        import hashlib
         from . import approval_review
         new = key or hooks.new_secret()
         target = dest or f"file:{SECRET_DIR}/{h['id']}.secret"
-        kind, _, location = target.partition(':')
-        path, sep, envkey = location.partition('#') if kind == 'env' else (location, '', '')
-        target = kind+':'+os.path.abspath(os.path.expanduser(path))+(sep+envkey if sep else '')
-        before_hook = approval_review.digest(h)
+        path, target = _full_dest(target)
+        # Every request to the hook's URL writes these three, also a refused one from a stranger: they say nothing about the hook.
+        settings = lambda x: approval_review.digest({k: v for k, v in x.items() if k not in ('last', 'count', 'fails')})
+        before_hook = settings(h)
         def generation():
             path = self.store._key_path(h['id'])
             try:
@@ -1095,26 +1177,30 @@ class HookService:
             if ans.get("behavior") != "allow":
                 return {"ok": False, "why": "not_approved", "detail": str(ans.get("reason") or "")[:40]}
             if (cur is None or cur["state"] != "active" or self.host.stopped() or before_keys is None
-                    or generation() != before_keys or approval_review.digest(cur) != before_hook):
+                    or generation() != before_keys or settings(cur) != before_hook):
                 return {"ok": False, "why": "changed"}
             where = None
-            if key is None:
-                try:
-                    where = _write_secret(target, new.decode(), h["id"])
-                except SystemExit:
-                    self.log("hook_rotate_failed", hook=h["id"][:8])
-                    return {"ok": False, "why": "write_failed"}
-                if h["auth"]["kind"] == "token":
-                    with contextlib.suppress(SystemExit):
-                        _write_secret(f"file:{os.path.dirname(where.split('#')[0])}/{h['id']}.url", self.url(h, new.decode()), h["id"])
-            with self.store.whole(h):
-                self.store.set_key(h["id"], new, grace)
-                h["secret_set"] = True
-                self.store.save()
+            url_file = f"{os.path.dirname(path)}/{h['id']}.url" if h["auth"]["kind"] == "token" else None
+            with _files_whole([p for p in (path, url_file) if p] if key is None else []):
+                if key is None:
+                    try:
+                        where = _write_secret(target, new.decode(), h["id"])
+                        if url_file:
+                            with contextlib.suppress(SystemExit):
+                                _write_secret("file:" + url_file, self.url(h, new.decode()), h["id"])
+                    except (SystemExit, OSError) as e:
+                        raise _SecretFile from e
+                with self.store.whole(h):
+                    self.store.set_key(h["id"], new, grace)
+                    h["secret_set"] = True
+                    self.store.save()
             self.log("hook_rotated", hook=h["id"][:8], src="card")
             self.changed()
             return {"ok": True, "hook": self.view(cur), "secret_source": "file" if key else "generated",
                     **({"secret_file": where} if where else {})}
+        except _SecretFile:
+            self.log("hook_rotate_failed", hook=h["id"][:8])
+            return {"ok": False, "why": "write_failed"}
         finally:
             self.widening.discard(h["id"])
 
@@ -1228,8 +1314,15 @@ class HookService:
             if h is None or self.mcp.get(h["id"]) or op not in ("pause", "resume", "revoke"):
                 return await self.host.send_app(s, {"t": "hook_list_res", "r": r, "ok": False, "why": "shape"})
             if op == "revoke":
-                await self.cli({"t": "revoke", "id": h["id"]})
+                res = await self.cli({"t": "revoke", "id": h["id"]})
+                if not res["ok"]:
+                    self.log("hook_phone", device=s.device, op=op, result=res["why"])
+                    return await self.host.send_app(s, {"t": "hook_list_res", "r": r, "ok": False, "why": res["why"]})
             else:                       # resume: the owner on a paired phone turns back on what they approved before
+                if h["state"] not in ("active", "pending"):
+                    why = "revoked" if h["state"] == "revoked" else "ended"
+                    self.log("hook_phone", device=s.device, op=op, result=why)
+                    return await self.host.send_app(s, {"t": "hook_list_res", "r": r, "ok": False, "why": why})
                 with self.store.whole(h):
                     h["enabled"] = op == "resume"
                     self.store.save()
@@ -1239,7 +1332,7 @@ class HookService:
         def shown(d):          # the Web App calls a result it does not know 「已拒绝」; a skipped delivery was received, not refused
             return {**d, "result": "ok"} if d and d.get("result") == hooks.SKIPPED else d
         body = {"hooks": [{**self.view(h), "auth": h["auth"]["kind"], "seal": None, "last": shown(h.get("last"))} for h in rows if not self.mcp.get(h["id"]) and (h["state"] in ("active", "pending")
-                          or (h.get("ended") and self.clock() - h["ended"] < 86400))][:40],
+                          or h["id"] in self.store.unsaved or (h.get("ended") and self.clock() - h["ended"] < 86400))][:40],
                 "connectors": self.mcp.views(),
                 "recent": [shown(d) for d in self.store.deliveries(None, 50)], "up": self.up,
                 "quota": {"used": self.store.used_today(), "day_max": hooks.DAY_MAX, "hooks_max": hooks.HOOKS_MAX}}
@@ -1492,11 +1585,18 @@ WHY = {
     "too_long": "说明太长（≤ 200 字）/ note too long", "no_delivery": "找不到这条投递 / no such delivery",
     "bad_triage": "分诊：<投递号> continue|ask|spam / triage: <delivery> continue|ask|spam",
     "no_secret": "这个 hook 还没有密钥（Stripe：先 agentj hook rotate <id> --secret-file <whsec 文件>）/ no secret yet",
+    "revoked": "这个 hook 已撤销，请新建（agentj hook create）/ this hook was revoked: create a new one",
+    "ended": "这个 hook 已过期或已用完，请新建（agentj hook create）/ this hook has expired or was used: create a new one",
     "stopped": "已急停，恢复后再用 / stopped", "pending": "这个 hook 有一张卡在等主人批准，批完再改 / a card is waiting for the owner",
     "e2e_needs_hmac": "端到端加密只配 HMAC 且签 {时间戳}.{原文}（--auth hmac --signed ts.body；Bearer / URL 令牌会在密文旁明文经过；Stripe、GitHub 不能加密）/ --encrypt needs --auth hmac --signed ts.body",
     "not_e2e": "这个 hook 不是端到端加密的（agentj hook update <id> --encrypt）/ not an end-to-end hook",
     "not_approved": "主人没有批准（拒绝或 2 分钟内没确认），密钥没换；要换就再运行一次并请主人当场确认 / not approved, secret unchanged",
     "changed": "批准期间这个 hook 变了，密钥没换，请重新运行 / the hook changed meanwhile; nothing rotated",
+    "not_saved": "写盘失败，没有保存成功（磁盘可能满了），处理后再运行一次 / could not save to disk (is it full?): fix that and run it again",
+    "not_created": "密钥写不进目标文件，hook 没有建 / could not write the secret file, so no hook was created",
+    "create_again": "建到一半时 Agent J 重启了，hook 没有建，请再运行一次 / Agent J restarted meanwhile and no hook was created: run it again",
+    "revoke_not_saved": "已停止接收，但撤销还没写进磁盘（磁盘可能满了），还不算完全撤销：能写盘时 Agent J 会自动补写；在那之前重启，它可能恢复 / "
+                        "it takes nothing any more, but the revocation is not on disk yet (is it full?): Agent J saves it as soon as it can; a restart before that may bring the hook back",
     "write_failed": "新密钥写不进目标文件，密钥没换 / could not write the new secret; nothing rotated",
     "card_failed": "审批卡发不出去，密钥没换 / the approval card could not be sent; nothing rotated",
     "owner_needs_hmac": "主人通道只配 HMAC 且签 {时间戳}.{原文}（防重放）/ an owner channel needs --auth hmac --signed ts.body",
@@ -1518,6 +1618,14 @@ def _why(res: dict) -> str:
         from .application_ingress import unverified_detail
         return unverified_detail()
     return WHY.get(w, str(w)) + (f"（{res['detail']}）" if res.get("detail") else "")
+
+
+def _full_dest(dest: str) -> tuple[str, str]:
+    """--secret-out → (its file, the same destination with that file's full path: the host runs in another directory)."""
+    kind, _, rest = dest.partition(":")
+    path, sep, key = rest.partition("#") if kind == "env" else (rest, "", "")
+    path = os.path.abspath(os.path.expanduser(path))
+    return path, f"{kind}:{path}{sep}{key}"
 
 
 def _write_secret(dest: str, value: str, hid: str) -> str:
@@ -1558,11 +1666,82 @@ def _write_secret(dest: str, value: str, hid: str) -> str:
         data = value + "\n"
     tmp = p.with_name(f".{p.name}.{os.getpid()}")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(data)
-    os.replace(tmp, p)
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(data)
+        os.replace(tmp, p)
+    except BaseException:
+        hooks.with_suppress_unlink(tmp)       # never leave a secret in a stray file
+        raise
     os.chmod(p, 0o600)
     return str(p) + (f"#{key}" if key else "")
+
+
+class _SecretFile(Exception):
+    """The new secret could not be written to the owner's file."""
+
+
+@contextlib.contextmanager
+def _files_whole(paths: list[str]):
+    """Files outside the state directory that a change overwrites: when it fails they are put back as they were. The old file
+    waits under a second name beside the new one, so putting it back takes no disk space."""
+    kept: dict[pathlib.Path, pathlib.Path | None] = {}
+    try:
+        try:
+            for p in map(pathlib.Path, paths):
+                if not os.path.lexists(p):
+                    kept[p] = None
+                elif p.is_file() and not p.is_symlink():      # anything else `_write_secret` refuses to replace
+                    old = p.with_name(f".{p.name}.{os.getpid()}.old")
+                    hooks.with_suppress_unlink(old)           # left by a crash
+                    try:
+                        os.link(p, old)
+                    except OSError:                           # no hard links here: a private copy
+                        with os.fdopen(os.open(old, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
+                            kept[p] = old
+                            f.write(p.read_bytes())
+                        shutil.copystat(p, old)
+                    kept[p] = old
+        except OSError as e:
+            kept, spare = {}, kept
+            for old in filter(None, spare.values()):
+                hooks.with_suppress_unlink(old)
+            raise _SecretFile from e
+        yield
+    except BaseException:
+        for p, old in kept.items():
+            with contextlib.suppress(OSError):
+                p.unlink(missing_ok=True) if old is None else os.replace(old, p)
+        raise
+    finally:
+        for old in filter(None, kept.values()):
+            hooks.with_suppress_unlink(old)
+
+
+def _write_generated(dest: str | None, res: dict, take=None, failed: str = "write_failed") -> dict:
+    """The secret (and URL) files of a create or a rotate. With `take`, the secret counts only once they are written: when a file
+    or `take` fails, the files are put back and the hook is not made / the old secret is still the one in force. → the answer to
+    show, no secret in it."""
+    hid = res["hook"]["id"]
+    path = _full_dest(dest or f"file:{SECRET_DIR}/{hid}.secret")[0]
+    url_file = f"{os.path.dirname(path)}/{hid}.url" if res.get("url_secret") else None
+    try:
+        with _files_whole([p for p in (path, url_file) if p] if take else []):
+            where = _write_secret(dest, res["secret"], hid)
+            if url_file:
+                _write_secret("file:" + url_file, res["url_secret"], hid)
+            if take:
+                res = take(hashlib.sha256(res["secret"].encode()).hexdigest())
+                if not res.get("ok"):
+                    raise _SecretFile
+        return {**res, "secret_file": where}
+    except (_SecretFile, OSError) as e:
+        if not take:
+            raise
+        if not res.get("ok"):
+            return res
+        why = getattr(e.__cause__ or e, "strerror", None) if failed == "not_created" else None
+        return {"ok": False, "why": failed, **({"detail": why} if why else {})}
 
 
 def _read_secret(path: str) -> str:
@@ -1605,6 +1784,8 @@ def _fmt_hook(h: dict) -> str:
         _skip_text({}) if last.get("result") == hooks.SKIPPED else str(last.get("result"))) if last.get("at") else "—"
     state = {"active": "✓", "pending": "… 等主人批准", "used": "· 已用", "revoked": "· 已撤销", "expired": "· 已过期"}.get(
         h["state"], h["state"])
+    if h.get("unsaved"):
+        state = "· 已撤销，还没写进磁盘 / revoked, not saved yet"
     if h["state"] == "active" and not h.get("enabled", True):
         state = "⏸ 暂停"
     auth = h["auth"]["kind"] if isinstance(h.get("auth"), dict) else h.get("auth")
@@ -1666,15 +1847,14 @@ def cmd_hook(a) -> None:
         req = {"t": "create", "hook": spec, **({"order": order} if order else {})}
         if a.secret_file:
             req["secret"] = _read_secret(a.secret_file)
-        res = _call(req)
+        res = _call({**req, "hold": True})
+        url_secret = bool(res.get("url_secret"))
+        if res.get("ok") and res.get("secret"):        # without `held` (a host not restarted since the upgrade) the hook exists already
+            res = _write_generated(a.secret_out, res, (lambda tag: _call({**req, "take": tag})) if res.get("held") else None,
+                                   "not_created")
         if not res.get("ok"):
             raise SystemExit("✗ " + _why(res))
-        h = res["hook"]
-        where = None
-        if res.get("secret"):
-            where = _write_secret(a.secret_out, res["secret"], h["id"])
-        if res.get("url_secret") and where:
-            _write_secret(f"file:{os.path.dirname(where.split('#')[0])}/{h['id']}.url", res["url_secret"], h["id"])
+        h, where = res["hook"], res.get("secret_file")
         if a.json:
             print(json.dumps({"hook": h, "pending": bool(res.get("pending")), "secret_file": where,
                               "secret_source": res.get("secret_source"), "e2e": bool(h.get("e2e")),
@@ -1685,7 +1865,7 @@ def cmd_hook(a) -> None:
             print(_seal_lines(h))
         if where:
             print(f"  密钥已写入 / secret written to: {where}（0600，不会打印；交给发起方时用 $(cat 路径)）")
-            if res.get("url_secret"):
+            if url_secret:
                 print(f"  完整 URL（含令牌）/ full URL with token: {os.path.dirname(where.split('#')[0])}/{h['id']}.url")
         if res.get("secret_source") == "stripe_later":
             print("  Stripe 的签名密钥由 Stripe 生成：在 Stripe 后台建好 endpoint 后，用密钥卡把 whsec_… 存到文件，再运行\n"
@@ -1756,14 +1936,13 @@ def cmd_hook(a) -> None:
         req = {"t": "rotate", **base, "grace": a.grace, **({"enc_key": True} if a.enc_key else {})}
         if a.secret_file:
             req["secret"] = _read_secret(a.secret_file)
+        if a.secret_out:                               # a resident hook's file is written by the host, after the owner's card
+            req["secret_out"] = _full_dest(a.secret_out)[1]
         print("  （常驻 hook 换密钥要主人在手机上批准，本命令最多等 2 分钟 / a resident hook waits up to 2 min for the owner's card）",
               file=sys.stderr, flush=True)
-        res = _call(req, timeout=300)
-        if res.get("ok") and res.get("secret"):
-            res["secret_file"] = _write_secret(a.secret_out, res.pop("secret"), res["hook"]["id"])
-            if res.get("url_secret"):
-                _write_secret(f"file:{os.path.dirname(res['secret_file'].split('#')[0])}/{res['hook']['id']}.url",
-                              res.pop("url_secret"), res["hook"]["id"])
+        res = _call({**req, "hold": True}, timeout=300)
+        if res.get("ok") and res.get("secret"):        # without `held` (a host not restarted since the upgrade) it is in force already
+            res = _write_generated(a.secret_out, res, (lambda tag: _call({**req, "take": tag})) if res.get("held") else None)
     elif sub == "owner-channel":
         res = _call({"t": "owner", **base, "on": a.state == "on", "sender": a.sender}, timeout=300)
     elif sub == "test":
@@ -1821,10 +2000,34 @@ def _wake_flags(p, update: bool = False) -> None:
         g.add_argument("--wake-all", dest="wake_all", action="store_true", help="去掉叫醒规则，恢复每条都叫醒 / remove the wake rule")
 
 
+class _HookParser(argparse.ArgumentParser):
+    """A `hook` subcommand. Ids made before 1223 may start with `-`: the first word that is neither an option nor an option's
+    value is the id, whatever it starts with. Real options keep their meaning; a mistyped short one stays an error."""
+
+    def parse_known_args(self, args=None, namespace=None):
+        args, i = list(sys.argv[1:] if args is None else args), 0
+        while i < len(args) and (hit := self._named(args[i])):
+            i += 1 if "=" in args[i] or all(x.nargs == 0 for x in hit) else 2
+        dashed = args[i] if i < len(args) and any(x.dest == "id" for x in self._actions) else ""
+        if not DASHED_ID.fullmatch(dashed):
+            return super().parse_known_args(args, namespace)
+        args[i] = "id"                       # a stand-in argparse takes for the positional it is
+        ns, rest = super().parse_known_args(args, namespace)
+        ns.id = dashed
+        return ns, rest
+
+    def _named(self, word: str) -> list:
+        """The option(s) `word` names, abbreviations included; [] = not an option of this command."""
+        name, have = word.partition("=")[0], self._option_string_actions
+        if name in have:
+            return [have[name]]
+        return [v for k, v in have.items() if k.startswith(name)] if len(name) > 2 and name.startswith("--") else []
+
+
 def add_parser(sub) -> None:
     hk = sub.add_parser("hook", help="Webhook：create · list · show · update · rotate · revoke · test · logs · wait · triage · "
                                      "forward · presets / webhooks", description=ROUTES)
-    hs = hk.add_subparsers(dest="hcmd", required=True)
+    hs = hk.add_subparsers(dest="hcmd", required=True, parser_class=_HookParser)
     c = hs.add_parser("create", help="建一个 hook（预置见 agentj hook presets）/ create a hook")
     c.add_argument("--preset", choices=sorted(hooks.PRESETS), help="场景预置 / scenario preset")
     c.add_argument("--name", help="名字（≤ 40 字）")

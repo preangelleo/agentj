@@ -551,7 +551,7 @@ class Cli(unittest.TestCase):
             run("memory", "restore", tid)
             self.assertEqual((work / "CLAUDE.md").read_text(), "- a\n- b 第二条\n\n段落\n")
             self.assertIn("· 未启用", run("tasks", "list").stdout)
-            run("tasks", "enable", "daily", inp="")          # F14: no passphrase, no terminal
+            run("tasks", "enable", "daily", inp="")          # F14: no passphrase, no terminal (and recorded as such)
             self.assertIn("✓ 已启用", run("tasks", "list").stdout)
             self.assertIn('"read_only": true', run("tasks", "run", "daily", "--dry-run").stdout)
             self.assertNotEqual(run("tasks", "run", "daily", ok=False).returncode, 0, "a real run needs serve")
@@ -564,7 +564,7 @@ class Cli(unittest.TestCase):
             run("resume", inp="pass-phrase-1\n")
             self.assertFalse(controls.estop_state(st)["on"])
             acts = run("activity").stdout
-            for w in ("删除记忆（终端）", "恢复记忆（终端）", "启用定时任务（终端） daily", "⛔ 急停（终端）", "恢复（终端）"):
+            for w in ("删除记忆（终端）", "恢复记忆（终端）", "启用定时任务（本机命令，主机没在运行） daily", "⛔ 急停（终端）", "恢复（终端）"):
                 self.assertIn(w, acts)
             run("config", "activity", "off")
             self.assertFalse(activity.enabled(st))

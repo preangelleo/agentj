@@ -26,7 +26,7 @@ class FullAccessPaths(Base):
         # stays in approval_level.HARNESS_KEEPS (P551/P573: login rescue still asks under 「全放行」). Full access neither
         # auto-allows it nor stacks extra cards: exactly one card per request, an unanswered one is a timeout refusal.
         self.harness()
-        for n, kwargs in enumerate(({'always_ask': True}, {'ttl': 1}, {'always_ask': True, 'grant_info': True}), 1):
+        for n, kwargs in enumerate(({}, {'ttl': 1}, {'grant_info': True}), 1):
             receipt = {}
             res = self.ask({'summary': 'ordinary login repair'}, tool='AuthRescue', batch=False, _receipt=receipt, **kwargs)
             self.assertEqual((res['behavior'], res['reason']), ('deny', 'timeout'), res)
@@ -49,7 +49,7 @@ class FullAccessPaths(Base):
         # wait beyond the card's own TTL, refused when unanswered.
         self.harness()
         self.host.task_label = 'owner-workflow'
-        res = self.ask({'summary': 'ordinary repair'}, tool='AuthRescue', always_ask=True)
+        res = self.ask({'summary': 'ordinary repair'}, tool='AuthRescue')
         self.assertEqual((res['behavior'], res['reason']), ('deny', 'timeout'), res)
         self.assertEqual(len(self.cards()), 1)
 
@@ -74,7 +74,7 @@ class FullAccessPaths(Base):
 
     def test_explicit_uv_is_not_auto(self):
         self.harness()
-        res = self.ask({'summary': 'UV action'}, tool='AuthRescue', always_ask=True, require_passkey=True)
+        res = self.ask({'summary': 'UV action'}, tool='AuthRescue', require_passkey=True)
         self.assertEqual(res['behavior'], 'deny')
         self.assertTrue(self.cards()[-1]['passkey_required'])
 
@@ -95,7 +95,7 @@ class FullAccessPaths(Base):
 
     def test_unsigned_full_does_not_auto_host_button(self):
         self.host.preferences['approval'] = {'level': 'harness'}
-        self.assertEqual(self.ask({'summary': 'repair'}, tool='AuthRescue', always_ask=True)['behavior'], 'deny')
+        self.assertEqual(self.ask({'summary': 'repair'}, tool='AuthRescue')['behavior'], 'deny')
         self.assertEqual(len(self.cards()), 1)
 
     def test_estop_wins_over_full_access(self):

@@ -9,6 +9,7 @@ import secrets
 import stat
 
 from . import preferences
+from .state_present import _present
 
 KEY = "agent.isolation"
 ACTION = "isolation_set"
@@ -47,7 +48,7 @@ def record(value: bool, *, conflict=False, fresh=False, strict=False) -> dict:
 
 
 def _installed_state(st, doc):
-    installed = st.exists() or st.config_path.exists()
+    installed = st.exists() or _present(st.config_path)
     cfg = st.config() if installed else {}
     chosen = preferences.get(doc, KEY)
     if not installed or cfg.get("isolation_default") is False:
@@ -69,7 +70,7 @@ def selected(st, doc=None) -> bool:
     # A missing/corrupt committed record never re-reads an untrusted override
     # or applies the new-install default. Before migration, honour legacy state.
     try:
-        if choice_path(st).exists() or (st.root / "config-migrations" / (MIGRATION + ".json")).exists():
+        if _present(choice_path(st)) or _present(st.root / "config-migrations" / (MIGRATION + ".json")):
             return True
         return _installed_state(st, doc)[0]
     except (OSError, ValueError, AttributeError, TypeError):    # nothing readable to decide from → on

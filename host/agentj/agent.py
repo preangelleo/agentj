@@ -1081,7 +1081,7 @@ class Agent:
             return None
         # Keep the phone available when the harness is down. This grant is consumed
         # by THIS spawn only: no configuration write and no remembered permission.
-        answer = await self.host.ask("SandboxOnce", {"reason": why}, batch=False, always_ask=True)
+        answer = await self.host.ask("SandboxOnce", {"reason": why}, batch=False)
         if answer.get("behavior") == "allow":
             self.host.st.log("agent_unfenced_once", agent=self.kind, reason=why)
             self.isolation_override = True       # 0311 (F6): until the next launch — the status says so, not "next message"
@@ -1431,6 +1431,8 @@ class ClaudeAgent(Agent):
         self.mcp_auth_needed: dict = {}            # 0312: {name: source} of remote MCP servers its latest init lists as needs-auth
         self.rate: dict | None = None              # the last rate_limit_event.rate_limit_info (/usage)
         self.turn_rate: dict | None = None
+        self._rate_proc = None
+        self._rate_lock = asyncio.Lock()
         self.ctl: dict[str, asyncio.Future] = {}   # control request id → its control_response
         self.capture: list | None = None           # a local command (/compact, /cost): its text is the card, not a reply
         self.last_result: dict = {}
@@ -1528,12 +1530,15 @@ class ClaudeAgent(Agent):
         env = fence.launch_environment(env, self.cfg.get("docker", False), self.kind)
         from .static_shell import interpreter_env
         self.approval_env = interpreter_env(env)
+        from . import quota
+        signed_in = await asyncio.to_thread(quota.signed_in, self.host.st, env)
         sid = self.host.st.agent_session(self.kind)
         self.cost_seen = 0.0
         self.proc = await asyncio.create_subprocess_exec(*resource_policy.work_argv(argv), cwd=self.cfg["dir"], env=env,
                                                          stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                                                          stderr=asyncio.subprocess.PIPE, limit=LINE_LIMIT,
                                                          start_new_session=True)
+        self.proc.quota_account = signed_in   # an old process keeps its own
         if "--replay-user-messages" in argv:
             from .claude_children import Roster
             self.claude_children = Roster(self, self.proc)
@@ -1650,6 +1655,7 @@ class ClaudeAgent(Agent):
                             roster.note(ev)
                         self._observe_restart_result(proc, ev)
                         self._busy(ev)
+                        self._rate_proc = proc
                         self.on_event(ev)
                     except Exception as e:  # noqa: BLE001
                         bg.swallowed(bg.host_log(self.host), "agent_event_failed", e, why=self.kind)
@@ -1794,8 +1800,7 @@ class ClaudeAgent(Agent):
                     if self.rate.get("status") == "rejected" and self.rate.get("rateLimitType") == k \
                             and _unix(self.rate.get("resetsAt")):
                         upd[key] = {"pct": 100.0, "reset": _unix(self.rate.get("resetsAt")), "at": now}
-                if upd:
-                    self.meter(**upd)
+                self._rate_reading(upd)
         elif t == "assistant":
             msg = ev.get("message") if isinstance(ev.get("message"), dict) else {}
             synthetic = msg.get("model") == "<synthetic>"
@@ -2262,6 +2267,28 @@ class ClaudeAgent(Agent):
         model = clean_line(str(self.init.get("model") or self.cfg.get("model") or ""), 60)
         return Result(f"上下文 {slash.tokens(total)} / {slash.tokens(mx)}{slash.pct(total, mx)}" + (f" · 模型 {model}" if model else "")
                       + (f"\n{detail}" if detail else ""))
+
+    def _rate_reading(self, upd: dict) -> None:
+        """Meter the event, book it to its process's account. After a switch in mid-turn the old account's number is not shown; a refusal is, at once (P433)."""
+        proc, self._rate_proc = self._rate_proc, None
+        account = getattr(proc, "quota_account", None)
+        now = not isinstance(account, str) or account == "@unmanaged" or self.rate.get("status") == "rejected"
+        if upd and now:
+            self.meter(**upd)
+        if proc is None:
+            return
+        info = self.rate
+
+        async def book():
+            from . import accounts, quota
+            async with self._rate_lock:
+                booked = await quota.host_event(self.host, account, info)
+                if upd and not now:
+                    active = await asyncio.to_thread(lambda: accounts.load(self.host.st.root)["harness"]["claude"]["active"])
+                    if booked in (None, active) and account == active:
+                        self.meter(**upd)
+        with contextlib.suppress(RuntimeError):
+            bg.spawn(book(), "quota_event", bg.host_log(self.host))
 
     async def cmd_usage(self, arg: str) -> Result:
         r = self.rate if isinstance(self.rate, dict) else {}

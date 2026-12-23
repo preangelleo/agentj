@@ -20,6 +20,7 @@ import {createRequire} from 'node:module';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {startWebServer} from './serve.mjs';
 import {startFakeHost} from './fakehost.mjs';
+import {retryWebkitKeygen} from './webkit-keygen.mjs';
 import {guardPlaywright} from './owner-shot-guard.mjs';
 
 const pw = guardPlaywright(createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
@@ -145,6 +146,7 @@ try {
         const phone = w === 390;
         const ctx = await B.newContext({viewport: {width: w, height: h}, colorScheme: scheme, locale: 'zh-CN', deviceScaleFactor: 2,
           ...(engine === 'webkit' && phone ? {isMobile: true, hasTouch: true, userAgent: IPHONE} : {hasTouch: phone})});
+        if (engine === 'webkit') await retryWebkitKeygen(ctx);
         const p = await ctx.newPage(), errors = [];
         p.on('pageerror', (e) => errors.push(e.message));
         fake.reset(); fake.setUp(true); fake.st.prefs = {appearance: {language: 'zh', theme: scheme}};

@@ -7,7 +7,7 @@
 //   reconnecting  this device cannot reach the relay                          稍后 · 立即重试
 //   update        the web has a newer page than this one (version.json)        稍后 · 更新并刷新
 //   up            the card was showing and the link came back: 「已重新连上」, closes by itself after UP_MS
-// It never takes focus (aria-modal=false, like #version-notice); 稍后 / Esc / a tap outside hide it until the next outage.
+// It never takes focus (aria-modal=false); 稍后 / Esc / a tap outside hide it until the next outage.
 // It waits while Settings, a sheet or another dialog is in front (Emergency repair must stay usable).
 import { t, fillText, onLang } from './t.js';
 import { registerLayer } from './layers.js';
@@ -24,18 +24,17 @@ export function connMode({ link = 'up', elapsed = 0, painted = '', paired = fals
   return cloned ? 'cloned' : 'down';
 }
 
-let H = { link: () => 'up', elapsed: () => 0, painted: () => '', paired: () => false, offer: () => null, cloned: () => false, passkey: () => false, restore() {}, retry() {}, refresh() {}, yieldTo() {} };
+let H = { link: () => 'up', elapsed: () => 0, painted: () => '', paired: () => false, offer: () => null, cloned: () => false, passkey: () => false, restore() {}, retry() {}, refresh() {} };
 let mode = null, dismissed = false, tick = 0, upTimer = 0;
 const $ = (id) => document.getElementById(id);
 const COVER = '#settings:not([hidden]),.ajmodal:not([hidden]):not(.cp-docked),#confirm:not([hidden]),.sheet:not([hidden]),dialog[open],'
-  + '.gdlg:not([hidden]):not(#connDlg):not(#version-notice):not(#session-help)';
+  + '.gdlg:not([hidden]):not(#connDlg):not(#session-help)';
 function covered() { return [...document.querySelectorAll(COVER)].some((n) => n.getClientRects().length); }
 
 function paint() {
   const box = $('connDlg');
   if (!box) return;
   box.hidden = !mode;
-  H.yieldTo(mode === 'update');
   if (!mode) return;
   box.dataset.state = mode;
   const offer = H.offer();

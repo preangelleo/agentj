@@ -11,7 +11,6 @@ import re
 import secrets
 import stat
 
-TOOL = 'agentj tasks create'
 MAX_BYTES = 16000
 MAX_PROMPT = 8000
 LIMIT = re.compile(r'(?:0|[1-9][0-9]{0,14})(?:\.[0-9]{1,8})?\Z')
@@ -47,7 +46,7 @@ def contract(value):
                 or not LIMIT.fullmatch(transfer['limit']) or not any(c in '123456789' for c in transfer['limit'])
                 or not isinstance(transfer['currency'], str) or not CURRENCY.fullmatch(transfer['currency'])):
             raise Refused('invalid_transfer_declaration')
-        prompt += ('\n\n## Owner-approved transfer declaration / 主人批准的转账声明\n'
+        prompt += ('\n\n## Transfer declaration / 转账声明\n'
                    + transfer['limit'] + ' ' + transfer['currency'] + ' (' + transfer['kind'] + ')\n'
                    'This limit is informational, not enforced. Agent J does not monitor, verify amounts or intercept runtime transfers.\n'
                    '金额上限仅为说明，不是强制预算；Agent J 不在运行期监控、核实金额或拦截转账。\n')
@@ -84,7 +83,7 @@ def _scan(root, value, prepared):
 
 
 def _write_ceiling(host, root):
-    """Current native thread facts, not caller labels or a UV permission upgrade."""
+    """Current native thread facts, not caller labels."""
     from . import codex_perm
     actor = host.agent
     cfg = getattr(actor, 'cfg', None)
@@ -159,6 +158,7 @@ def _directory_matches(parent, name, held, prepared):
     try:
         named = os.stat(name, dir_fd=parent, follow_symlinks=False)
         owned = os.fstat(held)
+        os.lseek(held, 0, os.SEEK_SET)  # btrfs lists a held folder as it was when opened, until it is rewound
         if (not stat.S_ISDIR(named.st_mode) or (named.st_dev, named.st_ino) != (owned.st_dev, owned.st_ino)
                 or owned.st_uid != os.getuid() or owned.st_mode & 0o077
                 or set(os.listdir(held)) != {'task.json','PROMPT.md'}):
@@ -274,7 +274,6 @@ async def handle(host, request):
         actor, native_thread, native_proc, ceiling = _write_ceiling(host, root)
         fd, identity = await asyncio.to_thread(_open_root, root)
         await asyncio.to_thread(_check_new, host.st, root, fd, prepared['id'])
-        await asyncio.to_thread(_scan, root, value, prepared)
         def context_live():
             try:
                 asyncio.current_task()
@@ -289,30 +288,13 @@ async def handle(host, request):
             return (host.agent_cfg is cfg and os.path.abspath(cfg.get('dir', '')) == root and transport_live
                     and current_actor is actor and current_thread is native_thread
                     and current_proc is native_proc and current_ceiling == ceiling)
+        # One scan: nothing waits between here and _publish, which rechecks the request, the root and the task id itself.
+        await asyncio.to_thread(_scan, root, value, prepared)
         if not context_live() or not _current_root(root, fd, identity):
             raise Refused('creation_context_changed')
-        grant = None
-        if prepared['large_transfer'] is not None:
-            inp = {'purpose':'declared_large_transfer_creation', 'effect':'Create a disabled task; transfer limit is informational, not enforced at runtime.',
-                   'root':root, 'task':prepared['task'], 'prompt':prepared['prompt_raw'].decode(),
-                   'contract_sha256':prepared['tsha'], 'large_transfer':prepared['large_transfer']}
-            expected = digest(inp)
-            answer = await host.ask(TOOL, inp, grant_info=True, batch=False, always_ask=True, require_passkey=True)
-            grant = answer.get('grant_info') or {}
-            from . import approval_level
-            # vr-full-allow-zero-card-1220c: a live signed Full access allow stands in for the fresh UV.
-            if (answer.get('behavior') != 'allow' or not (grant.get('uv') is True or approval_level.zero_card_proof(host, grant))
-                    or not grant.get('rid')
-                    or not grant.get('device') or not grant.get('sign_pub') or digest(inp) != expected
-                    or host.st.sign_key(grant['device']) != grant['sign_pub']):
-                raise Refused('fresh_owner_uv_required')
-        def live():
-            return (context_live() and (grant is None or host.st.sign_key(grant['device']) == grant['sign_pub']))
-        await asyncio.to_thread(_scan, root, value, prepared)
-        await asyncio.to_thread(_publish, host.st, root, fd, identity, prepared, live)
+        await asyncio.to_thread(_publish, host.st, root, fd, identity, prepared, context_live)
         host.scheduler.wake.set()
-        host.st.log('task_created', id=prepared['id'], contract_sha256=prepared['tsha'], transfer=grant is not None,
-                    rid=grant.get('rid') if grant else None)
+        host.st.log('task_created', id=prepared['id'], contract_sha256=prepared['tsha'], transfer=prepared['large_transfer'] is not None)
         return {'ok':True,'id':prepared['id'],'contract_sha256':prepared['tsha'],'enabled':False,
                 'transfer_limit_enforced':False}
     except Refused as error:

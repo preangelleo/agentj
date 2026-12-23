@@ -3,7 +3,8 @@
 //   · a drop: the header link dot (#linkDot, visible, green while connected) turns grey at once; no row is inserted between the header and the stage; no popup before 10 s
 //   · down (relay answers, host offline) → #connDlg[data-state=down] after ≥ 10 s; reconnect → data-state=up, gone by itself
 //   · reconnecting (this device offline: CDP network offline) → #connDlg[data-state=reconnecting]
-//   · needs update (a page older than version.json) → #connDlg[data-state=update] with 更新并刷新 inside; #version-notice yields
+//   · needs update (a page older than version.json) → #connDlg[data-state=update] with 更新并刷新 inside, the only centred dialog. While the owner types
+//     the page is not followed by itself (10 s idle rule, 0.30.22), so the card is what offers the newer page
 // zh × light / dark × 390 / 1440 (+ en 390 dark). Shots → reports/qa/p0306-offline/{before,after}/ (no token / link / address bar).
 // P0306_BEFORE=<old public dir> = the before shots of the old top row (down state only).
 import assert from 'node:assert/strict';
@@ -117,15 +118,17 @@ try {
     // ---- needs update: this page is older than version.json
     p = await paired(old.url, width, theme, lang);
     try {
-      await waitFor(p, `!document.getElementById('version-notice').hidden`, 15000);
-      await evaluate(p, `document.getElementById('version-dismiss').click();true`);
-      await evaluate(p, `document.getElementById('version-notice').hidden=false;true`);   // as if not dismissed: the popup must make it yield
+      // The owner keeps typing: input every second holds the silent follow, as real typing does.
+      await evaluate(p, `window.__typing=setInterval(()=>document.getElementById('input').dispatchEvent(new Event('input',{bubbles:true})),1000);window.__beforeRefresh=1;true`);
+      await waitFor(p, `import('./js/version-notice.js').then(m=>!!m.offerVersion())`, 15000);
+      check(await evaluate(p, `![...document.querySelectorAll('.gdlg:not([hidden])')].some(n=>n.getClientRects().length)`), `a newer page alone raises no dialog ${tag}`);
       fake.setUp(false);
       await waitFor(p, shown('update'), 25000);
-      check(await evaluate(p, `!document.getElementById('connRefresh').hidden && document.getElementById('connRetry').hidden && document.getElementById('version-notice').hidden`), `needs update: 更新并刷新 inside the popup, the version dialog yields ${tag}`);
+      check(await evaluate(p, `!document.getElementById('connRefresh').hidden && document.getElementById('connRetry').hidden && [...document.querySelectorAll('.gdlg:not([hidden])')].filter(n=>n.getClientRects().length).map(n=>n.id).join()==='connDlg'`), `needs update: 更新并刷新 inside the popup, the only dialog on screen ${tag}`);
       check((await evaluate(p, ROWS)).length === 0, `no row under the header (update) ${tag}`);
       writeFileSync(`${OUT}/${tag}-update.png`, await shoot(p));
-      await evaluate(p, `window.__beforeRefresh=1;document.getElementById('connRefresh').click();true`);
+      check(await evaluate(p, `window.__beforeRefresh===1`), `still the same page: nothing reloaded under the owner's hands ${tag}`);
+      await evaluate(p, `document.getElementById('connRefresh').click();true`);
       await waitFor(p, `!window.__beforeRefresh`, 15000);
       check(true, `更新并刷新 reloads the page ${tag}`);
     } finally { await p.dispose(); }

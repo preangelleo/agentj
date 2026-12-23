@@ -1346,6 +1346,7 @@ WHY = {
            "bad_link": "官方登录命令给出的授权链接不完整或格式不认识，没有交给你；请重试，仍不行就把 Agent J 升到最新版",
            "verify_timeout": "新登录已保存，但检查太久没有结果：请点「现在检查」，不行再重新登录",
            "internal": "登录过程中出错，已停止这次登录",
+           "verify_error": "新登录已保存，但检查时出错：请点「现在检查」，不行再重新登录",
            "expired": "这次登录已超时，请重新开始", "bad_code": "授权码格式不对（只粘贴浏览器给出的那一串）",
            "rejected": "官方拒绝了这个授权码（过期或已用过），请重新开始", "timeout": "等待超时，请重新开始",
            "bad_token": "这不是 Claude 长期 token（应以 sk-ant-oat 开头）", "verify": "用这个 token 发测试消息没有拿到回复（token 无效或已撤销）",
@@ -1368,6 +1369,7 @@ WHY = {
            "bad_link": "the official login printed an incomplete or unknown authorize link, so it was not handed to you; try again, and if it stays so update Agent J",
            "verify_timeout": "the new login is saved, but the check took too long: tap Check now, and sign in again only if that fails",
            "internal": "something went wrong during the sign-in; it was stopped",
+           "verify_error": "the new login is saved, but the check hit an error: tap Check now, and sign in again only if that fails",
            "expired": "this sign-in timed out, start again", "bad_code": "that is not an authorization code (paste only the code the browser shows)",
            "rejected": "the official service refused the code (expired or used), start again", "timeout": "timed out, start again",
            "bad_token": "not a long-lived Claude token (starts with sk-ant-oat)", "verify": "a test message with this token got no reply (invalid or revoked)",
@@ -1756,7 +1758,11 @@ class Rescue:
             stage = (self.flow or {}).get("stage")
             if stage is None:
                 raise                  # no run on the page to end
-            if not cancel.is_set() and stage not in (None, "done", "failed"):
+            if cancel.is_set() or stage in ("done", "failed"):
+                return None
+            if self.flow.get("saved"):
+                self._end(kind, "partial", "verify_error")
+            else:
                 self._end(kind, "failed", (e.args[0] if isinstance(e, RescueError) else
                                            "start_failed" if stage == "starting" else "internal"))
         finally:
@@ -1776,6 +1782,16 @@ class Rescue:
                 return self._end(kind, "partial" if saved else "failed",
                                  "start_timeout" if now[0] == "starting" else "verify_timeout" if saved else "timeout")
             await asyncio.sleep(min(1.0, STAGE_LIMIT["starting"] / 4))
+
+    @contextlib.contextmanager
+    def _keep_saved(self, outcome: dict):
+        """The login is stored: a later error must not hide that."""
+        try:
+            yield
+        except Exception:
+            if outcome.get("ok") and not self._stale():
+                self.flow["saved"] = True
+            raise
 
     @staticmethod
     def _stale() -> bool:
@@ -1833,7 +1849,7 @@ class Rescue:
                 inp = {"summary": label, "operation": "press_screen", "harness": kind,
                        "screen_id": screen.wire_id, "action": screen.action, "request_id": request_id}
             context = SettingsContext.capture(self.host, self, remote, inp) if scoped else None
-            res = await ask("AuthRescue", inp, batch=False, always_ask=True, _host_card=True,
+            res = await ask("AuthRescue", inp, batch=False, _host_card=True,
                             **({'_settings_context': context} if context else {}),
                             **({"_settings_session": remote, "only": remote.device, "require_passkey": True} if scoped else {}))
         except asyncio.CancelledError:
@@ -2022,7 +2038,8 @@ class Rescue:
                              rounds=RENEW_ROUNDS)
             self.broadcast()
             outcome: dict = {}
-            res = await self._claude_round(flow, route, outcome)
+            with self._keep_saved(outcome):
+                res = await self._claude_round(flow, route, outcome)
             if self._stale():
                 return None                       # cancel_flow / the stage limit already ended it
             if res.get("result") == "saved":
@@ -2137,10 +2154,11 @@ class Rescue:
         card.update(dest=self.t("mcp_dest"), verify="claude mcp login", settings_origin="auth",
                     auth={"kind": "mcp", "name": name, "url": url, "expires_at": exp, "round": 1, "rounds": 1})
         card["dest_spec"]["path"] = ""
-        try:
-            res = await self._request_secret(card)
-        finally:
-            await asyncio.to_thread(flow.close)
+        with self._keep_saved(outcome):
+            try:
+                res = await self._request_secret(card)
+            finally:
+                await asyncio.to_thread(flow.close)
         if res.get("result") != "saved" or not outcome.get("ok"):
             if self._run_cancel().is_set():
                 return None                       # cancel_flow already ended it
@@ -2208,7 +2226,8 @@ class Rescue:
                           if self.lang() == "zh" else
                           "The long-lived token from `claude setup-token` on any computer with Claude Code (starts with sk-ant-oat); "
                           "live-checked, then stored in the Agent J host's service env file (0600)", sink)
-        res = await self._request_secret(card)
+        with self._keep_saved(outcome):
+            res = await self._request_secret(card)
         if self._stale():
             return None
         if res.get("result") != "saved":
@@ -2313,7 +2332,7 @@ class Rescue:
             return {"ok": False, "why": "session_changed"}
         if self._stale():
             return {"ok": False, "why": "session_changed"}
-        self.flow = verification = {**(self.flow or {}), "kind": kind, "stage": "verifying"}
+        self.flow = verification = {**(self.flow or {}), "kind": kind, "stage": "verifying", "saved": True}
 
         if retry:
             record.verification = verification

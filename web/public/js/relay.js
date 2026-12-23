@@ -45,7 +45,7 @@ import { paint as paintActions, forgetActions } from './actbtn.js';   // [x](set
 import { HANDLERS, passkey } from './actions.js';
 import { SharedNotice } from './shared-notice.js';
 import { quotaWindows } from './dashboard.js';
-import { openUsage, initUsage } from './usagedlg.js';   // P207 §1: Weekly / 5H → the centred dark dialog
+import { openUsage, initUsage, accountNote, ageText } from './usagedlg.js';   // P207 §1: Weekly / 5H → the centred dark dialog
 import { cycle, tier } from './quotapace.js';   // P303: day of the reset cycle + the faint pace / amount glow
 // The chat screen = relay's phone page (pwa/index.html <script>, ADR-022 … ADR-052 there), ported section by section.
 // What changed is only the transport and the wording: relay's HTTP calls (requests, the event stream, raw uploads) go through the
@@ -61,7 +61,7 @@ import { approvalNote } from './approval-note.js';
 import { originBreadcrumb } from './order-cards.js';
 import { paintPk, preauthShown, preauthLabelKey, mergeDraft, failKey, scrollToPkRow, setupStepsAside } from './pkassist.js';   // P539   // P341: the approval card's plain line when the Agent gave none
 import { t, lang, onLang, fillText, both } from './t.js';
-import { el, toast, executionToast, toastOff, toastAction, human, stamp, mmss, confirmSheet } from './ui.js';
+import { el, toast, executionToast, toastOff, toastAction, human, stamp, mmss, confirmSheet, confirmOpen } from './ui.js';
 import * as sfx from './sfx.js';
 import { createCues } from './cues.js';   // P575 (#390): the page colour's sound + 全部完成
 import * as sendvol from './sendvol.js';   // P154 追加 12: hold the grey Send → the send-sound slider
@@ -1091,7 +1091,7 @@ export function paintChrome(force){
 function paintUsage(u){
   u = u || {};
   paintPill(u);
-  el("meta").title = u.source ? t('r.usage.age', {s: Math.round(u.age_s || 0)}) : t('r.usage.none');
+  el("meta").title = u.source ? ageText(u.age_s || 0) : t('r.usage.none');
   const windows = quotaWindows(u);
   // P340 D (#42, Leo 10-16): both rules stay on screen as page dividers whatever the harness / provider — no data hides only
   // the label (no 「—」, no explanation), so switching harness never moves the page. Provider windows: the 5 h one goes to the
@@ -1111,7 +1111,7 @@ function paintUsage(u){
     const label = x ? t('r.meter.' + ({weekly:'week',daily:'daily',monthly:'monthly','5h':'h5'}[x.window])) : '';
     bar.dataset.stale = x && x.stale ? '1' : '0';
     bar.setAttribute('aria-label', x && x.expired ? label + ' · ' + t('p565b.expired') : x ? t('r.meter.used', {label, pct:x.pct}) + (day ? ' ' + t('p303.dayAria', {n: c.step, of: c.steps}) : '')
-      + (x.stale ? ' · ' + t('p433.staleWhy') : x.at ? ' · ' + t('p433.updated', {t: hm(x.at)}) : '') : '');
+      + (x.stale && x.account ? ' · ' + accountNote(x) : x.stale ? ' · ' + t('p433.staleWhy') : x.at ? ' · ' + t('p433.updated', {t: hm(x.at)}) : '') : '');
     bar.title = bar.getAttribute('aria-label');
   }
   const w = el("water"), ctx = u.context_pct;
@@ -1159,7 +1159,7 @@ function quotaReset(u, w){
 function meterToast(e){
   const u = (cur && cur.usage) || {};
   const windows = u.source ? quotaWindows(u).map(x => ({window: x.window, reset: x.reset || quotaReset(u, x.window), label: t('r.meter.' + ({weekly:'week',daily:'daily',monthly:'monthly','5h':'h5'}[x.window])), pct: x.pct,
-    ...(x.at ? {at: x.at} : {}), ...(x.stale ? {stale: true} : {}), ...(x.expired ? {expired: true} : {})})) : [];
+    ...(x.at ? {at: x.at} : {}), ...(x.stale ? {stale: true} : {}), ...(x.account ? {account: x.account, session: x.session} : {}), ...(x.expired ? {expired: true} : {})})) : [];
   const ctx = typeof u.context_pct === 'number' ? u.context_pct : null;
   const ctxText = ctx != null ? null : Number.isFinite(u.context_used) ? `${u.context_used} tokens` : postCompact ? t('p207set.usage.ctxPost') : null;
   openUsage({source: !!u.source, windows, ctx, ctxText, heartbeat: u.heartbeat_usage, reset_credits: u.reset_credits, age: u.age_s != null ? u.age_s : null}, e && e.currentTarget);
@@ -3217,7 +3217,7 @@ export function setConn(on, text){
 export function refreshBlocked({allowSettings=false, offline=false}={}){
   return !!((document.body?.dataset?.view && document.body.dataset.view !== "chat") || (!offline && !C?.connected()) || ptt || asrBusy || sending || atts.length || quotes.length || askBusy || apprBusy || apprHold ||
     (askState(cur?.ask) === "open" && askSel.id === cur?.ask?.id && askSel.picks.some(p => p.length)) ||
-    [...document.querySelectorAll('.gdlg:not([hidden]):not(#version-notice):not(#connDlg):not(#session-help),.ajmodal:not([hidden]),.sheet')].some(n => !(allowSettings && n.id === 'settings') && n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden') ||
+    [...document.querySelectorAll('.gdlg:not([hidden]):not(#connDlg):not(#session-help),.ajmodal:not([hidden]),.sheet')].some(n => !(allowSettings && n.id === 'settings') && n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden') ||
     (document.activeElement && document.activeElement !== input && document.activeElement.matches('input,textarea,[contenteditable=true]')));
 }
 
@@ -3808,19 +3808,40 @@ async function cancelSay(){
   q.cancelling = false;
   if (r === "cancelled") withdrawn(q);
   else if (r === "already_delivered"){ dequeue(q.sid); toast(t('r.say.tooLate'), 2600); }
-  else if (r === "not_found"){ dequeue(q.sid); toast(t('r.say.cancelFail'), 2400); }
+  else if (r === "not_found"){ q.unsure = true; dequeue(q.sid); toast(t('r.say.cancelFail'), 2400); }
   else toast(r === "offline" ? t('r.say.cancelNet') : t('r.say.cancelFail'), 2400);
 }
-function dequeue(sid){ const i = queued.findIndex(x => x.sid === sid); if (i >= 0) queued.splice(i, 1); paintQueued(); }
+// Queued messages of an earlier page whose other files went with the reload: only the recording is still here, so the pill does
+// not offer to take them back; the history says what becomes of them (settleQueued).
+const queuedPart = [];
+// `fate` is about its recordings only: "sent" (taken by the Agent, or removed by the owner) = their waiting copy goes; "back" = the
+// caller puts them back; "ask" = it did not go out: offered like any leftover. q.unsure: they
+// stay, and the next look at the history decides (recQueued).
+function dequeue(sid, fate = "sent"){
+  const from = queuedPart.some(x => x.sid === sid) ? queuedPart : queued, i = from.findIndex(x => x.sid === sid);
+  const [q] = i >= 0 ? from.splice(i, 1) : [];
+  if (q && fate !== "back" && isRec(q.atts)){
+    if (fate === "ask") recReturn(q); else LR.waitEnd(sid, !q.unsure);
+  }
+  paintQueued();
+}
 // A queued message taken back: its words return to the field (if empty) and its files to the tray (still staged on the
 // host under the same ids, §10.2).
 function withdrawn(q){
   if (q.gone) return;                 // say_state cancelled and say_cancel_res both say so: once
   q.gone = true;
-  dequeue(q.sid);
+  dequeue(q.sid, "back");
   if (q.form){ toast(t('form.withdrawn'), 2600); return; }     // P212: an answer taken back — the form is open again, the field untouched
   if (!input.value){ input.value = q.text; input.dispatchEvent(new Event("input")); }
-  for (const a of q.atts) if (atts.length < MAX_ATT && !atts.includes(a)){ a.node = null; a.st = "ready"; atts.push(a); paintChip(a); }
+  const kept = [], full = [];
+  for (const a of q.atts){
+    if (atts.includes(a)) continue;
+    const back = atts.length < MAX_ATT;
+    if (back){ a.node = null; a.st = "ready"; atts.push(a); a.id ? paintChip(a) : stage(a); }   // no id: read back after a reload, uploaded under its old id
+    if (a.origin !== "recording") continue;
+    kept.push(a); if (!back) full.push(a);                              // the tray is full: asked about next time
+  }
+  if (kept.length) recBack(q.sid, kept, full);
   paintTray();
   toast(t('r.say.withdrawn'), 2600);
 }
@@ -3844,9 +3865,10 @@ export function onSayState(m){
     if (m.s === "taken" || m.s === "delivered"){ early.set(m.sid, m.s); if (early.size > 32) early.delete(early.keys().next().value); }
     return;
   }
+  if (m.s === "done") q.unsure = true;             // finished, or no longer known there: its recordings wait for the history to say which
   if (m.s === "delivered" || m.s === "taken"){ activeTurn = q.turn; sawDelivered(); dequeue(m.sid); }   // P282: taken = the Agent is on it (a shared Codex opens first)
   else if (m.s === "cancelled") m.why === "dropped" ? dequeue(m.sid) : withdrawn(q);   // 0378: removed from the queue (any remote) — gone, never back in the field; its page says so
-  else if (m.s === "failed"){ dequeue(m.sid); toast(t('r.say.failedLater'), 3200); }
+  else if (m.s === "failed"){ dequeue(m.sid, "ask"); toast(t('r.say.failedLater'), 3200); }
   else if (m.s === "done") dequeue(m.sid);         // P398 say_sync: finished / unknown on the host — nothing left to withdraw
 }
 // P398 (#155): the host's word on this phone's queued sends after a reconnect (a say_state sent while the phone was away is
@@ -3859,16 +3881,21 @@ function syncQueued(){
     the host's own record too. True when something was dequeued (the page was repainted). */
 function settleQueued(){
   let hit = false;
-  for (const q of queued.slice()){
+  for (const q of [...queued, ...queuedPart]){
     const p = Number.isInteger(q.turn) ? hist.turns.find(x => x.id === q.turn) : null;
     if (!p) continue;
     const c = p.card || {};
-    if (p.end !== "open"){ if (c.withdrawn === true) withdrawn(q); else dequeue(q.sid); hit = true; }
+    if (p.end !== "open"){ if (c.withdrawn === true) withdrawn(q); else dequeue(q.sid, unsentPage(p) ? "ask" : "sent"); hit = true; }
     else if (c.queued !== true && c.wait !== true && visibleReply(p)){ activeTurn = q.turn; sawDelivered(); dequeue(q.sid); hit = true; }
   }
   return hit;
 }
 histSettled = settleQueued;
+/** A closed page whose message never ran: taken back, or stopped / failed before a word of reply. Not one its owner removed. */
+function unsentPage(p){
+  const c = p.card || {};
+  return p.end !== "open" && c.dropped !== true && (c.withdrawn === true || c.undelivered === true || ["stopped", "failed"].includes(p.end) && !visibleReply(p));
+}
 // The whitelist commands (§8) run as commands when typed; /clear asks first. Anything else starting with / is text.
 const CMDS = ["clear", "new", "compact", "model", "context", "cost", "usage", "status", "help", "stop", "update"];
 const CMD_RE = /^\/([A-Za-z][\w:.-]{0,63})(?:[ \t]+([\s\S]*))?$/;
@@ -4021,7 +4048,7 @@ async function say(voiceReady = false){
   const loop = launchLoop();
   const rt = quotes;
   const uploaded = list => { S.phase = "upload"; return Promise.race([Promise.all(list.map(a => a.promise)), new Promise(res => { S.wake = res; })]); };
-  const attempt = live => { S.phase = "say"; S.sid = S.sid || C.api.newSid(); return C.api.say({sid: S.sid, att: live.map(a => a.id), ...quoteArgs(text, rt)}); };
+  const attempt = live => { S.phase = "say"; S.sid = S.sid || C.api.newSid(); recTry(S.sid, live); return C.api.say({sid: S.sid, att: live.map(a => a.id), ...quoteArgs(text, rt)}); };
   let landed = false;
   try{
     for (const a of batch) if (a.st === "held" || (a.st === "up" && a.retry)){ a.retry = false; stage(a); }
@@ -4056,15 +4083,18 @@ async function say(voiceReady = false){
       pushHist(text);
       if (rt.length && quotes === rt) cancelReply();
       settleField(text);     // P127: also when a dictation 「。」 / IME commit landed while say_res was on its way
-      if (r.state === "queued" && !early.has(S.sid)) queued.push({sid: S.sid, text, atts: live.slice(), rt, turn: r.turn, at: Date.now()});
+      if (r.state === "queued" && !early.has(S.sid)) { queued.push({sid: S.sid, text, atts: live.slice(), rt, turn: r.turn, at: Date.now()}); recWait(S.sid, r.turn, live); }
       else if (Number.isInteger(r.turn)){ activeTurn = r.turn; sawDelivered(); }
       early.delete(S.sid);
       for (const a of live) removeAtt(a, false);
+      for (const f of spoken) f();                                      // the words of a short take went with it
       saveDraft();
       if (!C.p33()) C.saidOld(text);
     } else if (r.why === "stopped"){
+      recTry(null, live);
       toast(t('r.say.stopped'), 3600);
     } else {
+      if (!requeueable(r)) recTry(null, live);                          // refused: it is certain that it did not go
       toast(t('r.say.err.' + (SAY_ERR.includes(r.why) ? r.why : "other")), 3000);
     }
   }catch(err){ toast(t('r.say.err.other'), 3000); }
@@ -4143,6 +4173,7 @@ async function outSay(e){
     if (live.length) await Promise.all(live.map(a => a.promise));
     if (live.some(a => a.st === "up")) return {ok: false, why: "offline"};          // the connection went again
     if (live.some(a => a.st !== "ready")) return {ok: false, why: "att_failed"};
+    recTry(e.sid, live);
     const r = await C.api.say({sid: e.sid, att: live.map(a => a.id), ...quoteArgs(e.text, e.rt ? [e.rt, ...(e.more || [])] : [])});
     if (r.ok || r.why !== "att_gone" || n) return r;
     const gone = new Set(Array.isArray(r.att) ? r.att : live.map(a => a.id));
@@ -4156,15 +4187,21 @@ function outDone(e, r, kind){
   if (kind === "sent"){
     resent++; clearTimeout(resentTimer);   // P424 (#145): what waited for the link is told once it went out
     resentTimer = setTimeout(() => { if (resent) toast(t('p424.resent', {n: resent}), 3200); resent = 0; }, 800);
-    if (r.ok && r.state === "queued" && !early.has(e.sid)) queued.push({sid: e.sid, text: e.text, atts: list.slice(), rt: null, turn: r.turn, at: Date.now()});
+    if (r.ok && r.state === "queued" && !early.has(e.sid)) { queued.push({sid: e.sid, text: e.text, atts: list.slice(), rt: null, turn: r.turn, at: Date.now()}); recWait(e.sid, r.turn, list); }
     else if (r.ok && Number.isInteger(r.turn)){ activeTurn = r.turn; sawDelivered(); }
     early.delete(e.sid);
     for (const a of list) if (a.url){ URL.revokeObjectURL(a.url); a.url = null; }
-    for (const a of list) if (a.rec){ LR.dropSeg(a.rec.take, a.rec.seg); a.rec = null; }   // P182
+    for (const a of list) if (a.rec){   // P182
+      // `dup`: it had arrived, but whether it still waits in the queue there only the history says (recTried)
+      if (!r.ok && !atts.some(x => x.rec?.take === a.rec.take)){ LR.release(a.rec.take); recSoon(1500); }
+      else LR.dropSeg(a.rec.take, a.rec.seg);
+      a.rec = null;
+    }
     if (r.ok && !C.p33()) C.saidOld(e.text);
     paintQueued();
     return;
   }
+  recTry(null, list);
   // refused for good: the words come back to an empty field, the files to the tray (still staged, like a withdraw)
   if (!input.value){ input.value = e.text; input.dispatchEvent(new Event("input")); }
   for (const a of list){
@@ -4515,6 +4552,7 @@ function pickSug(i){
 // ≥ PTT_OUT_PX (mouse) / PTT_OUT_TOUCH_PX (finger) from its edge, or above it after sliding up at least one button height
 // + PTT_UP_EXTRA_PX — and is released there; coming back within PTT_BACK_PX of that line un-cancels (no flicker).
 const PTT_MIN_MS = 500, PTT_OUT_PX = 80, PTT_OUT_TOUCH_PX = 96, PTT_UP_EXTRA_PX = 24, PTT_UP_EXTRA_TOUCH_PX = 32, PTT_BACK_PX = 24;
+const fingerAt = e => e.timeStamp || performance.now();   // the finger's own time; now, for an event that carries none
 // P272: first pointer tap locks on release; its second tap within DTAP_MS keeps that lock.
 // Cancellation never locks. Keyboard m / m m retains its draft / lock behavior.
 const DTAP_MS = 450, LOCK_WARN_MS = 60 * 1000, LOCK_REARM_MS = 400;
@@ -4697,11 +4735,11 @@ function pttStart(id, y){
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder){
     toast(t('r.ptt.noRec'), 3000); return;
   }
-  const p = ptt = {epoch: localEpoch, id, x0: 0, y0: y, t0: performance.now(), cancel: false, over: false, touch: false,
+  const p = ptt = {epoch: localEpoch, id, x0: 0, y0: y, t0: performance.now(), downTs: 0, cancel: false, over: false, touch: false,
                    send: false, stream: null, rec: null, recT0: 0, recT1: 0, chunks: [],
                    pend: 0, tUp: 0, locked: false, lockT0: 0, cap: 0, viaM: false,
                    seg: 0, segMs: segMs(), maxSegs: Math.max(1, Math.min(REC_SEGS, MAX_ATT - atts.length)),
-                   takeP: null, take: null, stampS: stamp(), lastData: 0, mutedAt: 0, wl: null, wlFail: false, interrupted: false,
+                   takeP: null, stampS: stamp(), lastData: 0, mutedAt: 0, wl: null, wlFail: false, interrupted: false,
                    hidAt: 0, visAt: 0, cutAt: 0, segT0: 0, segT: [], gaps: [], muteT0: 0, nsOff: false, ac: null, silT0: 0, gapSeen: 0};
   // P346: a take the watch just ended (an interruption) is not painted back — pttEnd already took the card down
   p.timer = setInterval(() => { meterSample(p); pttWatch(p); if (!p.over) pttUI(p); }, 250);
@@ -4739,7 +4777,7 @@ function pttStart(id, y){
     meterOn(p, stream);
     if (!segStart(p)){ toast(t('r.ptt.noRec'), 3000); pttEnd(p, "cancel", true); return; }
     p.recT0 = performance.now();
-    p.takeP = LR.startTake(p.rec.mimeType || "").then(v => (p.take = v), () => null);
+    p.takeId = LR.newId(); p.takeP = LR.startTake(p.rec.mimeType || "", p.takeId).catch(() => null);
     if (p.locked) wakeOn(p);
     try{ if (navigator.vibrate) navigator.vibrate(20); }catch(_){}
     pttUI(p);
@@ -4749,21 +4787,24 @@ function pttStart(id, y){
     pttEnd(p, "cancel", true);
     // A cancelled/hidden request was already filtered by p.over. A real native
     // AbortError while still foreground is an interruption, not a denial.
+    // 0.30.8 / P496: a take that waited out a hide is not over yet; a grant microphone.js stopped because the page is
+    // hidden is that same privacy rule, never a microphone fault, so the card just closes.
+    if (err?.name === 'AbortError' && p.openHidAt) return;
     // 0388: a refusal carries 「重新允许」 (permregrant.js: one tap asks again, reloading only when WebKit cached the no)
     if (err?.name === 'NotAllowedError' && C.permDenied) C.permDenied('mic');
     else toast(t(microphoneErrorKey(err)), 7000);
   });
 }
-// 0.30.8 (chairman 11-11, Oppo home-screen app: 「点了就退出，点三四次才行」): a touch take whose microphone is still opening
+// 0.30.8 (chairman 11-11, Oppo home-screen app: 「点了就退出，点三四次才行」): a take whose microphone is still opening
 // (no stream yet, not slid to cancel) is waiting for the native permission prompt. Android Chrome takes the press away
 // (pointercancel / lost capture) before the window blur, and a system permission dialog can hide the page for a moment —
 // both used to end the take, so the grant arrived for a card that was already gone. Such a take is locked instead (the
-// #508 rule): 取消 / 结束 stay on screen, nothing is sent without a tap. Never once audio flows (p.rec), never for a keyboard
-// take, never after pagehide; a grant landing while hidden is still stopped by microphone.js (P496).
+// #508 rule): 取消 / 结束 stay on screen, nothing is sent without a tap. The same for a finger, a mouse and a key: a desktop
+// browser's prompt takes the window focus just as long. Never once audio flows (p.rec), never after pagehide; a grant landing while hidden is still stopped by microphone.js (P496).
 // Security r1 L3: the hide is timed. Back after more than PROMPT_HIDE_MAX_MS (microphone.js) the take closes quietly —
 // a grant answered on return must not start a locked recording nobody tapped for.
 const PROMPT_WAIT_MS = 160;
-const micOpening = p => !!p && p.touch && !p.cancel && !p.rec && !p.stream && !p.over && typeof p.id !== "string";
+const micOpening = p => !!p && !p.cancel && !p.rec && !p.stream && !p.over;
 function microphoneAway(gone){
   if (gone !== true && micOpening(ptt)){   // hidden by the permission dialog: wait (bounded, see microphoneBack)
     const p = ptt;
@@ -4881,6 +4922,11 @@ function intNote(p, where){
   const d = mmss(recTotalMs(p) / 1000);
   toast(where === "tray" ? t('r.ptt.interrupted', {d}) : where === "text" ? t('r.ptt.intText', {d}) : t('r.ptt.intNone'), 7000);
 }
+// A take the system ended and its owner did not: it is stored, and says so once somebody can read it.
+function keptNote(){
+  if (document.visibilityState === "visible"){ toast(t('r.ptt.kept'), 5000); return; }
+  document.addEventListener("visibilitychange", keptNote, {once: true});
+}
 function pttEnd(p, reason, quiet){
   if (!p || p.over) return;
   if (reason === "release" && p.cancel) reason = "cancel";
@@ -4903,7 +4949,7 @@ function pttEnd(p, reason, quiet){
   p.send = reason === "release" && !p.cancel && !!p.rec && (p.locked || p.interrupted || p.seg > 0 || held >= PTT_MIN_MS);
   if (!quiet){
     if (reason === "release" && !p.cancel && !p.locked && !p.seg && held < PTT_MIN_MS) { /* empty tap: quietly discard */ }
-    else if (!p.send && p.rec) toast(p.seg ? t('r.ptt.cancelledLast', {n: p.seg}) : t('r.ptt.cancelled'), p.seg ? 4200 : 1400);
+    else if (!p.send && p.rec && (p.discard || p.cancel)) toast(p.seg ? t('r.ptt.cancelledLast', {n: p.seg}) : t('r.ptt.cancelled'), p.seg ? 4200 : 1400);
   }
   if (p.rec){ p.rec.final = true; p.rec.closing = false; }
   if (p.rec && p.rec.state !== "inactive"){ try{ p.rec.stop(); }catch(_){ pttFinish(p, p.seg, null, 0); } }
@@ -4932,15 +4978,41 @@ function segAttach(p, n, blob, secs, quiet){
   const g = p.gaps && p.segT && p.segT[n] ? gapsIn(p, p.segT[n], p.segT[n] + secs * 1000) : [];   // P205
   if (g.length) a.label += t('r.tray.gap', {r: gapText(g)});
   paintChip(a);
-  p.takeP?.then(id => { if (!id) return; a.rec = {take: id, seg: n}; LR.closeSeg(id, n, Math.round(secs * 1000)); if (a.up) LR.setBid(id, n, a.up.bid); });
+  recOf(a, p, n, secs);
   return a;
+}
+/** The attachment carries its stored part from this moment on: one that is sent before the store has answered is dropped too. */
+function recOf(a, p, n, secs){
+  if (!p.takeP) return;
+  a.rec = {take: p.takeId, seg: n};
+  p.takeP.then(id => {
+    if (!id){ a.rec = null; return; }
+    if (!a.rec) return;                                                // sent or removed meanwhile
+    LR.closeSeg(id, n, Math.round(secs * 1000)); if (a.up) LR.setBid(id, n, a.up.bid);
+  });
 }
 function pttFinish(p, n, blob, secs){
   // The lease was disabled synchronously in pttEnd; this delayed recorder callback
   // must never stop the source of the next take.
   const dropTake = () => p.takeP?.then(id => id && LR.dropSeg(id, n));
+  // Ended by the system (the page left, the window lost the press) and not by its owner: nothing is sent, but it stays stored.
+  // Parts of a longer take are in this page's tray, so only a take of its own is let go to be asked about next time.
+  // Said only when the stored copy can be read back; a phone that could not store it gets it in the tray instead.
+  const keepTake = async () => {
+    const id = await p.takeP;
+    if (id) LR.closeSeg(id, n, Math.round(secs * 1000));
+    const safe = id && LR.usable(await LR.segBlob(id, n).catch(() => null), secs);
+    if (p.epoch !== localEpoch) return;
+    if (!safe){ segAttach(p, n, blob, secs); return; }
+    if (!n) LR.release(id);
+    keptNote();
+  };
   if (!LR.usable(blob, secs)){ if (p.interrupted) intNote(p, n > 0 ? "tray" : "none"); dropTake(); return; }
-  if (!p.send || !blob){ intNote(p, n > 0 ? "tray" : "none"); dropTake(); return; }   // P198: earlier parts are in the tray
+  if (!p.send){   // P198: earlier parts are in the tray
+    if (p.discard || p.cancel || p.epoch !== localEpoch){ intNote(p, n > 0 ? "tray" : "none"); dropTake(); }
+    else keepTake();
+    return;
+  }
   if (p.epoch !== localEpoch) return;
   if (n > 0 || secs > WAV_MAX_S){
     const final = segAttach(p, n, blob, secs);
@@ -4953,6 +5025,7 @@ function pttFinish(p, n, blob, secs){
 // A finished take, from the mic or from a native shell (relayNative.take): words into the field, or a long one into the tray.
 // P182: `p` (a mic take) carries its stored copy — dropped once the words are in the field, kept with the attachment.
 let asrQueue = Promise.resolve();
+const spoken = new Set();             // short takes whose words are in the field and not yet stored with the draft
 let asrFallbackShown = false, dismissAsrFallback = null;
 // The current seat page's history entry keeps one bit through a reload.
 try { asrFallbackShown = history.state?.ajAsrFallback === true; } catch {}
@@ -5000,7 +5073,7 @@ function asrRouteNotice(result){
 }
 async function takeFinished(blob, dur, p){
   const takeEpoch = p?.epoch ?? localEpoch;
-  const forget = () => p?.takeP?.then(id => id && LR.dropTake(id));
+  const forget = () => { spoken.delete(forget); if (p?.takeP) LR.dropTake(p.takeId); };
   if (!LR.usable(blob, dur)){ forget(); return; }
   if (dur > voiceThresholdS()){
     if (atts.length < MAX_ATT){
@@ -5013,7 +5086,7 @@ async function takeFinished(blob, dur, p){
       const g = p ? takeGaps(p, w && w.gaps) : [];                    // P205
       if (a){
         a.label = t('r.tray.voice', {d: mmss(dur)}) + (g.length ? t('r.tray.gap', {r: gapText(g)}) : ""); paintChip(a);
-        p?.takeP?.then(id => { if (id){ a.rec = {take: id, seg: 0}; LR.closeSeg(id, 0, Math.round(dur * 1000)); } });
+        if (p) recOf(a, p, 0, dur);
       }
       if (a && p?.interrupted) intNote(p, "tray");
       else if (!g.length) toast(C.asr() === "ready" ? t('r.voice.asAtt') : t('r.voice.asAttNoAsr'), 3200);
@@ -5031,7 +5104,7 @@ async function takeFinished(blob, dur, p){
     asrBusy--;
     if (ep !== localEpoch || takeEpoch !== localEpoch){ asrUI(); return; }           // unpaired / removed meanwhile: the words belong to no one now
     const tx = r.ok && typeof r.text === "string" ? r.text.trim() : "";
-    if (tx){ appendText(tx); forget(); }
+    if (tx){ if (appendText(tx)){ spoken.add(forget); saveDraft().then(ok => { if (ok && spoken.has(forget)) forget(); }); } }   // until the words are stored or sent
     else toast(asrError(r), 3400);
     if (p) gapNote(p, takeGaps(p, r.gaps));                      // P205: words in, but a stretch came in silent
     if (tx) asrRouteNotice(r);
@@ -5039,30 +5112,131 @@ async function takeFinished(blob, dur, p){
     if (tx && p?.autoSend) await say(true);
   });
 }
+// Recordings that came back from the computer's queue are takes of this page again, for as long as their chips are in the tray;
+// those in `free` have none and are asked about next time.
+async function recBack(sid, list, free){
+  const recs = list.map(a => ({id: a.backId || LR.newId(), file: a.file, ms: Math.round(a.dur * 1000), bid: a.up?.bid || a.id || a.bid || null}));
+  list.forEach((a, i) => { a.rec = {take: recs[i].id, seg: 0}; a.backId = null; });
+  const ids = free.map(a => a.rec.take);
+  await LR.waitBack(sid, recs);
+  for (const id of ids) LR.release(id);
+}
+/** What is about to go out with message `sid` (null = it did not): noted at once, for a page that is gone before the answer. */
+function recTry(sid, list){
+  for (const a of list) if (a.rec) LR.trying(a.rec.take, a.rec.seg, sid && {sid, name: a.name, bytes: a.file.size, after: hist.lastId, epoch: hist.epoch});
+}
+/** The page of the message a recording went out with; null = the computer never got it. */
+function arrived(v){
+  if (v.epoch !== hist.epoch) return null;
+  return hist.turns.findLast(p => p.id > v.after && p.source?.k === "phone" && p.source.dev === C.myDev()
+    && p.source.att?.some(a => a.name === v.name && a.bytes === v.bytes)) || null;
+}
+// A message with recordings that waits in the computer's queue: they stay on this phone until it is known what became of it,
+// so a page reloaded meanwhile can still take it back (longrec.js waitPut).
+const isRec = list => list.some(a => a.origin === "recording");
+function recWait(sid, turn, list, part = list.some(a => a.origin !== "recording")){
+  if (!Number.isInteger(turn) || !isRec(list)) return;
+  const recs = list.filter(a => a.origin === "recording");
+  recs.forEach((a, i) => { a.backId = LR.backId(sid, i); });
+  LR.waitPut(sid, turn, part, recs.map(a => ({file: a.file, dur: a.dur, label: a.label || "", bid: a.up?.bid || a.id || a.bid || null, id: a.backId, from: a.rec})));
+  for (const a of recs) a.rec = null;                                  // the row takes their stored parts over
+}
+/** It did not go out and nobody took it back here: its recordings are leftovers again. */
+async function recReturn(q){
+  const list = q.atts.filter(a => a.origin === "recording");
+  await recBack(q.sid, list, list);
+  recSoon(800);
+}
+/** A message of an earlier page still waits in the queue: this page's again. */
+function requeue(q, part){
+  if ([...queued, ...queuedPart].some(x => x.sid === q.sid)) return;
+  (part ? queuedPart : queued).push(q); paintQueued(); syncQueued();
+}
+/** After `ready`: the messages with recordings an earlier page left in the queue. */
+async function recQueued(){
+  for (const v of await LR.waitTake()){
+    const p = hist.turns.find(x => x.id === v.turn);
+    if (v.recs.some(r => !r.file) || !p && historySync){ LR.waitEnd(v.sid, false); if (historySync) recSoon(3000); continue; }   // not readable / not known yet
+    const list = v.recs.map(r => ({file: r.file, name: r.name, kind: kindOf(r.file), origin: "recording", dur: r.dur, label: r.label, bid: r.bid, backId: r.id}));
+    const q = {sid: v.sid, text: p?.source?.text || "", atts: list, rt: null, turn: v.turn, at: Date.now()};
+    for (const r of v.recs) if (r.from) LR.dropSeg(r.from.take, r.from.seg);   // the reload came between the two writes
+    if (!p || unsentPage(p)) await recReturn(q);
+    else if (p.end !== "open" || visibleReply(p)) LR.waitEnd(v.sid, true);
+    else requeue(q, v.part);
+  }
+}
+/** Of the leftovers, those whose page went while they were going out: what the computer has is dropped or followed in its queue,
+ *  the rest is asked about like any other. Nothing is decided before the history has been read. */
+async function recTried(list){
+  const wait = new Map();
+  for (const k of list){
+    const ask = [];
+    for (const s of k.segs){
+      if (!s.tried){ ask.push(s); continue; }
+      if (historySync){ recSoon(1500); continue; }
+      const p = arrived(s.tried);
+      if (!p || unsentPage(p)){ ask.push(s); continue; }
+      if (!await LR.claim(k.id, k.t0, k.mime)) continue;
+      if (p.end !== "open" || visibleReply(p)){ LR.dropSeg(k.id, s.n); continue; }
+      const blob = await LR.segBlob(k.id, s.n, (k.mime || "audio/webm").split(";")[0]);
+      if (!blob) continue;
+      const file = new File([blob], s.tried.name, {type: blob.type});
+      const w = wait.get(s.tried.sid) || {p, atts: []}; wait.set(s.tried.sid, w);
+      w.atts.push({file, name: file.name, kind: kindOf(file), origin: "recording", dur: s.ms / 1000, bid: s.bid, rec: {take: k.id, seg: s.n}});
+    }
+    if (ask.length < k.segs.length && !ask.length) LR.release(k.id);
+    k.segs = ask;
+  }
+  for (const [sid, {p, atts: list}] of wait){
+    const part = p.source.att.length > list.length;
+    recWait(sid, p.id, list, part);
+    requeue({sid, text: p.source.text || "", atts: list, rt: null, turn: p.id, at: Date.now()}, part);
+  }
+  return list.filter(k => k.segs.length);
+}
+/** For the unpair sheet: is there a recording on this phone that was not sent? Bounded: a store that hangs never blocks unpairing. */
+export function unsentRecording(){
+  if (isRec(atts) || [...held.values()].some(isRec)) return Promise.resolve(true);
+  return Promise.race([LR.unsent().catch(() => false), new Promise(res => setTimeout(res, 1500, false))]);
+}
 // P182: takes still on this phone after a reload / crash / closed tab (not yet accepted by the computer) are offered back,
-// once per page load: 「放回附件栏」 puts every segment into the tray in order (same upload id: the computer resumes a partial),
-// 「丢弃」 deletes them here.
-let recOffered = false;
+// after every `ready`: 「放回附件栏」 puts every segment into the tray in order (same upload id: the computer resumes a partial),
+// 「丢弃」 deletes them here, and nothing else does: a sheet that was closed or pushed away by another one is no answer. The
+// takes stay and are asked about again, at the next `ready` or once the other sheet is gone. A take in another page's hands
+// (longrec.js claim) is left alone, whatever is answered here.
+let recAsking = false, recTimer = 0;
+const recSoon = ms => { clearTimeout(recTimer); recTimer = setTimeout(() => recRecover().catch(() => {}), ms); };
 async function recRecover(){
-  if (recOffered || !window.indexedDB) return;
-  recOffered = true;
+  if (recAsking || !window.indexedDB) return;
+  if (ptt || confirmOpen()){ recSoon(3000); return; }                  // never over a running take or somebody else's question
+  recAsking = true;
+  try{ await recQueued().catch(() => {}); await recAsk(); }finally{ recAsking = false; }
+}
+async function recAsk(){
   let list;
-  try{ list = await LR.pending([...atts.map(a => a.rec && a.rec.take), ptt && ptt.take].filter(Boolean)); }catch(_){ return; }
+  try{ list = await recTried(await LR.pending()); }catch(_){ return; }
   if (!list.length) return;
+  if (ptt || confirmOpen()){ recSoon(3000); return; }
   const segs = list.reduce((n, k) => n + k.segs.length, 0), ms = list.reduce((n, k) => n + k.segs.reduce((m, s) => m + s.ms, 0), 0);
-  if (!await confirmSheet(t('r.rec.backTitle'), t('r.rec.backText', {n: segs, d: mmss(ms / 1000)}), t('r.rec.backYes'), false, t('r.rec.backNo'))){
-    for (const k of list) LR.dropTake(k.id);
-    toast(t('r.rec.dropped'), 2400);
+  let said = null;                                                     // true / false only from a tap on one of the two buttons
+  await confirmSheet(t('r.rec.backTitle'), t('r.rec.backText', {n: segs, d: mmss(ms / 1000)}), t('r.rec.backYes'), false, t('r.rec.backNo'), '', 'center', v => { said = v; });
+  if (said === null){ if (confirmOpen()) recSoon(3000); return; }
+  if (!said){
+    let gone = 0;
+    for (const k of list) if (await LR.claim(k.id)){ LR.dropTake(k.id); gone++; }
+    if (gone) toast(t('r.rec.dropped'), 2400);
     return;
   }
   let put = 0;
   for (const k of list){
     const d = new Date(k.t0), st = [d.getHours(), d.getMinutes(), d.getSeconds()].map(x => String(x).padStart(2, "0")).join("");
-    const q = {stampS: st, takeP: Promise.resolve(k.id), bids: Object.fromEntries(k.segs.map(s => [s.n, s.bid]))};
+    if (atts.length >= MAX_ATT){ toast(t('r.voice.trayFull', {max: MAX_ATT}), 3200); return; }
+    if (!await LR.claim(k.id, k.t0, k.mime)) continue;
+    const q = {stampS: st, takeId: k.id, takeP: Promise.resolve(k.id), bids: Object.fromEntries(k.segs.map(s => [s.n, s.bid]))};
     for (const s of k.segs){
       if (atts.length >= MAX_ATT){ toast(t('r.voice.trayFull', {max: MAX_ATT}), 3200); return; }
       const blob = await LR.segBlob(k.id, s.n, (k.mime || "audio/webm").split(";")[0]);
-      if (!blob){ LR.dropSeg(k.id, s.n); continue; }
+      if (!LR.usable(blob, s.ms / 1000)) continue;                     // not readable now: it stays for next time
       if (segAttach(q, s.n, blob, s.ms / 1000, true)) put++;
     }
   }
@@ -5085,8 +5259,8 @@ function appendText(tx){
   const v = input.value;
   const sep = !v || /\s$/.test(v) || /[\u2e80-\u9fff\u3000-\u303f\uff00-\uffef]$/.test(v) || /^[\u2e80-\u9fff\u3000-\u303f\uff00-\uffef]/.test(tx) ? "" : " ";
   const room = MAX_TEXT() - v.length - sep.length;
-  if (tx.length > room){
-    const cut = tx.length - Math.max(0, room);
+  const cut = tx.length - Math.max(0, room);
+  if (cut > 0){
     tx = tx.slice(0, Math.max(0, room));
     toast(t('r.cap.cut', {cap: capWords(), n: cut}), 3200);
   }
@@ -5095,6 +5269,7 @@ function appendText(tx){
   try{ focusComposer({preventScroll: true}); }catch(_){}
   input.setSelectionRange(input.value.length, input.value.length);
   input.scrollTop = input.scrollHeight;
+  return cut <= 0;                                                     // false: some of the words did not fit
 }
 function restingMicLabel(){
   return t(C?.asr() === 'ready' ? 'r.mic.hold' : 'p387Voice.preparing');
@@ -5478,19 +5653,24 @@ function histKey(up){
 function openFull(){ closeSug(); closeMenu(); fsed.open(); }
 // A finger on the message box that moves up ≥ 56 px (more up than sideways) opens full screen. While the box's own lines can
 // still scroll that way the finger scrolls them as before; the 56 px count from where they reached their end.
+// Where they are is worked out from the finger (native scrolling follows it 1:1), never read back per move: the page learns
+// scrollTop frames after the finger moved, and a quick swipe on a busy phone was over before it said "at the end".
 function swipeUpToFull(field){
   if (!field) return;
   let sw = null;
-  const atEnd = () => input.scrollTop + input.clientHeight >= input.scrollHeight - 1;
   field.addEventListener("touchstart", e => {
-    sw = e.touches.length === 1 ? {x: e.touches[0].clientX, y: e.touches[0].clientY} : null;
+    sw = e.touches.length === 1 ? {x: e.touches[0].clientX, y: e.touches[0].clientY, at: input.scrollTop,
+      max: Math.max(0, input.scrollHeight - input.clientHeight), over: 0} : null;
   }, {passive: true});
   field.addEventListener("touchmove", e => {
     if (!sw || e.touches.length !== 1) return;
     const tt = e.touches[0];
-    if (!atEnd()){ sw.y = tt.clientY; sw.x = tt.clientX; return; }
-    const dx = tt.clientX - sw.x, dy = sw.y - tt.clientY;
-    if (dy >= 56 && dy > Math.abs(dx) * 1.5){ sw = null; openFull(); }
+    const up = sw.y - tt.clientY, at = sw.at + up;
+    sw.y = tt.clientY;
+    sw.over = Math.max(0, sw.over + (up < 0 ? up : Math.max(0, at - sw.max)));   // px past the end of the lines
+    sw.at = Math.min(sw.max, Math.max(0, at));
+    if (!sw.over){ sw.x = tt.clientX; return; }
+    if (sw.over >= 56 && sw.over > Math.abs(tt.clientX - sw.x) * 1.5){ sw = null; openFull(); }
   }, {passive: true});
   field.addEventListener("touchend", () => { sw = null; }, {passive: true});
 }
@@ -5533,8 +5713,8 @@ export function forgetLocal(){
   forgetKill(); stash = null; hfind = null; fsed.forget();   // P412: the kill ring, Ctrl+S and the full-screen copy too
   clearTimeout(draftTimer); lastSent = null;
   if (inflight){ inflight.cancelled = true; inflight.forgotten = true; if (inflight.wake) inflight.wake(); }
-  queued.length = 0; holds.clear(); queueWatch.reset(); observedQueue.clear(); queueStuck = false;
-  outbox.wipe();
+  queued.length = queuedPart.length = 0; holds.clear(); queueWatch.reset(); observedQueue.clear(); queueStuck = false;
+  outbox.wipe(); spoken.clear();
   for (const l of held.values()) for (const a of l) if (a.url){ URL.revokeObjectURL(a.url); a.url = null; }
   held.clear();
   if (cardReading()) closeReader();
@@ -6108,15 +6288,25 @@ export function init(ctx){
     if (e.pointerType !== "mouse" && document.activeElement === input && keyboardDown()) input.blur();
     if (ptt && ptt.pend){ pttLock(ptt); return; }
     if (ptt && ptt.locked && ptt.id === null){
-      if (performance.now() - ptt.lockT0 <= DTAP_MS) return; // second tap keeps the new lock
+      if (fingerAt(e) - ptt.lockT0 <= DTAP_MS) return; // second tap keeps the new lock
       try{ mic.setPointerCapture(e.pointerId); }catch(_){}
       ptt.id = e.pointerId; ptt.x0 = e.clientX; ptt.y0 = e.clientY; ptt.touch = e.pointerType !== "mouse"; return;
     }
+    // The system cancelled the first press while the microphone was still opening and its take waits PROMPT_WAIT_MS before it
+    // ends (pressEnd): a new press inside that wait takes it over — it was swallowed, so a quick double tap recorded nothing.
+    // A pointer id may be used again (1 → 1), so what makes it new is a cancel seen and a later time of its own, not its number;
+    // the first press delivered once more has the first press's time.
+    if (ptt && ptt.cancelWait && !ptt.locked && ptt.blurAt == null && typeof ptt.id === "number" && fingerAt(e) > ptt.downTs){
+      clearTimeout(ptt.cancelWait); ptt.cancelWait = 0;
+      try{ mic.setPointerCapture(e.pointerId); }catch(_){}
+      ptt.id = e.pointerId; ptt.x0 = e.clientX; ptt.y0 = e.clientY; ptt.t0 = performance.now(); ptt.downTs = fingerAt(e);
+      ptt.touch = e.pointerType !== "mouse"; return;
+    }
     if (ptt || performance.now() - lockEndAt < LOCK_REARM_MS) return;
     try{ mic.setPointerCapture(e.pointerId); }catch(_){}
-    const second = performance.now() - lastTapUp <= DTAP_MS;   // the first tap's take already ended (blur, a failed mic): lock anyway
+    const second = fingerAt(e) - lastTapUp <= DTAP_MS;   // the first tap's take already ended (blur, a failed mic): lock anyway
     pttStart(e.pointerId, e.clientY);
-    if (ptt){ ptt.x0 = e.clientX; ptt.touch = e.pointerType !== "mouse"; if (second) pttLock(ptt); }
+    if (ptt){ ptt.x0 = e.clientX; ptt.touch = e.pointerType !== "mouse"; ptt.downTs = fingerAt(e); if (second) pttLock(ptt); }
   });
   mic.addEventListener("pointermove", e => {
     if (!ptt || e.pointerId !== ptt.id) return;
@@ -6124,7 +6314,9 @@ export function init(ctx){
     if (c !== ptt.cancel){ ptt.cancel = c; pttUI(ptt); try{ if (navigator.vibrate) navigator.vibrate(12); }catch(_){} }
   });
   // The end of a press, from whichever event WebKit / Chromium delivers first; the rest find ptt.id already cleared.
-  const shortTap = p => !p.locked && !p.cancel && typeof p.id === "number" && performance.now() - p.t0 < PTT_MIN_MS;
+  // Taps are timed by the finger (the event's own time), not by when a busy page got round to it: a 220 ms tap handled 300 ms late
+  // counted as a hold, and the double tap's recording ended.
+  const shortTap = (p, e) => !p.locked && !p.cancel && typeof p.id === "number" && fingerAt(e) - p.downTs < PTT_MIN_MS;
   const pressEnd = (how, e) => {
     if (!ptt) return;
     if (how === "touchend" ? typeof ptt.id !== "number" || e.touches.length : e.pointerId !== ptt.id) return;
@@ -6136,7 +6328,7 @@ export function init(ctx){
       }
       return;
     }
-    if (shortTap(ptt) && released){ pttLock(ptt); lastTapUp = performance.now(); return; }
+    if (shortTap(ptt, e) && released){ pttLock(ptt); lastTapUp = performance.now(); return; }
     // Give a visible permission transition time to arrive without losing the pointer identity.
     if ((how === "pointercancel" || how === "lostpointercapture") && !ptt.locked && micOpening(ptt) && document.visibilityState === "visible"){
       const p = ptt; clearTimeout(p.cancelWait); p.cancelWait = setTimeout(() => { if (ptt === p && !p.locked) pttEnd(p, "cancel"); }, PROMPT_WAIT_MS); return;
@@ -6154,9 +6346,9 @@ export function init(ctx){
   mic.addEventListener("pointercancel", e => pressEnd("pointercancel", e));
   // a capture lost before its pointerup (WebKit may order them so): give the pointerup 80 ms to arrive before ending the take
   mic.addEventListener("lostpointercapture", e => {
-    const p = ptt, id = e.pointerId;
+    const p = ptt, id = e.pointerId, down = p?.downTs;   // down: a newer press may hold the same pointer id by then
     if (!p || id !== p.id) return;
-    setTimeout(() => { if (ptt === p && p.id === id) pressEnd("lostpointercapture", e); }, 80);
+    setTimeout(() => { if (ptt === p && p.id === id && p.downTs === down) pressEnd("lostpointercapture", e); }, 80);
   });
   mic.addEventListener("touchend", e => pressEnd("touchend", e));
   mic.addEventListener("contextmenu", e => e.preventDefault());
@@ -6164,7 +6356,7 @@ export function init(ctx){
   mic.addEventListener("dblclick", e => e.preventDefault());
   // P205 / P346 (#54): the recording card's three icons (a locked take): cancel · end · end and send
   el("pttEnd").addEventListener("click", () => { if (ptt && ptt.locked) pttEnd(ptt, "release"); });   // P205 @ix compose.rec_end
-  el("pttCancel").addEventListener("click", () => { if (ptt && ptt.locked) pttEnd(ptt, "cancel"); });   // P205 @ix compose.rec_cancel
+  el("pttCancel").addEventListener("click", () => { if (ptt && ptt.locked){ ptt.discard = true; pttEnd(ptt, "cancel"); } });   // P205 @ix compose.rec_cancel
   // P342 (#46): end + send in one tap — the same auto-send a released hold-to-talk take gets (short → words sent once
   // transcribed, long → the voice attachment sent), so no 「结束」 then 「发送」
   el("pttSend").addEventListener("click", () => { if (ptt && ptt.locked){ ptt.autoSend = true; pttEnd(ptt, "release"); } });   // @ix compose.rec_send
@@ -6177,7 +6369,10 @@ export function init(ctx){
   mic.addEventListener("keyup", e => {
     if ((e.key === " " || e.key === "Enter") && ptt && ptt.id === "key"){ e.preventDefault(); pttEnd(ptt, "release"); }
   });
-  mic.addEventListener("blur", () => { if (ptt && ptt.id === "key") pttEnd(ptt, "cancel"); });
+  mic.addEventListener("blur", () => {
+    if (micOpening(ptt) && document.activeElement === mic) return;   // the whole window lost focus (the permission prompt), not the button: window blur decides
+    if (ptt && ptt.id === "key") pttEnd(ptt, "cancel");
+  });
   // P496: privacy boundary — a hidden page never retains an enabled audio source.
   // Preserve a locked/segmented take as an interruption; foreground return is passive.
   document.addEventListener("visibilitychange", () => {
@@ -6186,9 +6381,13 @@ export function init(ctx){
   });
   window.addEventListener("blur", () => {
     const p = ptt;
+    // #508 / 0.30.8: the microphone's own permission prompt takes the focus of a visible page and swallows the release, for
+    // as long as the owner reads it. The take waits locked (cancel / end on screen); the release grace below is only for a
+    // press whose microphone is already open.
+    if (micOpening(p) && document.visibilityState === "visible") { if (!p.locked) pttLock(p); return; }
     if (p && !p.locked && !p.pend && !p.seg && !p.cancel && typeof p.id === "number" && document.visibilityState === "visible") {
       if (p.blurAt == null) {
-        clearTimeout(p.cancelWait);
+        clearTimeout(p.cancelWait); p.cancelWait = 0;
         p.blurAt = performance.now();
         p.blurTimer = setTimeout(() => {
           if (ptt === p && !p.over && !p.locked && p.blurAt != null) pttEnd(p, "cancel");
@@ -6495,7 +6694,8 @@ export function init(ctx){
     swallow(e);
     if (e.repeat || (mKey && (mCode ? e.code === mCode : isM(e)))) return;
     swallowed.add(keyId(e));
-    pttEnd(ptt, e.key === "Escape" ? "cancel" : "release");
+    ptt.discard = e.key === "Escape";
+    pttEnd(ptt, ptt.discard ? "cancel" : "release");
   }, true);
   window.addEventListener("keyup", e => { if (swallowed.delete(keyId(e))) swallow(e); }, true);
   window.addEventListener("blur", () => { mKey = false; swallowed.clear(); });
@@ -6519,11 +6719,11 @@ export function init(ctx){
 /** Called when the session becomes ready again (a new host turn source, menu). */
 window.addEventListener('agentj-forward-change', () => { if (C) paintFwd(); });
 export function onForwardChanged(){ paintFwd(); }
-export function onReady(){ sendEditPresence(); syncQueued(); window.dispatchEvent(new Event('agentj-forward-change')); paintVoiceReadiness(); beginHistorySync(peer.p33); paintPlaceholder(); refreshSend(); loadMenu(); paintActs(); renderMenu(); setTimeout(() => recRecover().catch(() => {}), 800); }
+export function onReady(){ sendEditPresence(); syncQueued(); window.dispatchEvent(new Event('agentj-forward-change')); paintVoiceReadiness(); beginHistorySync(peer.p33); paintPlaceholder(); refreshSend(); loadMenu(); paintActs(); renderMenu(); recSoon(800); }
 export function onEstop(){ paintPlaceholder(); renderMenu(); refreshSend(); }
 export function rerender(){ paintVoiceReadiness(); if (cur) render(cur); else showPage(); }
 /** For the screens test: internal state worth asserting. */
-export function debug(){ return {search: search.debug(), pageAt, follow, pages: pages().length, total: totalPages(), atts: atts.map(a => ({st: a.st, name: a.name, id: a.id || null, origin: a.origin})), queued: queued.length, asrBusy, sync: historySync ? 'pending' : 'ready', hist: hist.turns.map(x => x.id), menuItems: menuItems.map(x => x[0]), ptt: ptt ? {locked: ptt.locked, cancel: ptt.cancel} : null, lockCount, histMem: histMem.slice(), killBuf: killed()}; }
+export function debug(){ return {search: search.debug(), pageAt, follow, pages: pages().length, total: totalPages(), atts: atts.map(a => ({st: a.st, name: a.name, id: a.id || null, origin: a.origin})), queued: queued.length, asrBusy, sync: historySync ? 'pending' : 'ready', hist: hist.turns.map(x => x.id), menuItems: menuItems.map(x => x[0]), ptt: ptt ? {locked: ptt.locked, cancel: ptt.cancel, touch: ptt.touch} : null, lockCount, histMem: histMem.slice(), killBuf: killed()}; }
 
 
 let userPreferences={};

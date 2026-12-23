@@ -10,6 +10,7 @@ import re
 import time
 
 from .. import provenance
+from ..state_present import _present
 from . import dispatcher, enabled, orders, process_evidence
 
 FIELDS = {
@@ -127,10 +128,10 @@ async def handle(host, req, *, peer=None, internal=None):
                 raise orders.OrderError('session_changed')
             digest = hashlib.sha256(json.dumps(parent, sort_keys=True).encode()).hexdigest()
             ledger = orders.root(host.st.root) / '_requests' / (digest + '.jsonl')
-            if ledger.exists() and ledger.stat().st_size > 2_000_000:
+            if _present(ledger) and ledger.stat().st_size > 2_000_000:
                 raise orders.OrderError('replay_capacity')
             try:
-                raw = ledger.read_text() if ledger.exists() else ''
+                raw = ledger.read_text() if _present(ledger) else ''
                 rows = [json.loads(line) for line in raw.splitlines()]
                 if any(not isinstance(row, dict) or not isinstance(row.get('nonce'), str) for row in rows):
                     raise ValueError('ledger')

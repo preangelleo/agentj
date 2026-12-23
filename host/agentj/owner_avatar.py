@@ -216,6 +216,8 @@ class OwnerAvatar:
             else:
                 argv = await asyncio.to_thread(fence.ro_wrap, host.st, argv, wd, allow_docker=cfg.get("docker", False))
             env = fence.launch_environment(env, cfg.get("docker", False), "claude")
+            from . import quota
+            started, signed_in = time.time(), await asyncio.to_thread(quota.signed_in, host.st, env)
             line = (channel_images.claude_input(text, list(images)) if images else
                     json.dumps({"type": "user", "message": {"role": "user", "content": text}}, ensure_ascii=False) + "\n")
             out = await self._stream(argv, wd, env, line, side, gen)
@@ -227,6 +229,8 @@ class OwnerAvatar:
                     os.unlink(claim)
         if out is None:
             return _fail("stopped" if gen != self.s._gen else "timeout")
+        with contextlib.suppress(Exception):
+            await asyncio.to_thread(quota.book_output, host.st.root, signed_in, out, started)
         parsed = PeerSessions.parse_claude(out)
         if parsed["sid"] and not parsed["error"] and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", parsed["sid"]):
             self.s.store.set_session_id(key, "owner-claude", parsed["sid"])

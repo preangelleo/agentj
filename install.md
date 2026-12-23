@@ -1,15 +1,15 @@
 ---
 document: agentj-install
-version: 0.28.139
+version: 0.28.140
 released: 2026-12-23
 status: beta (anyone can sign up; not advertised yet, pages are not indexed)
 host_package: agentj (the `agentj` command)
-host_version: 0.33.2
-source_tag: v0.33.2
-host_wheel: agentj-0.33.2-py3-none-any.whl
-host_wheel_sha256: 56ba6728efa646fc279cc28b10c9f05deba8906e99af0acb7dc19b7570110b39
-host_sdist: agentj-0.33.2.tar.gz
-host_sdist_sha256: 4077e9502e9b44ca7b938fa9fd1d89e58f1538d6b265ea798c74bb5bb1ac2e87
+host_version: 0.33.3
+source_tag: v0.33.3
+host_wheel: agentj-0.33.3-py3-none-any.whl
+host_wheel_sha256: 32cfe805a324dd3941c54d41c6a2fc7a17f038d7e08497871da41fe6e50cbc5e
+host_sdist: agentj-0.33.3.tar.gz
+host_sdist_sha256: 30199ef66fd14a6503303b0c5b4fce94c0835918dca08def4a6fe7be27fae9a7
 canonical_url: https://agentj.app/install.md
 sha256_url: https://agentj.app/install.md.sha256
 docs_index: https://agentj.app/llms.txt (also https://agentj.app/docs/index.json; every page as raw Markdown at https://agentj.app/docs/<slug>/en.md and /zh.md)
@@ -91,9 +91,12 @@ instance 1. Full guide: https://agentj.app/docs/multi-seat/en.md
 - `agentj unlink` asks for the owner's passkey **on a phone that is already paired**; Agent J must be running.
 - **Phones already paired normally stay paired**: same host keys, same phone address. They drop out while there is no seat
   and while the service restarts, then reconnect by themselves. If one does not come back, pair it again (Step 11).
-- **Check first:** `grep -o '"epoch": *[0-9]*' ~/.local/state/agentj/credential_revocations.json`. No file or `0` → fine.
-  `1` or more → a passkey was revoked for the old seat, and after a move this host currently cannot connect to the relay, so
-  **no** phone works, and pairing again does not help. Do not unlink; ask the support desk (Step 2b) or use way A.
+- **Check first:** `agentj --version`. 0.33.3 or later → fine: `agentj unlink` takes over the account page's latest
+  revocations before it leaves, and a revoked remote stays out. Older → Section U first. If it cannot be upgraded:
+  `grep -o '"epoch": *[0-9]*' ~/.local/state/agentj/credential_revocations.json`. No file or `0` → fine. `1` or more → a
+  passkey was revoked for the old seat, and an older version cannot connect to the relay after a move: **no** phone works. Do
+  not unlink; ask the support desk (Step 2b) or use way A. Already stuck like this → upgrade, then
+  move to a new seat once more; the phones need no new pairing.
 
 Work in a terminal on this computer, not from the phone chat (it is cut off in between). Have the code file ready first:
 ```bash
@@ -133,9 +136,11 @@ agentj --instance 2 pair --check                    # 约半分钟后再查，�
 - `agentj unlink` 要主人**在已配对的手机上**用通行密钥确认，而且 Agent J 要在运行。
 - **已配对的手机一般不用重新配对**：主机密钥和手机地址都不变。没有席位的那一会儿和服务重启时会断开，之后自动重连。
   有哪台没回来，再按第 11 步重新配对。
-- **先查一下：** `grep -o '"epoch": *[0-9]*' ~/.local/state/agentj/credential_revocations.json`。没有这个文件或是 `0` → 可以做。
-  `1` 或更大 → 旧席位吊销过通行密钥，目前这样的主机换账号后连不上中继，**所有**手机都不能用，重新配对也没用。
-  不要解绑，先问客服（第 2b 步），或改走甲。
+- **先查一下：** `agentj --version`。0.33.3 或更新 → 可以做：`agentj unlink` 离开前会先同步账户页最新的吊销记录，吊销过的遥控器仍然连不上。
+  更旧 → 先做 U 节升级。升不了级的，再看
+  `grep -o '"epoch": *[0-9]*' ~/.local/state/agentj/credential_revocations.json`：没有这个文件或是 `0` → 可以做。
+  `1` 或更大 → 旧席位吊销过通行密钥，旧版本换账号后连不上中继，**所有**手机都不能用。不要解绑，先问客服（第 2b 步），或改走甲。
+  已经这样卡住的 → 升级，再换一次新席位；原来的手机不用重新配对。
 
 在这台Agent J 主机的终端里做，不要在手机对话里做（中途会断）。先备好码文件：
 ```bash
@@ -824,7 +829,7 @@ DeepSeek says a preview may break; Agent J was measured on 0.2.0-rc.2.
 carry over). So start every command line from here on with `export PATH="$HOME/.local/bin:$PATH";` — or call
 `~/.local/bin/agentj` by its full path. This document writes `agentj` for short.
 
-The program is pinned to one release: the tag `v0.33.2` (front matter `source_tag`). The tag never moves, and its
+The program is pinned to one release: the tag `v0.33.3` (front matter `source_tag`). The tag never moves, and its
 `host/` folder is byte for byte the same code as the two files on our site whose SHA-256 is in this document's front matter.
 ```bash
 cd ~/.agentj-install
@@ -866,13 +871,13 @@ uv tool install "./$W"          # the wheel; its dependencies come from PyPI or 
 `https://agentj.app/dl/latest.txt` and `https://agentj.app/dl/latest-sdist.txt` name the same two files. `agentj --version` is the program's own version (`0.26.9`); it is
 numbered separately from this document (`0.27.7`).
 
-Alternative from the matching published source tag: `uv tool install "git+https://github.com/preangelleo/agentj@v0.33.2#subdirectory=host"`.
+Alternative from the matching published source tag: `uv tool install "git+https://github.com/preangelleo/agentj@v0.33.3#subdirectory=host"`.
 
-Alternative without uv: `pipx install "git+https://github.com/preangelleo/agentj@v0.33.2#subdirectory=host"` (needs Python 3.11+).
+Alternative without uv: `pipx install "git+https://github.com/preangelleo/agentj@v0.33.3#subdirectory=host"` (needs Python 3.11+).
 
 **What each route checks.** The wheel and the source archive above are checked against the SHA-256 in this document. Each
 also has a minisign signature beside it (`<file>.minisig`, key `B79F925B0585F9D4` — front matter `signature`), which
-`agentj update apply` and the nightly automatic upgrade verify before they install (Section U). The two `git+https://…@v0.33.2`
+`agentj update apply` and the nightly automatic upgrade verify before they install (Section U). The two `git+https://…@v0.33.3`
 routes check **neither**: Git trusts GitHub's HTTPS and the tag name, and nothing compares that code with this document.
 Use them only when the checked files cannot be downloaded, and say so in the final feedback.
 `agentj doctor` lists what is ready and what is not (prerequisites, the fence, connectivity, which agents are usable).
@@ -1912,7 +1917,7 @@ agentj doctor
 The matching published tag is another source, after verifying the tag object against the upgrade email (no signature or
 hash check on this route — Step 4):
 ```bash
-uv tool install --force "git+https://github.com/preangelleo/agentj@v0.33.2#subdirectory=host"
+uv tool install --force "git+https://github.com/preangelleo/agentj@v0.33.3#subdirectory=host"
 ```
 **0.14 independent session** (`agent.session_mode=independent`): 0.14's fence keeps Agent J's own program read-only and
 hides the service manager, so the Agent on the phone cannot reinstall or restart from inside it (measured: the install

@@ -142,7 +142,7 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
 
     def _prefs(self) -> None:
         with contextlib.suppress(Exception):
-            self.h._post(self.h._send_ready, lambda s: self.h.preferences_msg(s))
+            self.h._post(self.h._send_preferences)
 
     # ------------------------------------------------------------ host info block (§38)
     def info(self, device: str | None) -> dict:

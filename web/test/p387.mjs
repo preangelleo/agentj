@@ -15,7 +15,9 @@ const web=await startWebServer({publicDir:tmp}),fake=await startFakeHost(),B=awa
 const ev=evaluate;
 const tv='Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 Chrome/108.0.0.0 Safari/537.36';
 // P434 removes the prose width cap: still overflow a 1920px reader to test remote paging.
-const text='A long message. '.repeat(1600);
+// Three of these fit one history frame (P33 JSON): larger ones go through fakehost's per-character fragmenter, which holds this
+// process (host and test share it) for ~10 s and ran into waitState's limit. The reader's overflow is still asserted below.
+const text='A long message. '.repeat(900);
 const before=process.env.AJ_P387_BEFORE==='1';
 if(before)writeFileSync(join(tmp,'app.css'),execFileSync('git',['show','HEAD:web/public/app.css']));
 async function pair(w,h,scheme,lang,ua){
@@ -51,12 +53,14 @@ try{
   await ev(p,`document.getElementById('main').scrollTop=0;document.getElementById('input').value='P387 preserved draft';document.getElementById('input').dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('input').blur()`);
   const hold=`(()=>{const n=document.getElementById('srchBtn');n.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,isPrimary:true,button:0,clientX:10,clientY:10}));})()`;
   await ev(p,`window.__beforeRefresh=1`);await ev(p,hold);await sleep(1400);
-  await waitFor(p,`!window.__beforeRefresh&&document.getElementById('input').value==='P387 preserved draft'`,15000);
+  await waitFor(p,`!window.__beforeRefresh&&document.getElementById('input')?.value==='P387 preserved draft'`,15000);
   assert.equal(await ev(p,`!document.getElementById('srch').hidden`),false);
   // Busy attachments block a hold without losing the current draft.
   await ev(p,`(async()=>{const r=await import('./js/relay.js');r.attachShot(new File(['x'],'p387.png',{type:'image/png'}),true);window.__blockedRefresh=1;})()`);
-  await ev(p,hold);await sleep(800);assert.equal(await ev(p,'window.__blockedRefresh'),1);
+  // The hold runs on the page's own clock: wait for its words, then the page must still be the same one 800 ms on.
+  await ev(p,hold);await waitFor(p,lang==='zh'?`/请先完成/.test(document.body.textContent)`:`/Finish recording/.test(document.body.textContent)`);
   assert.match(await ev(p,`document.body.textContent`),lang==='zh'?/请先完成/:/Finish recording/);
+  await sleep(800);assert.equal(await ev(p,'window.__blockedRefresh'),1);
   results.push({w,scheme,lang,colors,draftReload:true,busyBlocked:true});console.log(`matrix ${w}/${scheme}/${lang} PASS`);await p.dispose();
  }
  if(before){console.log('P387 baseline screenshots captured');process.exitCode=0;}else{

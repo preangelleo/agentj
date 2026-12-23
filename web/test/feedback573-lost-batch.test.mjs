@@ -50,7 +50,7 @@ test('#452: an AuthRescue card shows the host sentence, titled by what it does',
 test('#451 #453 #454 #456: the shipped sources keep the contracts', () => {
   const vn = src('js/version-notice.js');
   assert.match(vn, /LATER_MS=10000/); assert.match(vn, /line\.hidden=true/);
-  assert.match(vn, /later&&box\.hidden&&hostVersion&&webChecked/, 'never before version.json was read (B may already be out)');
+  assert.match(vn, /later&&hostVersion&&webChecked/, 'never before version.json was read (B may already be out)');
   assert.doesNotMatch(src('js/media.js'), /mfullscreen-label/);
   // security C-2: only Agent J's own card (host_tool, set by the host for its own AuthRescue) gets the plain layout / Settings float
   assert.match(src('app.js'), /m\.tool === 'AuthRescue' && m\.host_tool === true && settings\.isOpen\(\)\) \{ floatAuthAsk\(\); return; \}/);

@@ -189,7 +189,7 @@ async def _card(host, name, issued):
             inp = {"summary": _summary(en, name, origin, len(ids)), "name": name, "origin": origin, "held": ids,
                    "nonce": secrets.token_hex(8)}
             with contextlib.nullcontext() if issued else provenance.request_source({"kind": "unknown"}):
-                ans = await host.ask(TOOL, inp, batch=False, grant_info=True, always_ask=True, ttl=TTL,
+                ans = await host.ask(TOOL, inp, batch=False, grant_info=True, ttl=TTL,
                                      _front={"title": f"登记自动化「{name}」？", "title_en": f"Register automation “{name}”?"},
                                      _issued=issued or card_turn.capture(host, hosted=True))
             if await decide(host, inp, ans) == "allow" and any(v["name"] == name and v["state"] == "wait" for v in (await asyncio.to_thread(load, host.st))["items"].values()):

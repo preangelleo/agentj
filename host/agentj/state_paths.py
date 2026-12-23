@@ -13,6 +13,7 @@ OLD_DEFAULT_WEB = "https://alpha-web.agentjarvis.net"
 DEFAULT_STATE = "~/.local/state/agentj"
 LEGACY_STATE = "~/.local/state/agentjarvis-alpha"   # ≤ 0.9; after the move (migrate.py) a symlink to DEFAULT_STATE
 
+
 def state_dir() -> pathlib.Path:
     """$AGENTJ_STATE_DIR (or, one version cycle, $AGENTJARVIS_STATE_DIR); else ~/.local/state/agentj — except while a
     0.9 state directory has not been moved yet (migrate.py refused: a serve is running on it): then that one."""

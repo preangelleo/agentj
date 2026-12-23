@@ -40,13 +40,20 @@ try {
    await evaluate(p,`document.getElementById('confirm-no').click()`);
    results['phone-env-'+platform+'-'+language]='pass';await p.dispose();
   }
-  const p=await newPage(B,360,780,'light',{ua:'Mozilla/5.0 (iPhone) Safari/605',touch:true,allow:[web.url]});
-  await p.send('Page.addScriptToEvaluateOnNewDocument',{source:`Object.defineProperty(window,'indexedDB',{value:{open(){throw new DOMException('blocked','SecurityError')}}});`});
-  await navigate(p,web.url+'?lang='+language);await waitState(p,'error');
-  await waitFor(p,`!document.getElementById('phone-env').hidden`);
-  assert.match(await evaluate(p,`document.getElementById('phone-env-text').textContent`),/Safari/);
-  writeFileSync(new URL('storage-blocked-'+language+'.png',out),await shoot(p,''));
-  results['phone-env-blocked-'+language]='pass';await p.dispose();
+  // The browser refuses IndexedDB. Never paired here (store.js memoryOnly, N-W1 / W-1): the page stays usable in memory, so it
+  // is the unpaired page, not an error page. Paired before: nothing may pass for "unpaired", so it is the error page.
+  for(const paired of [false,true]) {
+   const p=await newPage(B,360,780,'light',{ua:'Mozilla/5.0 (iPhone) Safari/605',touch:true,allow:[web.url]});
+   await p.send('Page.addScriptToEvaluateOnNewDocument',{source:`Object.defineProperty(window,'indexedDB',{value:{open(){window.refusedOpens=(window.refusedOpens||0)+1;throw new DOMException('blocked','SecurityError')}}});${paired?`if(location.protocol.startsWith('http'))localStorage.setItem('aj.paired','1');`:''}`});
+   await navigate(p,web.url+'?lang='+language);
+   await waitFor(p,`window.refusedOpens>0 && !document.getElementById('phone-env').hidden && document.body.dataset.view===${JSON.stringify(paired?'error':'pair')}`,20000);
+   await waitState(p,paired?'error':'idle');
+   assert.match(await evaluate(p,`document.getElementById('phone-env-text').textContent`),/Safari/);
+   if(!paired)assert.equal(await evaluate(p,`document.getElementById('pair-go').getClientRects().length>0 && !document.getElementById('pair-go').disabled`),true,'pairing is still offered');
+   writeFileSync(new URL('storage-blocked-'+(paired?'paired-':'')+language+'.png',out),await shoot(p,''));
+   await p.dispose();
+  }
+  results['phone-env-blocked-'+language]='pass';
  }
 } finally {await B.close();await fake.stop();await web.stop();}
 writeFileSync(new URL('results.json',out),JSON.stringify(results,null,2)+'\n');

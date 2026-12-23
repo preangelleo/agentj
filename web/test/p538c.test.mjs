@@ -1,22 +1,28 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {cpSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs';
-import {execFileSync} from 'node:child_process';
+import {cpSync,mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {launch,newPage,navigate,evaluate,waitFor,cdp} from './browser.mjs';
 import {startWebServer} from './serve.mjs';
 const publicDir=fileURLToPath(new URL('../public/',import.meta.url));
-const repo=fileURLToPath(new URL('../../../',import.meta.url));
+// The files a browser may still hold from before #538c, rebuilt from the current ones by undoing exactly that change (ARCHITECTURE
+// #538c: the TV media rule set --fz 1.15 / its own line height for the medium page size; relay.paintFz wrote no inline factor).
+const undo=(file,from,to)=>{const s=readFileSync(join(publicDir,file),'utf8');assert.equal(s.split(from).length,2,file+' still holds the #538c change once');return s.replace(from,()=>to);};
+const OLD={
+ 'app.css':()=>undo('app.css','/* #538c: remote-screen keyboard support must never change the saved typography. */','@media(min-width:1600px){html[data-tv="1"]:not([data-fz]){--fz:1.15;line-height:1.7}}'),
+ 'js/relay.js':()=>undo('js/relay.js',"root.style.setProperty('--fz', String(v === 'l' ? 1.2 : v === 's' ? 0.85 : 1));",''),
+};
+const MIX={current:[],'old-css':['app.css'],'old-js':['js/relay.js'],'old-both':['app.css','js/relay.js']};
 const sample=`document.querySelector('#words').className='words';document.querySelector('#words').textContent='Same short reply';document.querySelector('.omtxt').textContent='Same input';`;
 const sizes=`({fz:getComputedStyle(document.documentElement).getPropertyValue('--fz'),rs:document.documentElement.style.getPropertyValue('--rs'),input:parseFloat(getComputedStyle(document.querySelector('.omtxt')).fontSize),reply:parseFloat(getComputedStyle(document.querySelector('#words')).fontSize)})`;
-test('#538c saved scales own desktop/TV thresholds, including mixed old CSS and JS', {timeout:60000},async()=>{
+test('#538c saved scales own desktop/TV thresholds, including mixed old CSS and JS', {timeout:120000},async()=>{
  const b=await launch();const dir=mkdtempSync(join(tmpdir(),'aj-538c-'));
  try{
-  for(const mix of ['current','old-css','old-js']){
+  for(const mix of Object.keys(MIX)){
    const root=join(dir,mix);cpSync(publicDir,root,{recursive:true});
-   for(const file of mix==='old-css'?['app.css']:mix==='old-js'?['js/relay.js','js/settings.js','js/typography.js']:[])writeFileSync(join(root,file),execFileSync('git',['show','48baf2e936e9f0119dc0cd7bdd5753cbe291ac1b:web/public/'+file],{cwd:repo}));
+   for(const file of MIX[mix])writeFileSync(join(root,file),OLD[file]());
    const s=await startWebServer({publicDir:root});
    try{for(const pageFz of ['m','l','s']){
     const p=await newPage(b,1680,960,'dark',{allow:[s.url]});
@@ -28,7 +34,9 @@ test('#538c saved scales own desktop/TV thresholds, including mixed old CSS and 
      for(const width of [1680,1599,1800,1440]){
       await p.send('Emulation.setDeviceMetricsOverride',{width,height:960,deviceScaleFactor:1,mobile:false});
       const a=await evaluate(p,sizes);const f={m:1,l:1.2,s:.85}[pageFz];
-      assert.ok(Math.abs(a.reply-18*f*1.25)<.001,JSON.stringify({mix,pageFz,width,a}));
+      // Negative control: both files from before the change bring the reported jump back, on the TV width and medium size only.
+      const jump=mix==='old-both'&&pageFz==='m'&&width>=1600?1.15:1;
+      assert.ok(Math.abs(a.reply-18*f*jump*1.25)<.001,JSON.stringify({mix,pageFz,width,a}));
       assert.equal(await evaluate(p,"localStorage.getItem('aj.fontScale')"),'1.25');
      }
     }finally{await p.dispose();}

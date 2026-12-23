@@ -9,7 +9,7 @@ import { approve, canAssert, ownKey, elevateChallenge } from './faceid.js';
 import { registerLayer } from './layers.js';
 import { t, onLang } from './t.js';
 import { copyable } from './copycode.js';
-import { el, mk as nativeMk, toast } from './ui.js';
+import { el, mk as nativeMk, toast, noUndo } from './ui.js';
 // Exact factory for this schema/view; ordinary aj-action controls remain independent actors.
 function mk(tag, cls, text) {
   cls=cls?.replace(/\baj-btn(?=\b|--)/g,'aj-action');
@@ -61,7 +61,7 @@ function ensure() {
   const lc = mk('section', 'ast__login'); lc.id = 'ast-login'; lc.hidden = true; lc.setAttribute('aria-labelledby','ast-login-title');
   const lh = text('h3','p408.loginTitle'); lh.id = 'ast-login-title'; const lp = text('p','p408.pwNote'); lp.id = 'ast-login-note';
   const label = text('label','p408.loginLabel'); label.htmlFor = 'ast-login-password'; label.id = 'ast-login-label';
-  const pw = document.createElement('input'); pw.setAttribute('data-aj-owner','aj-terminal'); pw.type = 'password'; pw.id = 'ast-login-password'; pw.autocomplete = 'off'; pw.setAttribute('autocapitalize','off'); pw.setAttribute('spellcheck','false');
+  const pw = noUndo(document.createElement('input')); pw.setAttribute('data-aj-owner','aj-terminal'); pw.type = 'password'; pw.id = 'ast-login-password'; pw.autocomplete = 'off'; pw.setAttribute('autocapitalize','off'); pw.setAttribute('spellcheck','false');
   const bad = mk('p'); bad.id = 'ast-login-bad'; bad.setAttribute('role','status');
   lc.append(lh,lp,label,pw,bad,B('ast-login-yes','p408.pwSend',()=>loginAnswer(true)),B('ast-login-no','sheet.cancel',()=>loginAnswer(false)));
   const discovery = mk('p'); discovery.id='ast-discovery'; discovery.setAttribute('role','status');

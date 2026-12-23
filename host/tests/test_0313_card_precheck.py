@@ -301,19 +301,11 @@ class GoalPrecheck(unittest.IsolatedAsyncioTestCase):
 
 
 class GooglePrecheck(unittest.IsolatedAsyncioTestCase):
-    """`google_api.card` (Gmail send / Drive upload): no frame → no card, and serve says why (not 「主人没同意」)."""
+    """Google uploads / sends: no frame → `Host.ask` is not reached, and serve says why (not 「主人没同意」)."""
 
     def setUp(self):
         self.st = NS(log=mock.Mock(), sign_key=lambda d: None)
         self.host = NS(agent=None, lang='zh', ask=mock.AsyncMock(return_value={'behavior': 'allow'}))
-
-    async def test_card_asks_nothing_without_a_frame(self):
-        res = await google_api.card(self.host, self.st, google_api.TOOLS['gmail_send'], 'Send', True)
-        self.assertEqual((res['ok'], res['why']), (False, 'application_ingress_unverified'))
-        self.assertIn(WORDS_ZH, res['detail'])
-        self.host.ask.assert_not_awaited()
-        self.st.log.assert_called_once_with('google_api_card', tool=google_api.TOOLS['gmail_send'], result='deny',
-                                            reason='application_ingress_unverified')   # delta review L1: still logged
 
     async def test_serve_reports_the_reason(self):
         req = {'op': 'gmail_send', 'to': ['someone@example.com'], 'subject': 'Hi', 'body': 'Hello'}
@@ -322,11 +314,14 @@ class GooglePrecheck(unittest.IsolatedAsyncioTestCase):
                 mock.patch.object(google_api, 'ready', return_value=True), \
                 mock.patch.object(google_api, 'shape', return_value=None), \
                 mock.patch.object(google_api, '_secret', return_value=False), \
+                mock.patch.object(google_api, 'run', side_effect=AssertionError('no Google call')), \
                 mock.patch('agentj.peer_guard.SecretIndex.build', return_value=index):
             res = await google_api.serve(self.host, self.st, req)
-        self.assertEqual(res['why'], 'application_ingress_unverified', res)
+        self.assertEqual((res['ok'], res['why']), (False, 'application_ingress_unverified'), res)
         self.assertIn(WORDS_ZH, res['detail'])
         self.host.ask.assert_not_awaited()
+        self.st.log.assert_called_once_with('google_api', kind='gmail_send', result='denied',
+                                            why='application_ingress_unverified', to=1)   # delta review L1: still logged
 
 
 import test_workflow_owner_mail as _owner_mail  # noqa: E402 — the retry fixture (not collected under its own name here)

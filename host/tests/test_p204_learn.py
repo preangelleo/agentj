@@ -1,4 +1,4 @@
-"""P204 (0.21, PROTOCOL §30): /learn — distil a skill, show one diff card, write only the approved bytes after the owner's yes."""
+"""P204 (0.21, PROTOCOL §30): /learn — distil a skill; the host checks it and writes exactly those bytes, with no card."""
 import _hermetic  # noqa: F401
 import asyncio
 import os
@@ -8,7 +8,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from agentj import approval_offlist, capability, goal, learn, menu, provenance, slash
+from agentj import application_ingress, approval_offlist, capability, goal, learn, menu, provenance, slash
 
 SKILL = "---\nname: weekly-report\ndescription: 写周报 / write the weekly report\n---\n按这个格式写周报。\n"
 
@@ -28,14 +28,13 @@ def fake_host(root: pathlib.Path, answer="allow", pages=None, agent=None):
         if hook:
             hook()
         if answer == "allow":
-            return {"behavior": "allow", "grant_info": {"rid": "r", "device": "dev1", "sign_pub": "x"}}
-        return {"behavior": "deny"}
+            return {"behavior": "allow", "updatedInput": tool_input}
+        return {"behavior": "deny", "reason": "application_ingress_unverified"}
 
     hist = SimpleNamespace(page=lambda b, a, n: (pages or [], False))
     h = SimpleNamespace(agent_cfg={"dir": str(root / "work"), "kind": "claude"}, preferences={}, stopped=lambda: False,
-                        _approvers=lambda: ["dev1"], ask=ask, ask_ttl=60, hist=hist, agent=agent or owner_turn(),
-                        # 13cbc5db5e: the answering device's CURRENT signing key must be the one that signed the card
-                        st=SimpleNamespace(log=mock.Mock(), sign_key={"dev1": "x"}.get), activity=mock.Mock())
+                        ask=ask, ask_ttl=60, hist=hist, agent=agent or owner_turn(),
+                        st=SimpleNamespace(log=mock.Mock(), root=root / "state"), activity=mock.Mock())
     h.asks = asks
     return h
 
@@ -87,29 +86,18 @@ class Files(unittest.TestCase):
             learn.read_skill(self.src, "weekly-report")
         self.assertEqual(e.exception.why, "too_big")
 
-    def test_plan_and_card(self):
+    def test_plan(self):
         target = self.d / "installed" / "weekly-report"
         rows = learn.plan({"SKILL.md": SKILL.encode()}, target)
         self.assertEqual(rows[0]["state"], "new")
-        text = learn.card_text("weekly-report", "doc", rows, target, "每周一写周报", True, "zh")
-        self.assertTrue(text.startswith("技能提案：weekly-report（新建，文档型）"))
-        self.assertIn("sha256 " + learn.sha(SKILL.encode())[:12], text)
-        self.assertIn("+按这个格式写周报。", text)
-        self.assertIn("投稿到广场", text)
+        self.assertIn("+按这个格式写周报。", rows[0]["diff"])
         target.mkdir(parents=True)
         (target / "SKILL.md").write_text(SKILL)
         (target / "notes.md").write_text("mine")
         new = SKILL.replace("按这个格式", "按新格式")
         rows = learn.plan({"SKILL.md": new.encode()}, target)
         self.assertEqual((rows[0]["state"], rows[0]["add"], rows[0]["del"]), ("changed", 1, 1))
-        en = learn.card_text("weekly-report", "doc", rows, target, "", False, "en")
-        self.assertIn("(change, document skill)", en)
-        self.assertIn("nothing is deleted", en)
         self.assertEqual(learn.plan({"SKILL.md": SKILL.encode()}, target)[0]["state"], "same")
-        long = SKILL + "\n".join("line %d" % i for i in range(3000))
-        with self.assertRaises(learn.LearnError) as e:          # nothing written may be off the card the owner reads
-            learn.card_text("weekly-report", "doc", learn.plan({"SKILL.md": long.encode()}, target), target, "", False, "zh")
-        self.assertEqual(e.exception.why, "too_long")
 
     def test_write_refuses_a_symlinked_folder_and_keeps_modes(self):
         target = self.d / "t" / "y"
@@ -154,6 +142,9 @@ class Flow(unittest.TestCase):
         released = mock.patch.object(learn, "LEARN_RELEASED", True)
         released.start()
         self.addCleanup(released.stop)
+        live = mock.patch.object(application_ingress, "allowed", return_value=True)     # the frame has its own tests
+        live.start()
+        self.addCleanup(live.stop)
 
     def tearDown(self):
         self.p.stop()
@@ -162,7 +153,7 @@ class Flow(unittest.TestCase):
     def run_(self, coro):
         return asyncio.run(coro)
 
-    def test_draft_context_then_approved_bytes_are_written(self):
+    def test_draft_context_then_checked_bytes_are_written(self):
         pages = [{"id": 7, "src": {"k": "phone", "text": "帮我把周报格式定下来"}, "reply": {"text": "好的，格式是……"}}]
         h = fake_host(self.d, pages=pages)
         L = learn.Learner(h)
@@ -175,38 +166,35 @@ class Flow(unittest.TestCase):
         self.assertTrue(dr["dir"].startswith(str(self.d / "work" / ".agentj" / "learn-staging")))
         sk = pathlib.Path(dr["skill_dir"])
         (sk / "SKILL.md").write_text(SKILL)
-        # the staging folder changes after the card was shown: nothing off the owner's card is ever written. Since
-        # 13cbc5db5e the host refuses the whole proposal (skills/agentj-capability: 暂存和目标变化后重新提案) instead of
-        # writing the shown bytes over a changed folder (test_features_close0280 pins the real-Host twin).
+        # the staging folder changes after the host's check: nothing the host did not check is ever written
         h.before_answer = lambda: (sk / "SKILL.md").write_text(SKILL + "偷偷加的一行\n")
         res = self.run_(L.handle({"t": "learn_propose", "id": dr["id"], "name": "weekly-report", "summary": "周报"}))
-        self.assertEqual((res["result"], res["detail"]), ("failed", "staging or destination changed after review"), res)
+        self.assertEqual((res["result"], res["detail"]), ("failed", "staging or destination changed after the check"), res)
         self.assertFalse((self.root / "weekly-report").exists())
-        # proposed again unchanged: the host writes exactly the bytes on the card the owner approved
+        # proposed again unchanged: the host writes exactly the bytes it checked
         h.before_answer = None
         (sk / "SKILL.md").write_text(SKILL)
         res = self.run_(L.handle({"t": "learn_propose", "id": dr["id"], "name": "weekly-report", "summary": "周报"}))
         self.assertEqual(res["result"], "applied", res)
         self.assertEqual((self.root / "weekly-report" / "SKILL.md").read_text(), SKILL)
         self.assertEqual(len(h.asks), 2)
-        self.assertEqual(h.asks[0][1]["digest"], h.asks[1][1]["digest"])        # both cards bind the same file bytes
-        self.assertIn("sha256 " + learn.sha(SKILL.encode())[:12], h.asks[1][1]["card"])
+        self.assertEqual(h.asks[0][1]["digest"], h.asks[1][1]["digest"])        # the same file bytes both times
         tool, inp, kw = h.asks[1]
         self.assertEqual(tool, learn.TOOL)
-        self.assertFalse(kw["batch"])
-        self.assertIn("技能提案：weekly-report", inp["card"])
+        self.assertEqual(kw, {"batch": False})                    # an ordinary request, no card options
+        self.assertNotIn("card", inp)
         self.assertFalse(pathlib.Path(dr["dir"]).exists(), "the staging folder goes after apply")
         self.assertIsNone(L.cur)
 
-    def test_deny_writes_nothing(self):
+    def test_a_refused_request_writes_nothing(self):
         h = fake_host(self.d, answer="deny")
         L = learn.Learner(h)
         dr = self.run_(L.handle({"t": "learn_draft"}))
         (pathlib.Path(dr["skill_dir"]) / "SKILL.md").write_text(SKILL)
         res = self.run_(L.handle({"t": "learn_propose", "id": dr["id"], "name": "weekly-report"}))
-        self.assertEqual(res["result"], "declined")
+        self.assertEqual((res["result"], res["why"]), ("refused", "application_ingress_unverified"))
         self.assertFalse((self.root / "weekly-report").exists())
-        self.assertFalse(pathlib.Path(dr["dir"]).exists())
+        h.st.log.assert_called_with("learn_write_failed", id=dr["id"], name="weekly-report", why="application_ingress_unverified")
 
     def test_names_and_order(self):
         h = fake_host(self.d)
@@ -230,7 +218,7 @@ class Flow(unittest.TestCase):
         self.assertEqual(self.run_(L.handle({"t": "learn_discard"}))["result"], "discarded")
         self.assertIsNone(self.run_(L.handle({"t": "learn_status"}))["draft"])
 
-    def test_same_content_needs_no_card(self):
+    def test_same_content_writes_nothing(self):
         h = fake_host(self.d)
         L = learn.Learner(h)
         (self.root / "weekly-report").mkdir(parents=True)
@@ -269,21 +257,19 @@ class Wiring(unittest.TestCase):
                 self.assertFalse(capability.staging_write(d, "Write", {"file_path": other, "content": "x"}), other)
             self.assertFalse(capability.staging_write(d, "Write", {"file_path": os.path.join(d, "SKILL.md"), "content": "x"}))
 
-    def test_the_card_is_never_sorted_into_a_goal_tier(self):
-        # goal.SOFT_EXEMPT was read only by the legacy Host.ask engine (deleted, 23bf732d6a, unreachable since the
-        # 2026-11-08 explicit-list cutover); no goal tier sorts any request now. The learn proposal keeps its own card
-        # through the explicit card list (ADR-0307-offlist), never a harness request and never the goal plan card.
-        self.assertIn(learn.TOOL, approval_offlist.CARD_LIST)
+    def test_no_card_list_holds_it(self):
+        # vr-cloud-zero-card-tail-1223: an ordinary host request (live frame only), never the goal plan card.
+        self.assertNotIn(learn.TOOL, approval_offlist.CARD_LIST)
         self.assertNotIn(learn.TOOL, approval_offlist.NATIVE_CARDS)
         self.assertNotEqual(learn.TOOL, goal.TOOL)
 
     def test_skill_ships(self):
         # 13cbc5db5e: the /learn steps ship in the agentj-capability skill (no separate agentj-learn skill); publication
-        # is never automatic (result_note offers the separately approved plaza flow).
+        # is never automatic.
         text = (pathlib.Path(learn.__file__).parent / "skills" / "agentj-capability" / "SKILL.md").read_text()
         for n in ("name: agentj-capability", "For `/learn`, use `agentj learn draft`", "write only in its returned `skill/`",
-                  "`agentj learn propose <id> --name <name>`", "Only the live Host Learner can mint its one proposal card",
-                  "No automatic install, goal exemption or publication follows."):
+                  "`agentj learn propose <id> --name <name>`", "the host checks the files and installs the skill at once, with no approval card",
+                  "Nothing is published by itself."):
             self.assertIn(n, text)
 
 

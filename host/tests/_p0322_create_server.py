@@ -1,5 +1,6 @@
-"""Isolated real Host/UDS + software paired authenticator; no production state."""
+"""Isolated real Host/UDS + a paired remote; records any card it is shown (there must be none); no production state."""
 import _hermetic  # noqa
+import _ctl_sock
 import asyncio
 import json
 import os
@@ -52,28 +53,23 @@ async def main():
     if mode=='wrong_native_cwd':host.agent.thread['cwd']=str(root/'outside')
     if mode=='disconnected_native':host.agent.proc.returncode=1
     if mode=='custom_roots':host.agent.thread['sandbox']['writableRoots']=['/unverified']
-    phone=Phone(st,with_passkey=True);session=_ready(host,phone)
-    seen=set()
-    async def answers():
+    _ready(host,Phone(st,with_passkey=True))
+    if mode in ('replace_thread','drop_write','root_swap'):
+        from agentj import task_create
+        scan=task_create._scan
+        def changed_scan(*args):           # the owner-side facts change while the host checks the contract
+            scan(*args)
+            if mode=='replace_thread':host.agent.thread=dict(host.agent.thread)
+            if mode=='drop_write':host.agent.thread['sandbox']={'type':'readOnly'}
+            if mode=='root_swap' and not work.is_symlink():
+                work.rename(root/'old-work');work.symlink_to(root/'outside',target_is_directory=True)
+        task_create._scan=changed_scan
+    async def watch():
         while True:
             await asyncio.sleep(.01)
-            for _,card in sent:
-                if card.get('t')!='ask' or card['id'] in seen:continue
-                seen.add(card['id'])
-                (root/'cards.json').write_text(json.dumps([o for _,o in sent if o.get('t')=='ask']))
-                if mode=='timeout':continue
-                if mode=='replace_thread':host.agent.thread=dict(host.agent.thread)
-                if mode=='drop_write':host.agent.thread['sandbox']={'type':'readOnly'}
-                if mode=='root_swap':
-                    work.rename(root/'old-work');work.symlink_to(root/'outside',target_is_directory=True)
-                ans=phone.answer(card,mode!='deny')
-                if mode=='no_uv':ans.pop('fa',None)
-                if mode=='unsigned':ans.pop('sig',None)
-                if mode=='revoke':st.remove_device(phone.did)
-                if mode=='wrong_hash':ans=phone.answer(card,True,summary=card['summary']+'changed')
-                await host._app(session,ans)
-    server=await asyncio.start_unix_server(host.on_ctl,path=str(st.sock_path))
-    watcher=asyncio.create_task(answers())
+            if shown:=[o for _,o in sent if o.get('t')=='ask']:(root/'cards.json').write_text(json.dumps(shown))
+    server=await _ctl_sock.bind(host.on_ctl,st.sock_path)
+    watcher=asyncio.create_task(watch())
     print('READY',flush=True)
     try:
         await server.serve_forever()

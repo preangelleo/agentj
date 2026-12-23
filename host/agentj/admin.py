@@ -14,6 +14,7 @@ of `agentj serve` speaking the very protocol `agentj pair` speaks. Stdlib only; 
 """
 from __future__ import annotations
 
+import contextlib
 import hmac
 import json
 import pathlib
@@ -386,6 +387,9 @@ class Admin:
             ok = self.st.remove_device(did)
             if ok:
                 self.st.log("revoked", device=did)
+                from . import seat_transfer
+                with contextlib.suppress(Exception):   # serve does not run; when this does not work, serve asks again later
+                    seat_transfer.drop_stale(self.st)
             res = {"ok": ok}
         if res.get("error") in ("claim_required", "claim_refused"):
             return 403, {"ok": False, "error": "owner_only"}

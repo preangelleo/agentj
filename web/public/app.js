@@ -32,7 +32,7 @@ import VERSION from './version.js';
 import {probeEnvironment, publicPhoneLink, noCryptoKey} from './js/phone-env.js';
 import { t, lang, fillText, plain, applyStatic, onLang } from './js/t.js';
 import { el, toast, toastOff, toastAction, executionToast, notify, noticeSheet, confirmSheet, closeConfirm, reloadStoppedNotice } from './js/ui.js';
-import { dbGet, dbPut, dbDel, deviceKey, signKey, wipeLocal, installId, markPaired, wasPaired, askPersist, adoptRootStore, rootHost, markRootMoved, dropRootPairing, copyToSeat, isStorageError, resetDeviceIdentity, lastHost } from './js/store.js';
+import { dbGet, dbPut, dbDel, dbEditHost, deviceKey, signKey, wipeLocal, installId, markPaired, wasPaired, askPersist, adoptRootStore, rootHost, markRootMoved, dropRootPairing, dropOwnPairing, pairingTag, isTag, pairingHere, setPairingHere, copyToSeat, dropSeatCopy, isStorageError, resetDeviceIdentity, lastHost } from './js/store.js';
 import * as seats from './js/seats.js';         // P545 (§40): m.agentj.app/<seat id> — this seat's own page
 import { b64u, unb64u } from './proto/wire.js';
 import * as session from './js/session.js';
@@ -61,7 +61,7 @@ settings.setReloadGuard(reloadGuard);
 import { createRegrant } from './js/permregrant.js';   // 0388: a refused microphone / camera → 「重新允许」 (one tap)
 const permRegrant = createRegrant({ t: (k, v) => t(k, v), toast: (x, ms) => toast(x, ms), toastAction: (...a) => toastAction(...a),
   reload: () => reloadGuard('perm_regrant', { manual: true }), standalone: () => push.standalone() });
-import {compareVersion,initVersionNotice,setHostVersion,yieldTo as versionYield,offerVersion} from './js/version-notice.js';
+import {compareVersion,initVersionNotice,setHostVersion,offerVersion} from './js/version-notice.js';
 import * as conndlg from './js/conn-dlg.js';   // 0.30.6: the offline notice = the centred dialog after 10 s (no row under the header)
 import {initShare, onShareReady, forgetShare} from './js/share.js';
 import * as elevate from './js/elevate.js';     // F17: sudo / secret cards (§11)
@@ -162,9 +162,7 @@ function setAgentName(v, save = true) {
   if (save && changed && session.channel()) saveName(session.channel(), n).catch(() => { /* only a cache */ });
 }
 async function saveName(channel, name) {
-  const h = await dbGet('host');
-  if (!h || !h.approved || h.channel !== channel || (h.name ?? null) === name) return;
-  await dbPut('host', { ...h, name });
+  await dbEditHost((h) => h && h.approved && h.channel === channel && (h.name ?? null) !== name && { ...h, name });
 }
 
 // Read the pairing fragment first thing and strip it from the URL / history (it carries the one-time PSK).
@@ -308,8 +306,7 @@ async function learnHost() {
   const k = hostKind(session.peer);
   if (!k.plat) return;                                 // an older computer says nothing: keep what we knew
   knownHost = k;
-  const h = await dbGet('host');
-  if (h && h.approved && h.channel === session.channel() && (h.plat !== k.plat || h.boot !== k.boot)) await dbPut('host', { ...h, ...k });
+  await dbEditHost((h) => h && h.approved && h.channel === session.channel() && (h.plat !== k.plat || h.boot !== k.boot) && { ...h, ...k });
 }
 dbGet('host').then((h) => { if (h && h.approved && !knownHost.plat) knownHost = hostKind(h); }).catch(() => { /* no storage: the general line */ });
 onLang(() => paintOffHint());
@@ -415,12 +412,18 @@ session.configure({
     knownHost = { plat: null, boot: null };           // P287: a new computer; its ready says what it is
     // dk = this browser's device public key: a later page that finds the pairing but another device key knows the browser
     // lost the key (0.15.1) instead of failing the resume and calling it "removed"
-    const host = { relay: ctx.relay, channel: ctx.channel, hostPub: ctx.hostPub, approved: true, dk: b64u((await deviceKey()).pub) };
+    const host = { relay: ctx.relay, channel: ctx.channel, hostPub: ctx.hostPub, approved: true, dk: b64u((await deviceKey()).pub),
+      pn: b64u(crypto.getRandomValues(new Uint8Array(12))) };   // which pairing this is (store.js pairingTag); never leaves this browser
     if (restoringPasskey) host.pk = true;         // P198: restored with a passkey, so the taken-over page can offer it again
     if (restoringPasskey && pkCred) seats.setInstallHints({ pk: pkCred });   // P545: the installed seat app asks for this one
+    setPairingHere(null);
     await forgetLocal();                              // a new pairing starts empty: nothing of the previous computer goes to it
     await dbPut('host', host);
+    setPairingHere(host);
     markPaired(true);
+    dropOldCopy(seats.unpaired());
+    seats.pairedAnew();                               // a new pairing: the only thing that ends 「本席位已解绑」 …
+    seats.seatId(ctx.channel).then(seats.reopened).catch(() => {});   // … also for the seat it belongs to, when made on the root page
     ticketComing = true; ticketQueue(renew.clear);   // P122: the host sends this pairing's ticket right after (an old host: none)
     // Persistence permission is optional: never hold the pairing handshake on it.
     askPersist().then(() => checkPhoneEnvironment(true)).catch(() => {});
@@ -435,6 +438,7 @@ session.configure({
   onReady() {
     session.onGenEnd(session.gen(), relay.stopSpeech);
     backfillPairing().catch(() => { /* only a hint for later */ });
+    staleMark().catch(() => { /* only a mark */ });
     learnHost().catch(() => { /* only a hint for later */ });
     restoringPasskey = false; pkTakeover = false; outageRestore = false; outageRecovery = null;
     if (movePending) { movePending = false; clearTimeout(moveTimer); toastAction(t('sxf.bound'), t('p574.aiLogin'), () => settings.openAuth(), 20000); }   // P547: followed the seat to the new host
@@ -683,22 +687,36 @@ function pairFailed() {
 /** A phone paired before 0.15.1 has neither the marker nor `dk`: the first ready resume proved its key, record both. */
 async function backfillPairing() {
   if (!wasPaired()) markPaired(true);
+  const dk = b64u((await deviceKey()).pub);
+  const h = await dbEditHost((h) => h && h.approved && typeof h.dk !== 'string' && h.channel === session.channel() && { ...h, dk });
+  if (isTag(h, pairingTag(pairingHere()))) setPairingHere(h);
+}
+/** Connected on a seat's page with a pairing made by an older version of this page (which does not know the marks): its
+ *  「本席位已解绑」 is over. A record found with that mark there is a new pairing: '1' is only written after the old one is gone. */
+async function staleMark() {
+  const m = seats.unpaired();
+  if (!seats.SEAT || m[0] !== '1') return;
   const h = await dbGet('host');
-  if (h && h.approved && typeof h.dk !== 'string' && h.channel === session.channel()) await dbPut('host', { ...h, dk: b64u((await deviceKey()).pub) });
+  if (h && h.approved && h.channel === session.channel() && !undone(h) && seats.unpaired() === m) seats.pairedAnew();
 }
 // why (0.15.1, PROTOCOL §3 `removed`): 'replaced' = a newer pairing took this phone's place on a full computer.
 async function revoked(why = 'revoked', moved = false) {
   session.closeSession();
+  setStatus('idle', 'p392.disconnected');             // before any wait: a slow storage never leaves "connected" on the screen
+  const own = pairingHere() || lastHost() || await dbGet('host').catch(() => null), tag = pairingTag(own), gone = why !== 'replaced';
   const hadDraft = !!$('input').value.trim() || !!(await dbGet('draft').catch(() => null));
-  await forgetLocal();
+  let kept = await forgetLocal();
   // this computer no longer knows the phone: the record stays only to say so after a reload (no resume, no network);
   // a new QR for the same computer pairs again (main() resumes instead only for a still-approved pairing)
-  const h = await dbGet('host').catch(() => null);
-  if (h && (h.approved || h.removed !== why || !!h.removedMoved !== moved)) await dbPut('host', { ...h, approved: false, removed: why, removedMoved: moved }).catch(() => {});
+  const h = await dbEditHost((cur) => isTag(cur, tag)   // another tab's new pairing stays, with this computer too
+    && (cur.approved || cur.removed !== why || !!cur.removedMoved !== moved) && { ...cur, approved: false, removed: why, removedMoved: moved }).catch(() => { kept = false; return own; });
   takeoverWith = null;
-  markPaired(false);
-  ticketQueue(renew.clear);                           // P122: a removed / replaced phone's ticket is dead on the host anyway
-  if (seats.SEAT && why !== 'replaced') { seats.forgetSeat(seats.SEAT); dropRootPairing(seats.SEAT).catch(() => {}); }   // P545
+  // P545: as in forgetHost() — the root's moved copy goes BEFORE the page says it was removed
+  const mine = isTag(h, tag);
+  let note = '';
+  if (mine || !h) { markPaired(false); ticketQueue(renew.clear); }   // P122: a removed / replaced phone's ticket is dead on the host anyway
+  if (gone && (mine || !h)) { const m = leftover(own); seats.setUnpaired(m); if (seats.SEAT) seats.forgetSeat(seats.SEAT); note = await endUnpair(kept, m); }
+  else if (gone) note = !kept ? 'unpair.leftover' : h.approved ? 'unpair.other' : '';   // another tab has paired anew: say that it stays
   const replaced = why === 'replaced';
   setStatus('revoked', replaced ? 'st.replaced' : 'st.revoked');
   $('revoked-title').dataset.i18n = replaced ? 'revoked.replacedTitle' : 'revoked.title';
@@ -709,7 +727,8 @@ async function revoked(why = 'revoked', moved = false) {
   twoid.paint($('revoked-twoid'), why, moved);
   $('takeover-note').hidden = true;
   $('takeover-pk').hidden = true;
-  if (replaced) renderTakeover(h && { ...h, approved: false, removed: why }).catch(() => { $('takeover-pk').hidden = true; });
+  if (note) takeoverNote(note);
+  if (replaced) renderTakeover(mine && { ...h, approved: false, removed: why }).catch(() => { $('takeover-pk').hidden = true; });
 }
 // An enrollment receipt can be lost after the host has saved the credential. Let the owner explicitly
 // ask the platform authenticator. The host verifies the assertion before approving the recovery.
@@ -731,7 +750,8 @@ function takeoverNote(key) {
   n.hidden = false;
 }
 /** Unpair / re-pair / revoke / a new pairing (§10.14, P33-X02 / X13). In-memory first, in the same tick (no await before it):
- *  uploads, queued and in-flight sends, the tray, the quote, the field and ↑↓ history; then the sealed records and their key. */
+ *  uploads, queued and in-flight sends, the tray, the quote, the field and ↑↓ history; then the sealed records and their key.
+ *  → false = the sealed records may still be there. */
 async function forgetLocal() {
   cardReceipt.clear();
   snap.clearSettledApprovals();
@@ -753,7 +773,7 @@ async function forgetLocal() {
   helpcard.clear();
   setupcard.clear();
   browserProfile.clear();
-  await wipeLocal();
+  return await wipeLocal();
 }
 // ios-camera-pair-0313: no WebCrypto X25519 → the words for this platform (an iPhone needs iOS 17, not another browser)
 const noCrypto = () => noCryptoKey(navigator.userAgent, navigator.maxTouchPoints);
@@ -786,14 +806,23 @@ async function onKeyReset() {
 // or timed out (StorageError) says nothing about the pairing: the page stays where it is and the reconnect ladder tries
 // again — each rung reads the store afresh (store.js opens a new connection after a failure).
 async function resume() {
-  let host;
+  // unpaired here (maybe in another tab), the old record is only not deleted yet: never connect with it, and say so
+  const stay = (key) => { if (!unpairing) stayUnpaired(key); };
+  const mem = pairingHere() || lastHost(), old = seats.markTag(seats.unpaired());   // (another one in memory: a newer pairing, read below)
+  if (unpairing || seats.unpairPending() && (!old || !mem?.approved || isTag(mem, old))) return stay();
+  let host, remembered = false;
   try { host = await dbGet('host'); } catch (e) {
     if (!isStorageError(e)) throw e;
-    // 0311: the pairing this page held a moment ago (store.js), only while the paired marker stands (unpair / removal clears it)
+    remembered = true;   // 0311: the pairing this page held a moment ago (store.js), only while the paired marker stands (unpair / removal clears it)
     host = lastHost();
     if (!host?.approved || host.movedTo || !wasPaired()) { if (!session.current() && !session.retryInfo().nextAt) session.scheduleReconnect(); return; }
   }
   if (!host || !host.approved) { showIdle(); return; }
+  const copy = await unpairedCopy(host, remembered);  // the root page: unpaired on its seat's page, this is what is left of it
+  if (unpairing || undone(host)) return stay();
+  if (copy === 'gone') { if (!session.current() && !session.retryInfo().nextAt) session.scheduleReconnect(); return; }   // until storage says what there is now
+  if (copy) return stay(copy);
+  setPairingHere(host);
   prepareOutageRecovery(host).catch(() => {});
   setAgentName(host.name, false);                     // the cached name, shown before the connection is up
   show(controls.panel === 'chat' ? 'chat' : controls.panel);
@@ -801,6 +830,7 @@ async function resume() {
 }
 
 // ---------------------------------------------------------------- pairing input
+let pairBegun = false;                                // a pairing was started on this page (main() must not end it)
 function startPairing(input) {
   let p;
   try { p = parsePairing(input); } catch {
@@ -811,6 +841,7 @@ function startPairing(input) {
     err.hidden = false;
     return;
   }
+  pairBegun = true;
   $('pair-link').value = '';                          // the link carries the one-time PSK
   $('pair-error').hidden = true;
   rvpair.stopCode();
@@ -818,7 +849,7 @@ function startPairing(input) {
   if (!seats.SEAT) { session.openSession('pair', p); return; }
   // P545: a seat's page pairs only its own seat; another computer's link opens that seat's page (the link goes along)
   const raw = String(input).trim(), at = raw.indexOf('#p=');
-  Promise.all([seats.seatId(p.channel), dbGet('host').catch(() => null)]).then(([id, own]) => {
+  Promise.all([seats.seatId(p.channel), ownHost().catch(() => null)]).then(([id, own]) => {
     // the same 8 letters but another channel (40 bits can be searched for): never replaces this seat's pairing
     if (id === seats.SEAT && own && own.approved && own.channel !== p.channel) { pairFailed(); return; }
     if (id === seats.SEAT) session.openSession('pair', p);
@@ -994,7 +1025,7 @@ function paintPkRow() {
 // and an older snapshot must not put pk:true back to false
 let hostQ = Promise.resolve();
 function updHost(fn) {
-  const r = hostQ.then(async () => { const h = await dbGet('host'); const n = fn(h); if (n) await dbPut('host', n); return n || h; });
+  const r = hostQ.then(() => dbEditHost(fn));
   hostQ = r.catch(() => {});
   return r;
 }
@@ -1097,22 +1128,39 @@ async function hostMoved(m) {
   } finally { moveAsking = ''; }
   if (!go) { moveStayed.add(key); await updHost((h) => h && h.channel === h0.channel && withStay(h, key)).catch(() => {}); return; }
   const h = await dbGet('host');                      // re-read: the pairing may have changed while the sheet was open
+  // … and it may change (unpaired here or in another tab) at every wait below: both writes check the record they replace
+  const same = (cur) => cur && cur.approved && cur.channel === h.channel;
   if (!h || !h.approved || h.channel !== h0.channel || h.channel !== session.channel()) return;
   // P550 (P545 × P547): a seat's page is named by its channel; the new host's channel names another seat → its records go to
   // that seat's page (this one remembers where, like the root page's movedTo) and that page connects, with the same wait
   if (seats.SEAT) {
     const nid = await seats.seatId(mv.channel);
-    let copied = false;
-    try { if (nid !== seats.SEAT) { await copyToSeat(nid, { ...movedRecord(h, mv), moving: Date.now() }); copied = true; } } catch { copied = false; }   // storage refused: in place, as on the root page
+    const moving = Date.now();
+    let copied = false, wrote = false;
+    const copy = { ...movedRecord(h, mv), moving };
+    try { if (nid !== seats.SEAT) { wrote = await copyToSeat(nid, copy, seats.unpairPending(nid) ? seats.markTag(seats.unpaired(nid)) : null); copied = true; } } catch { copied = false; }   // storage refused: in place, as on the root page
     if (copied) {
-      await dbPut('host', { ...h, movedTo: nid });
+      // unpaired meanwhile: the copy just written to the new seat must not connect it again; one that will not go is marked there
+      // (and this seat no longer points there: a page sent to a seat without a pairing could not connect at all)
+      const back = ({ movedTo, ...rest }) => ('movedTo' in h ? { ...rest, movedTo: undefined } : rest);   // (the key itself says something: leftover)
+      const undo = async () => {
+        if (wrote) await dropSeatCopy(nid, moving).catch(() => seats.setUnpaired(leftover(copy), nid));
+        await dbEditHost((cur) => cur && cur.movedTo === nid && back(cur)).catch(() => {});
+      };
+      let now;
+      try { now = await dbEditHost((cur) => same(cur) && { ...cur, movedTo: nid }); } catch (e) { await undo(); throw e; }   // it stays with the old computer: no second pairing on the new seat
+      if (!now || now.movedTo !== nid) return undo();
       await ticketQueue(renew.clear);                 // this seat's renewal ticket was the old computer's
+      if (seats.unpaired()) return undo();
+      if (wrote) seats.pairedAnew(nid);         // the new seat is paired now
       seats.forgetSeat(seats.SEAT); seats.remember(nid, mv.name || '');
       reloadGuard('seat.move', {mode:'replace', url:seats.seatHref(nid)});
       return;
     }
   }
-  await dbPut('host', movedRecord(h, mv));
+  const now = await dbEditHost((cur) => same(cur) && movedRecord(cur, mv));
+  if (!now || now.channel !== mv.channel) return;     // unpaired or paired elsewhere meanwhile: nothing moves
+  setPairingHere(now);
   ticketQueue(renew.clear);                           // the old computer's renewal ticket is void; the new one issues its own
   knownHost = { plat: null, boot: null };
   toast(t('hmv.moved', { name: displayAgentName(mv.name || null) }), 5000);
@@ -1220,14 +1268,74 @@ function pairNote(key) {
 // opened from a link in a browser tab goes to its seat's page, and a phone paired on the root page can move there (Settings
 // 「改用本席位专属网址」) without pairing again: the seat's page copies the root page's records (the root keeps them, marked
 // movedTo, and opens the seat's page from then on — one page per device key talking to the computer).
+/** This record is the pairing this page has unpaired (another tab maybe), only not deleted yet or read just before it was. */
+function undone(h) {
+  const m = seats.unpaired(), tag = seats.markTag(m);
+  if (!h || !h.approved || !m || m[0] === '1' && !h.pn) return false;
+  return tag ? isTag(h, tag) : seats.unpairPending();
+}
+/** This page's pairing — not the one the owner has unpaired and storage would not delete yet. */
+async function ownHost() {
+  const h = await dbGet('host');
+  return undone(h) ? undefined : h;
+}
+/** The mark for "unpaired, old records still there": with the pairing's tag, so a copy of it can be told from another pairing.
+ *  '!' = the root page has no copy: this seat's page was paired itself (adoptRootStore writes a `movedTo` key into what it
+ *  copies), and there is no pairing number that would tell the root page's own pairing from a copy. */
+const leftover = (own) => (own ? '2.' + pairingTag(own) + (seats.SEAT && !own.pn && !('movedTo' in own) ? '!' : '') : '2');
+/** The last step of an unpair or a removal: the root page's copy, then the mark (`m` = leftover() of that pairing). `ok` = this
+ *  page's own records are gone. → '' when nothing is left, else what to say (a dictionary key); 'unpair.leftover' = the next load tries again. */
+async function endUnpair(ok, m) {
+  const tag = seats.markTag(m), old = tag[0] === '~';         // old = made before there were pairing numbers
+  let kept = false;
+  if (ok && seats.SEAT) try { kept = await dropRootPairing(seats.SEAT, tag) && !m.endsWith('!'); } catch { ok = false; }
+  // the tag stays: the root page may still have that pairing, stored or in the memory of an open tab. ('?': a record WITHOUT a
+  // number found there later is a new pairing, made by an older version of the page.) (A pairing made meanwhile has taken the mark away)
+  if (ok && seats.unpairPending()) seats.setUnpaired(!seats.SEAT ? '' : !tag || m.endsWith('!') ? '1' : '1.' + tag + (old && !kept ? '?' : ''));
+  return !ok ? 'unpair.leftover' : kept ? 'unpair.kept' : '';
+}
+/** Start of a page whose last unpair left records behind (F4): one more try. */
+async function finishUnpair() {
+  const m = seats.unpaired();
+  const ok = await dropOwnPairing(seats.markTag(m)).catch(() => null);
+  if (ok === false) { seats.pairedAnew(); markPaired(true); return; }   // paired anew since in another tab
+  if (ok && m[0] === '3') { seats.setUnpaired(''); return; }               // … from the root page: that pairing may be taken over
+  if (ok) { markPaired(false); if (seats.SEAT) seats.forgetSeat(seats.SEAT); }
+  await endUnpair(!!ok, m);
+}
+/** Paired anew while the root page still holds a copy of the old pairing: one more try at it, by that pairing's tag. */
+function dropOldCopy(mark) {
+  if (seats.SEAT && mark.startsWith('2.')) dropRootPairing(seats.SEAT, seats.markTag(mark)).catch(() => {});
+}
+/** The root page: this record is (or is a copy of) the pairing the owner has unpaired on its seat's page — never connected with
+ *  again, whether it is read from storage or remembered by this tab. → what to say, 'gone' = only remembered, '' = it is not. */
+async function unpairedCopy(h, remembered = false) {
+  if (seats.SEAT || !h || !h.approved) return '';
+  const id = await seats.seatId(h.channel).catch(() => '');
+  if (!id) return '';
+  if (seats.unpaired(id)[0] === '2' && h.movedTo === id) return 'unpair.leftover';
+  const m = [seats.unpaired(id), ...seats.oldMarks(id)].find((x) => /^[12]\../.test(x) && !x.endsWith('!') && isTag(h, seats.markTag(x)));
+  if (!m) return '';
+  if (m[0] === '1' && remembered) return 'gone';
+  if (m.endsWith('?')) return '';
+  return h.pn ? 'unpair.leftover' : 'unpair.kept';
+}
+/** The root page starts: such a copy goes now. One without a pairing number stays (it may be a pairing of its own); resume() and
+ *  main() do not connect with it. */
+async function dropUnpairedCopy(r) {
+  if (!r || !r.pn || r.movedTo || !await unpairedCopy(r)) return r;
+  seats.setUnpaired(leftover(r));                     // this page is unpaired too, whether or not the delete works
+  await finishUnpair();
+  return null;
+}
 async function seatRoute() {
   let link = null;
   if (pendingLink) { try { link = parseLink(pendingLink, 0, allowRelay); } catch { link = null; } }
-  const root = seats.SEAT ? null : await rootHost().catch(() => null);
+  const root = seats.SEAT || seats.unpairPending() ? null : await rootHost().then(dropUnpairedCopy).catch(() => null);
   if (link && seats.SEAT) {                           // the root page pairs any link it is given, exactly as before
     const id = await seats.seatId(link.channel);
     if (id !== seats.SEAT) { reloadGuard('seat.link', {mode:'replace', url:seats.seatHref(id) + location.search + pendingLink}); return true; }
-    const own = await dbGet('host').catch(() => null);  // same 8 letters, another channel: refused (see startPairing)
+    const own = await ownHost().catch(() => null);      // same 8 letters, another channel: refused (see startPairing)
     if (own && own.approved && own.channel !== link.channel) { pendingLink = null; toast(t('pair.badLink'), 6000); }
     return false;
   }
@@ -1241,7 +1349,7 @@ async function seatRoute() {
     return false;
   }
   // a seat's page with no pairing of its own: the root page's pairing, when it is this seat's, moves here (a copy)
-  const own = await dbGet('host').catch(() => null);
+  const own = await ownHost().catch(() => null);
   if (own && own.approved) {
     // P550 (P545 × P547): this seat moved to a new host = another seat's page (hostMoved copied the records there)
     if (seats.SEAT_RE.test(own.movedTo || '') && own.movedTo !== seats.SEAT) { reloadGuard('seat.moved', {mode:'replace', url:seats.seatHref(own.movedTo) + location.search}); return true; }
@@ -1249,13 +1357,25 @@ async function seatRoute() {
     if (own.moving && age >= 0 && age < MOVE_MS) { movePending = true; clearTimeout(moveTimer); moveTimer = setTimeout(moveFailed, MOVE_MS - age); }
     return false;
   }
+  if (seats.unpaired()) return false;                 // the owner unpaired this seat here: only a new pairing connects it again
+  if (seats.unpairPending('')) return false;          // the root page's record is one it has unpaired and could not delete yet
   const r = await rootHost().catch(() => null);
   // once: a root record already marked movedTo was moved before — a seat page that unpaired since must stay unpaired
   if (!r || !r.approved || r.movedTo || (await seats.seatId(r.channel)) !== seats.SEAT) return false;
-  if (await adoptRootStore().catch(() => false)) {
-    seats.adoptRootMarkers();
-    await markRootMoved(seats.SEAT).catch(() => {});
+  if (seats.unpairPending('') || seats.unpaired()) return false;   // unpaired in another tab while this one was reading
+  const got = await adoptRootStore(pairingTag(r)).catch(() => false);
+  if (!got) return false;
+  // the owner may have unpaired the root page while the records were on their way: then they go again. Only when the root page's
+  // record is known to be gone or another pairing; a read that failed says nothing (null)
+  const tag = pairingTag(got);
+  const now = await markRootMoved(seats.SEAT, tag).catch((e) => (e && e.why === 'timeout' ? null : rootHost().catch(() => null)));
+  const left = seats.unpaired('');
+  if (now !== null && !isTag(now, tag) || seats.unpairPending('') && (left.length < 3 || seats.markTag(left) === tag)) {
+    seats.setUnpaired('2.' + tag);                    // not deleted now: not connected with either, and tried again (finishUnpair)
+    if (await dropOwnPairing(tag).then(() => true, () => false)) seats.setUnpaired('');
+    return false;
   }
+  seats.adoptRootMarkers();
   return false;
 }
 /** Ready: this seat on the browser's seat list and its address in Settings (no sheet: the address also stands in the Home
@@ -1290,6 +1410,7 @@ function copySeatUrl(id, btn = null) {
 function moveToSeat(id) {
   if (!seats.SEAT_RE.test(id || '')) return;
   session.closeSession();
+  seats.reopened(id);                                 // the owner asks for this pairing on that page: an unpair there before does not count
   reloadGuard('seat.open', {mode:'assign', url:seats.seatHref(id)});
 }
 /** The root page's 「选择要连接的席位」: the seats this browser has opened, newest first; a tap opens that seat's page. */
@@ -1353,8 +1474,7 @@ function gotTicket(m) {
     const ri = h ? passkey.relayIndex(h.relay) : -1;
     if (!h || !h.approved || h.channel !== ch || ri < 0) return;
     if (!(await renew.save({ relayIndex: ri, channel: h.channel, hostPub: new Uint8Array(h.hostPub) }, m.i, m.k))) return;
-    const cur = await dbGet('host');
-    if (cur && cur.approved && cur.channel === ch) await dbPut('host', { ...cur, rtAt: Date.now() });
+    await dbEditHost((cur) => cur && cur.approved && cur.channel === ch && { ...cur, rtAt: Date.now() });
   });
 }
 let pkTakeover = false;                                // P198: the restore in flight started on the taken-over page
@@ -1376,19 +1496,46 @@ function pkFailed(why) {
   err.textContent = t(err.dataset.k);
   err.hidden = false;
 }
+/** The 解除配对 sheet; it names an unsent recording only when there is one. */
+const unpairSure = async () => confirmSheet(t('menu.unpairTitle'), t(await relay.unsentRecording() ? 'menu.unpairTextRec' : 'menu.unpairText'), t('menu.unpairYes'), true);
 /** 重新配对 / 解除配对: forget the computer, and with it the sealed drafts and input history. Keeps the device key. */
 async function forgetHost() {
   session.closeSession();
+  setStatus('idle', 'p392.disconnected');             // before any wait: a slow storage never leaves "connected" on the screen
+  unpairing = true;
+  // the pairing this page shows, not the one stored now: another tab may have paired anew since, and that one stays
+  let own = pairingHere() || lastHost(), m = leftover(own);
+  seats.setUnpaired(m);                               // from here on this page never connects with the old record again
   const wiped = forgetLocal();
-  await dbDel('host');
-  await wiped;
-  markPaired(false);
-  ticketQueue(renew.clear);                           // P122: unpaired here = no automatic sign-in either
-  if (seats.SEAT) { seats.forgetSeat(seats.SEAT); dropRootPairing(seats.SEAT).catch(() => {}); }   // P545: off the list; the root's moved copy goes
+  if (!own && (own = await dbGet('host').catch(() => null))) seats.setUnpaired(m = leftover(own));
+  const gone = await dropOwnPairing(seats.markTag(m), true).catch(() => null);
+  let note;
+  if (gone === false) {                               // its paired marker, renewal ticket and place on the seat list stay too
+    if (seats.unpaired() === m) seats.pairedAnew();
+    note = 'unpair.other';
+  } else {
+    markPaired(false);
+    if (seats.SEAT) seats.forgetSeat(seats.SEAT);
+    ticketQueue(renew.clear);                         // P122: unpaired here = no automatic sign-in either
+    // P545: the root's moved copy goes BEFORE the pairing page says it is done — a page closed right then lost the delete
+    note = await endUnpair(await wiped && gone, m);
+  }
+  setPairingHere(null);
+  unpairing = false;
   $('pair-wiped').hidden = true;
   snap.synthReset(); snap.S.hist = { epoch: 0, first: 0, last: 0, count: 0 }; relay.historyReset(0);
   $('input').value = '';
   showIdle();
+  if (note) sayLeftover(note);
+}
+let unpairing = false;
+function stayUnpaired(key) { showIdle(); sayLeftover(key); }
+/** What an unpair left behind: said on the pairing page. By default: not deleted, tried again at the next load. */
+function sayLeftover(key = 'unpair.leftover') {
+  const err = $('pair-error');
+  err.dataset.k = key;
+  err.textContent = t(key);
+  err.hidden = false;
 }
 
 // In-app scanner keeps the pairing keys in this standalone app's own storage.
@@ -1705,7 +1852,7 @@ function wire() {
   $('set-hold').addEventListener('click', controls.onHold);
   const unpairAsk = async () => {
     closeMenu();
-    if (await confirmSheet(t('menu.unpairTitle'), t('menu.unpairText'), t('menu.unpairYes'), true)) forgetHost();
+    if (await unpairSure()) forgetHost();
   };
   $('unpair').addEventListener('click', unpairAsk);
   // R-0103: a page that has not reached its computer for the whole quiet window (the offline card offers 「更新并刷新」) follows a
@@ -1714,7 +1861,7 @@ function wire() {
   conndlg.init({
     link: () => link.state(), elapsed: () => link.elapsed(), painted: () => painted, paired: () => PAIRED_VIEWS.includes(view),
     cloned: () => hostCloned,
-    offer: offerVersion, yieldTo: versionYield, refresh: () => settings.refreshApp(),
+    offer: offerVersion, refresh: () => settings.refreshApp(),
     passkey: () => !!outageRecovery && session.repeatedRefusals() && !restoringPasskey,
     restore: () => {
       if (outagePrompt || !outageRecovery || session.isReady()) return;
@@ -1806,7 +1953,7 @@ function wire() {
   });
   $('scan-repair').addEventListener('click', async () => {
     closeMenu();
-    if (await confirmSheet(t('menu.unpairTitle'), t('menu.unpairText'), t('menu.unpairYes'), true)) { await forgetHost(); await startScan(); }
+    if (await unpairSure()) { await forgetHost(); await startScan(); }
   });
   $('repair').addEventListener('click', forgetHost);   // keeps the device key
   $('retry').addEventListener('click', () => {
@@ -1859,6 +2006,7 @@ async function bootRead(fn) {
 }
 async function main() {
   if (await leaveLegacyHost()) return;
+  if (seats.unpairPending()) await finishUnpair();    // the last unpair here could not delete everything
   if (await seatRoute()) return;                      // P545: this pairing / this record belongs on a seat's own page
   copycode.init();   // P292: every code / pre on the page can be copied (the static ones in index.html, then all later)
   applyStatic();
@@ -1933,6 +2081,8 @@ async function main() {
   try { host = await bootRead(() => dbGet('host')); } catch { return fatal('error.noStore'); }   // N-W1: unknown is not "deleted"
   // 0.15.1: the browser deleted this phone's pairing (Safari private tab closed, site data cleared, …) — say so, not "removed"
   let lost = !host && wasPaired();
+  const copy = await unpairedCopy(host);
+  if (copy || undone(host)) host = undefined;         // unpaired (here, or on this pairing's seat page), only still stored
   if (host && host.approved && typeof host.dk === 'string' && host.dk !== b64u((await deviceKey()).pub)) {
     await dbDel('host');                              // the pairing survived but its device key did not: it can never resume
     lost = true;
@@ -1954,7 +2104,8 @@ async function main() {
   }
   if (host && host.approved && !lost) { askPersist(); show('chat'); resume(); openFriendsWanted(); return; }
   if (host && !host.approved && ['replaced', 'revoked'].includes(host.removed)) return revoked(host.removed, host.removedMoved === true);
-  showIdle();
+  if (pairBegun) return;                              // a link pasted while the page was still starting: its pairing goes on
+  if (seats.unpairPending()) stayUnpaired(); else if (copy) stayUnpaired(copy); else showIdle();
 }
 
 main();

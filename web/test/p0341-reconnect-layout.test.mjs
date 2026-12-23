@@ -8,6 +8,7 @@ import {mkdir, writeFile} from 'node:fs/promises';
 import {userInfo} from 'node:os';
 import {join} from 'node:path';
 import {startFakeHost} from './fakehost.mjs';
+import {retryWebkitKeygen} from './webkit-keygen.mjs';
 import {startWebServer} from './serve.mjs';
 import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 
@@ -125,6 +126,7 @@ test('reconnect passkey actions fit all mobile widths, languages and themes', as
     const context = await browser.newContext({...devices['iPhone 13'], viewport:{width:390,height:844},
       deviceScaleFactor:1, locale:lang, serviceWorkers:'block'});
     try {
+      await retryWebkitKeygen(context);
       await context.addInitScript(() => {
         // WPE lacks a system credential store. Only report availability; no assertion is requested.
         const P = window.PublicKeyCredential ?? (window.PublicKeyCredential = class {});

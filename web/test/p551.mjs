@@ -38,6 +38,9 @@ const PREFS = { appearance: { language: 'zh', theme: 'system' }, voice: { speak_
 // topmost: the element at the centre of `sel` (and of `inner`, when given) is inside `sel`
 const TOP = (sel, inner) => `(()=>{const ok=(s)=>{const n=document.querySelector(s);if(!n)return false;const r=n.getBoundingClientRect();if(!r.width||!r.height)return false;
   const h=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !!h&&document.querySelector(${J(sel)}).contains(h);};return ok(${J(sel)})&&${inner ? `ok(${J(inner)})` : 'true'};})()`;
+// P559 / 0284: a text names THIS system's own unlock. Headless Chromium is Linux: with touch = the Android family
+// (「指纹或面容」 / "fingerprint or face", no spaces around the Chinese words), with a mouse = Touch ID.
+const unlockWords = (s, lang, touch) => !touch ? s : lang === 'en' ? s.replaceAll('Touch ID', 'fingerprint or face') : s.replace(/ ?Touch ID ?/g, '指纹或面容');
 const FOCUS_IN = (sel) => `!!document.querySelector(${J(sel)})?.contains(document.activeElement)`;
 async function press(p, sel, touch) {
   const r = await ev(p, `(()=>{const r=document.querySelector(${J(sel)}).getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
@@ -77,8 +80,8 @@ async function openForward(p, lang) {
     lang === 'zh' ? '## 本周进展\n- 发布了 0.25\n- 修好了登录' : '## This week\n- shipped 0.25\n- fixed sign-in');
   await waitFor(p, `!document.getElementById('mailBtn').hidden && !document.getElementById('mailBtn').disabled`);
   await ev(p, `document.getElementById('mailBtn').click()`);
-  await waitFor(p, `!document.getElementById('ctFwd').hidden && !!document.querySelector('#ctFwd .ct-mode[data-mode=other]')`);
-  await ev(p, `document.querySelector('#ctFwd .ct-mode[data-mode=other]').click()`);
+  await waitFor(p, `!document.getElementById('ctFwd').hidden && !!document.getElementById('ctFwd-other')`);
+  await ev(p, `document.getElementById('ctFwd-other').click()`);
   await waitFor(p, `!!document.getElementById('ctFwd-addr')`);
   await ev(p, `(()=>{const d=document.getElementById('ctFwd-add');if(d)d.open=true;const a=document.getElementById('ctFwd-addr');a.focus();a.value='half-typed@exa';a.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   await sleep(200);
@@ -91,6 +94,45 @@ const LAYERS = `(()=>{const out=[];for(const n of document.querySelectorAll('bod
 
 const VIEWS = [[390, 844, 'light', 'zh'], [390, 844, 'dark', 'zh'], [1440, 900, 'light', 'zh'], [1440, 900, 'dark', 'zh'], [390, 844, 'dark', 'en']];
 try {
+  // ======================================================================== A0: the FIRST confirmation of a page load, over a modal <dialog>
+  // (nothing has marked #confirm as a popup yet: it used to stay invisible inside the dialog, the focus on <body>)
+  if (CHECK) for (const [w, h] of [[390, 844], [1440, 900]]) {
+    const name = `first-${w}`, touch = w < 500, p = await paired(w, h, 'light', 'zh');
+    await ev(p, `(()=>{const d=document.createElement('dialog');d.id='p551dlg';d.className='jc-dialog';const x=document.createElement('button');x.textContent='×';d.append(x);const i=document.createElement('input');i.id='p551in';d.append(i);document.body.append(d);d.showModal();i.focus();})()`);
+    await sleep(150);
+    await ev(p, `import(new URL('js/ui.js', document.baseURI).href).then(m=>{m.confirmSheet('P551','first of this page','OK').then(v=>{window.__c=v;});})`);
+    await waitFor(p, `!document.getElementById('confirm').hidden`); await sleep(300);
+    check(await ev(p, `document.getElementById('confirm-yes').checkVisibility({visibilityProperty:true,opacityProperty:true})`), 'the first confirm of a page is visible over a modal dialog ' + name);
+    check(await ev(p, TOP('#confirm .box', '#confirm-yes')) && await ev(p, `document.activeElement.id==='confirm-yes'`), 'topmost + focused ' + name + ' :: ' + await ev(p, `document.activeElement.id||document.activeElement.tagName`));
+    await press(p, '#confirm-yes', touch); await waitFor(p, `window.__c===true`);
+    check(await ev(p, `document.activeElement.id==='p551in'`), 'then the focus is back in the field ' + name);
+    await p.dispose();
+  }
+
+  // ======================================================================== A1: the approval card is already open, then a modal <dialog> opens
+  // (vr-0333-integ2-1223: the card was carried into the dialog but stayed covered and inert — no 「允许」 to see or press)
+  if (CHECK) for (const [w, h] of [[390, 844], [1440, 900]]) for (const home of ['stage', 'body']) for (const dlg of ['jc-dialog', 'jc-dialog aj-shared-popup']) {
+    const name = `then-dialog-${home}-${dlg.split(' ').length}-${w}`, touch = w < 500, p = await paired(w, h, 'light', 'zh');
+    if (home === 'body') await openForward(p, 'zh');         // a page dialog covers the stage: the card floats on <body>
+    const older = await ask('rm -rf ~/older'); await waitFor(p, CARD_UP); await sleep(800);
+    check(await ev(p, `document.getElementById('sheet').parentElement===(${home === 'body'}?document.body:document.getElementById('stage'))`), 'the card starts in ' + name);
+    // its opener cannot be reached under the card: the full-screen scrim takes every tap (no entry of the product gets here by a tap)
+    check(await ev(p, `(()=>{const b=document.getElementById('ownerQueueBtn');b.hidden=false;const r=b.getBoundingClientRect(),n=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);const out=!b.contains(n);b.hidden=true;return out;})()`), 'the queue button is not tappable under the card ' + name);
+    await ev(p, `(()=>{const d=document.createElement('dialog');d.id='p551dlg';d.className=${JSON.stringify(dlg)};const i=document.createElement('input');i.id='p551in';i.value='draft words';d.append(i);document.body.append(d);d.showModal();i.focus();})()`);
+    await sleep(500);
+    check(await ev(p, `(()=>{const s=document.getElementById('sheet');return s.parentElement.id==='p551dlg'&&!s.inert&&!s.classList.contains('aj-layer-covered')&&document.getElementById('apprAllow').checkVisibility({visibilityProperty:true,opacityProperty:true});})()`), 'the open card is usable inside the dialog ' + name + ' :: ' + J(await ev(p, `(()=>{const s=document.getElementById('sheet');return {parent:s.parentElement.id||s.parentElement.tagName,cls:s.className,inert:s.inert,at:document.activeElement.id,sheet:document.body.dataset.sheet,dlg:document.getElementById('p551dlg').className};})()`)));
+    check(await ev(p, TOP('#sheet', '#apprAllow')) && await ev(p, `document.activeElement.id==='apprAllow'`), 'topmost + focused ' + name + ' :: ' + await ev(p, `document.activeElement.id||document.activeElement.tagName`));
+    await key(p, 'Escape'); await sleep(300);
+    check(await ev(p, `document.body.dataset.sheet!=='1'&&document.getElementById('p551dlg').open&&document.activeElement.id==='p551in'`), 'Esc folds the card only; the focus is in the dialog field ' + name + ' :: ' + await ev(p, `document.activeElement.id||document.activeElement.tagName`));
+    await fake.askDone(older, 'ended'); await ask('rm -rf ~/oldest'); await waitFor(p, CARD_UP); await sleep(800);
+    await ev(p, `document.getElementById('p551dlg').close()`); await sleep(300);
+    check(await ev(p, `document.body.dataset.sheet==='1'&&!document.getElementById('sheet').closest('dialog')&&!document.getElementById('sheet').inert`) && await ev(p, TOP('#sheet', '#apprAllow')), 'the dialog closes: the card is home and usable ' + name);
+    await key(p, 'Escape'); await sleep(300);
+    check(await ev(p, `document.body.dataset.sheet!=='1'&&document.getElementById('sheet').parentElement.id==='stage'&&!document.getElementById('sheet').matches('.ontop-float,.auth-approval')`), 'folded: back in the stage ' + name + ' :: ' + J(await ev(p, `(()=>{const s=document.getElementById('sheet');return {parent:s.parentElement.id||s.parentElement.tagName,cls:s.className,sheet:document.body.dataset.sheet,at:document.activeElement.id,fwd:document.getElementById('ctFwd')?.hidden,by:s.previousSibling?.nodeName};})()`)));
+    check(!p.problems.length, 'no console errors ' + name + ' ' + p.problems.join(' | '));
+    await p.dispose();
+  }
+
   // ======================================================================== A: cards on top, with focus
   for (const [w, h, scheme, lang] of VIEWS) {
     const name = `${w}-${scheme}-${lang}`, touch = w < 500;
@@ -159,8 +201,12 @@ try {
       await fake.askDone(id3, 'ended'); await sleep(200);
 
       // 5) a modal <dialog> (the browser's top layer: J Cards editors, the calendar) — the card still comes on top, focused
+      // the picker is its own page: 「取消」 goes back to the dialog's first page, there it closes the dialog
       await ev(p, `document.getElementById('ctFwd-cancel').click()`); await sleep(200);
-      await ev(p, `(()=>{const d=document.createElement('dialog');d.id='p551dlg';d.className='jc-dialog';const i=document.createElement('input');i.id='p551in';i.value='draft words';d.append(i);document.body.append(d);d.showModal();i.focus();})()`);
+      check(await ev(p, `!document.getElementById('ctFwd').hidden && !document.getElementById('ctFwd-addr') && !!document.getElementById('ctFwd-other')`), 'cancel in the picker goes back one page ' + name);
+      await ev(p, `document.getElementById('ctFwd-cancel').click()`); await sleep(200);
+      check(await ev(p, `document.getElementById('ctFwd').hidden`), 'cancel on the first page closes the dialog ' + name);
+      await ev(p, `(()=>{const d=document.createElement('dialog');d.id='p551dlg';d.className='jc-dialog';const x=document.createElement('button');x.id='p551x';x.textContent='×';d.append(x);const i=document.createElement('input');i.id='p551in';i.value='draft words';d.append(i);document.body.append(d);d.showModal();i.focus();})()`);
       await sleep(150);
       await ask('rm -rf ~/old');
       await waitFor(p, CARD_UP); await sleep(800);
@@ -176,6 +222,13 @@ try {
       check(await ev(p, TOP('#confirm .box', '#confirm-yes')) && await ev(p, `document.activeElement.id==='confirm-yes'`), 'confirm sheet topmost + focused over a modal dialog ' + name);
       await press(p, '#confirm-yes', touch); await sleep(200);
       check(await ev(p, `window.__c`) === true && await ev(p, `document.getElementById('confirm').parentElement===document.body`), 'a tap on the confirm reaches it; it went home ' + name);
+      check(await ev(p, `document.activeElement && document.activeElement.id==='p551in'`), 'a tap on the confirm: focus back in the field of the modal dialog ' + name + ' :: ' + await ev(p, `document.activeElement?.id`));
+      // the same after Esc — the field, never the dialog's own first button (its close button)
+      await ev(p, `import(new URL('js/ui.js', document.baseURI).href).then(m=>{window.__c=m.confirmSheet('P551','over a modal dialog','OK');})`);
+      await waitFor(p, `!document.getElementById('confirm').hidden`); await sleep(150);
+      await key(p, 'Escape'); await sleep(200);
+      check(await ev(p, `window.__c`) === false && await ev(p, `document.getElementById('p551dlg').open`), 'Esc cancels the confirm, the modal dialog stays ' + name);
+      check(await ev(p, `document.activeElement && document.activeElement.id==='p551in'`), 'Esc on the confirm: focus back in the field of the modal dialog ' + name + ' :: ' + await ev(p, `document.activeElement?.id`));
       // the dialog closes while a card sits inside it: the card comes home first (never removed with the dialog)
       await ev(p, `import(new URL('js/ui.js', document.baseURI).href).then(m=>{window.__c=m.confirmSheet('P551','dialog closes','OK');})`);
       await waitFor(p, `!document.getElementById('confirm').hidden`);
@@ -201,7 +254,7 @@ try {
     await sleep(300);
   }
   for (const [w, h, scheme, lang] of [[390, 844, 'light', 'zh'], [390, 844, 'dark', 'zh'], [390, 844, 'light', 'en'], [390, 844, 'dark', 'en'], [1440, 900, 'light', 'zh'], [1440, 900, 'dark', 'en'], [360, 780, 'light', 'en']]) {
-    const name = `${w}-${scheme}-${lang}`, L = (zh, en) => (lang === 'en' ? en : zh), touch = w < 500;
+    const name = `${w}-${scheme}-${lang}`, touch = w < 500, L = (zh, en) => unlockWords(lang === 'en' ? en : zh, lang, touch);
     // no passkey on this remote
     let p = await paired(w, h, scheme, lang, (st) => { st.prefs.approval = { level: 'standard' }; });
     await openSafety(p);
@@ -216,8 +269,7 @@ try {
       writeFileSync(OUT + `b2-harness-confirm-${name}.png`, await shoot(p, ''));
       check(await ev(p, `document.getElementById('confirm-title').textContent`) === L('改成「全放行」档？', 'Switch to Full access?'), 'confirm title ' + name);
       const txt = await ev(p, `document.getElementById('confirm-text').textContent`);
-      // P559 naming: headless Chromium is Linux (touch → Android family) → Touch ID; Face ID only on iPhone / iPad
-      check(txt.includes(L('密钥外发', 'sending a key out')) && txt.includes(L('仍要 Touch ID', 'still need Touch ID')) && txt.includes(L('设置了 Touch ID 的设备上切换', 'Touch ID set up can switch')), 'confirm text = note + Touch ID sign note ' + name);
+      check(txt.includes(L('送密钥等仍要你验证', 'Sending a key and similar steps still ask you to verify')) && txt.includes(L('只能在已配对、设置了 Touch ID 的设备上开启，开启时验证一次', 'Only a paired device with Touch ID set up can turn it on, with one verification')), 'confirm text = note + Touch ID sign note ' + name + ' :: ' + txt);
       check(await ev(p, `document.getElementById('confirm-yes').textContent`) === L('改成全放行', 'Switch to Full access'), 'yes label ' + name);
       check(await ev(p, `document.getElementById('confirm-yes').classList.contains('aj-action--danger')`), 'the switch reads as dangerous ' + name);
       check(await ev(p, TOP('#confirm .box', '#confirm-yes')) && await ev(p, `document.activeElement.id==='confirm-yes'`), 'confirm over Settings, focused ' + name);
@@ -250,13 +302,14 @@ try {
     const [s1, s2] = fake.st.approvalSets;
     check(s1 && !s1.fa && s2 && s2.n === s1.n && s2.fa && s2.sigOk && s2.value === 'harness', 'same signed object resent with fa ' + name);
     check(await ev(p, `window.__fa`) === 1, 'Face ID asked once ' + name);
-    check((await ev(p, `document.getElementById('set-level-note').textContent`)).startsWith(L('全放行：Agent J 不再弹审批卡', 'Full access: Agent J shows no approval cards')), 'harness note ' + name);
+    check((await ev(p, `document.getElementById('set-level-note').textContent`)).startsWith(L('全放行下，Agent J 自家命令也尽量不弹卡，全部记进记录', "Under Full access, Agent J's own commands skip their cards where they can, and everything is logged")), 'harness note ' + name);
     await sleep(2500);
     writeFileSync(OUT + `b5-harness-on-${name}.png`, await shoot(p, ''));
-    // back to standard: narrowing, no Face ID
+    // back to standard: narrowing
     await press(p, '[data-set-level="standard"]', touch);
-    await waitFor(p, `!document.getElementById('confirm').hidden`); await press(p, '#confirm-yes', touch);
+    // settings.js closeFull (「关闭不用验证」): turning Full access off is one tap — no confirm sheet, no unlock
     await waitFor(p, `document.querySelector('[data-set-level="standard"]').getAttribute('aria-pressed')==='true'`);
+    check(await ev(p, `document.getElementById('confirm').hidden`) && await ev(p, `window.__fa`) === 1, 'leaving harness asks nothing ' + name);
     check(fake.st.approvalSets.length === 3 && !fake.st.approvalSets[2].fa, 'leaving harness needs no Face ID ' + name);
     check(!p.problems.length, 'no console errors (Face ID) ' + name + ' ' + p.problems.join(' | '));
     await p.dispose();
@@ -287,7 +340,7 @@ try {
       await waitFor(p, `document.getElementById('wechat-panel')?.hidden===false && !document.getElementById('wc-unbind').hidden`);
     }
     for (const [w, h, scheme, lang] of [[390, 844, 'light', 'zh'], [390, 844, 'dark', 'en'], [1440, 900, 'dark', 'zh'], [1440, 900, 'light', 'en']]) {
-      const name = `${w}-${scheme}-${lang}`, L = (zh, en) => (lang === 'en' ? en : zh), touch = w < 500;
+      const name = `${w}-${scheme}-${lang}`, touch = w < 500, L = (zh, en) => unlockWords(lang === 'en' ? en : zh, lang, touch);
       // C1 another remote, this remote has a passkey: confirm 「用 Face ID 解绑」 → passkey_required → Face ID → same n + fa
       let p = await paired(w, h, scheme, lang, (st) => { st.remotes = { limit: 10, items: DEVS(), passkey: true }; });
       await ev(p, FAKE_FA);
@@ -316,6 +369,8 @@ try {
       check(await ev(p, `window.__fa`) === 1, 'Face ID asked once ' + name);
       // C2 THIS remote unbinding itself: no Face ID (the host answers ok at once)
       const before = fake.st.remotes.writes.length;
+      // the centred 「已解绑…」 notice lies over the list for a moment: tap the button once it has gone
+      await waitFor(p, `!document.getElementById('toast').classList.contains('on')`, 8000); await sleep(300);
       await press(p, '#rm-list .rmitem[data-me="1"] [data-act="unbind"]', touch);
       await waitFor(p, `!document.getElementById('confirm').hidden`);
       check(await ev(p, `document.getElementById('confirm-yes').textContent`) === L('解绑', 'Unbind'), 'self unbind button unchanged ' + name + ' :: ' + await ev(p, `document.getElementById('confirm-yes').textContent`));

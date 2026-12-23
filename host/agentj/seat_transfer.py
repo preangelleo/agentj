@@ -7,7 +7,7 @@ in <state>/seat/transfer.json (0600) until the move is settled, and shown only t
 
 Two HMACs under the code, which the Dashboard never sees, keep it out of the trust path:
 - handover = {b, mac}: b = b64url(nonce ‖ AES-256-GCM(HKDF-SHA256(code, info "agentj-seat-handover-key-v1"), nonce,
-  canonical JSON {"v":1,"from":channel,"devices":[{"pub","sign","name","pk"?}]})) — the Dashboard stores it opaque and cannot
+  canonical JSON {"v":1,"from":channel,"devices":[{"pub","sign","name","pk"?,"fps"?}]})) — the Dashboard stores it opaque and cannot
   read the remotes' names — and mac = HMAC-SHA256(code, "agentj-seat-handover-v1\\n" + b). H2 adds those remotes (source
   "transfer") ONLY when the code it bound with is host-issued (`ajh_`) AND the mac verifies AND b decrypts (apply_handover) —
   the one way a Dashboard answer can lead to an allowlist entry. A handover next to an account-page `ajt_` code is ignored:
@@ -17,7 +17,9 @@ Two HMACs under the code, which the Dashboard never sees, keep it out of the tru
   after this verifies (Desk.tick, every TICK s while issued).
 Issuing needs, on a remote: a signed control + that remote's own Face ID (two steps, like approval_set); at the terminal: the
 local administrator password (`sudo -k`, a real terminal; tests replace `admin_check` in-process — there is no environment
-switch). Cancelling only narrows: signed, no Face ID."""
+switch). Cancelling only narrows: signed, no Face ID.
+A code lives 24 h and its handover is fixed when it is issued, so a remote of it that is revoked here afterwards would still
+move over. That revocation therefore ends the code (`stale`, `drop_stale`); the owner is told to issue a new one."""
 from __future__ import annotations
 
 import asyncio
@@ -112,7 +114,9 @@ def mask(token: str) -> str:
 
 
 def handover_blob(st) -> str:
-    """The remotes as public keys + names (+ the public part of each Face ID key), oldest pairing first, ≤ MAX_BLOB."""
+    """The remotes as public keys + names (+ the public part of each Face ID key), oldest pairing first, ≤ MAX_BLOB. `fps`: every
+    passkey a remote stands for, the replaced ones too, so that the new host recognises one that was revoked there."""
+    from .credential_revoke import lineage_of
     devs = sorted(((k, v) for k, v in st.devices().items() if isinstance(v, dict) and isinstance(v.get("pub"), str)
                    and isinstance(v.get("sk"), str)), key=lambda kv: kv[1].get("paired_at") or 0)[:10]
     rows = []
@@ -121,16 +125,20 @@ def handover_blob(st) -> str:
         pk = v.get("pk")
         if isinstance(pk, dict) and all(isinstance(pk.get(k), str) for k in ("id", "spki", "rp")) and pk.get("alg") in passkey.ALGS:
             row["pk"] = {"id": pk["id"], "alg": pk["alg"], "spki": pk["spki"], "rp": pk["rp"]}
+        if fps := sorted(lineage_of(v)):
+            row["fps"] = fps
         rows.append(row)
 
     def dump(r):
         return json.dumps({"v": 1, "from": cloud.channel_of(st), "devices": r}, sort_keys=True, separators=(",", ":"),
                           ensure_ascii=False)
     b = dump(rows)
-    if len(b) > MAX_BLOB:
-        rows = [{k: x[k] for k in ("pub", "sign", "name")} for x in rows]
-        while rows and len(b := dump(rows)) > MAX_BLOB:
-            rows.pop()
+    if len(b.encode()) > MAX_BLOB:       # bytes, as the Dashboard counts the sealed form
+        rows = [{k: v for k, v in x.items() if k != "pk"} for x in rows]     # which passkeys it stands for still goes along
+        while rows and len((b := dump(rows)).encode()) > MAX_BLOB:
+            rows.remove(max(rows, key=lambda r: len(r.get("fps", []))))      # never a shorter `fps`: it would hide a revoked passkey
+        if len(rows) < len(devs):
+            st.log("seat_handover", result="too_long", count=len(devs) - len(rows))
     return b
 
 
@@ -172,6 +180,7 @@ def _key32(v) -> bytes | None:
 
 def verify_handover(token: str, ho) -> list[dict] | None:
     """The remotes of a handover whose mac verifies under `token` (strictly shaped), else None."""
+    from . import credential_revoke
     if not host_issued(token) or not isinstance(ho, dict) or not isinstance(ho.get("b"), str) \
             or not isinstance(ho.get("mac"), str) or len(ho["b"]) > MAX_B:
         return None
@@ -197,16 +206,37 @@ def verify_handover(token: str, ho) -> list[dict] | None:
                         and len(pk["rp"]) <= 253 and isinstance(pk.get("spki"), str)):
                     raise passkey.PasskeyError("bad", "pk")
                 passkey.load_spki(passkey.b64(pk["spki"], passkey.MAX_SPKI, "spki"), pk.get("alg"))
+                fp = credential_revoke.target(pk)
+                if not credential_revoke.TARGET.fullmatch(fp):
+                    raise ValueError("pk")
                 row["pk"] = {"id": pk["id"], "alg": pk["alg"], "spki": pk["spki"], "rp": pk["rp"], "at": int(time.time())}
-            except passkey.PasskeyError:
+            except (passkey.PasskeyError, ValueError):
                 pass                     # the remote still moves; its Face ID is set up again on the new host
+        fps = {f for f in x["fps"][:credential_revoke.MAX_TARGETS] if isinstance(f, str) and credential_revoke.TARGET.fullmatch(f)} \
+            if isinstance(x.get("fps"), list) else set()
+        if "pk" in row:
+            fps.add(fp)                  # an older host sends no `fps`
+        if fps:
+            row["fps"] = sorted(fps)
         out.append(row)
     return out
+
+
+def _remember_passkeys(st, did: str, fps: list) -> None:
+    """The passkeys a moved remote stands for: revoking any of them on this host later takes the remote out as well."""
+    from .credential_revoke import MAX_TARGETS, ancestors
+    with st.devices_lock():
+        d = st.devices()
+        rec = d.get(did)
+        if isinstance(rec, dict):
+            rec["pk_ancestors"] = sorted(ancestors(rec) | set(fps))[:MAX_TARGETS]
+            st.write_private(st.devices_path, json.dumps(d, indent=1, ensure_ascii=False).encode())
 
 
 def apply_handover(st, token: str, ho) -> int:
     """New host side, after a bound seat-bind with a host-issued code: add the handed-over remotes (source "transfer") — only
     when the code is host-issued (`ajh_`) and the mac verifies under it. → how many were added (0 otherwise)."""
+    from .credential_revoke import blocked
     from .state import DeviceLimit
     if not host_issued(token):
         st.log("seat_handover", result="ignored")
@@ -217,10 +247,16 @@ def apply_handover(st, token: str, ho) -> int:
         return 0
     n = 0
     for r in rows:
+        did, fps = wire.device_id(r["pub"]), r.get("fps", [])
+        if fps and blocked(st, did, {"pk_ancestors": fps}):
+            st.log("seat_handover", result="revoked", device=did)
+            continue                     # a passkey of it was revoked on this host: it stays out too, whatever its device key is
         try:
             st.pair_device(r["pub"], r["name"], r["sign"], source="transfer")
         except DeviceLimit:
             break
+        if fps:
+            _remember_passkeys(st, did, fps)
         if r.get("pk"):
             st.set_passkey(r["pub"], r["pk"])
         n += 1
@@ -278,34 +314,98 @@ def prompt(slug: str, token: str) -> tuple[str, str]:
 # ------------------------------------------------------------------ the three Dashboard calls, with transfer.json
 def issue(st, by: str, *, post=None, now=time.time) -> dict:
     """→ {"token", "expires_at", "slug", "prompt_zh", "prompt_en"}; raises TransferError(unbound | not_found | billing_busy |
-    rate_limited | offline | error)."""
+    revocation_pending | rate_limited | offline | error)."""
     link = cloud.read_cloud(st)
     if not link:
         raise TransferError("unbound")
-    token = new_token()
-    res = cloud.seat_transfer_issue(st, link["api"], token_hash(token), handover(st, token), post=post or cloud.post_json, now=now)
-    if res["status"] != "issued":
-        raise TransferError(res["status"])
-    slug = res["tenant"]["slug"]
-    with st.file_lock("seat_transfer"):
-        write(st, {"v": 1, "state": "issued", "token": token, "setup_id": res["setup_id"], "expires_at": res["expires_at"],
-                   "issued_at": int(now()), "by": clean_label(by)[:64], "slug": slug, "told": None})
+    token, asked = new_token(), int(now())
+    with st.file_lock("seat_transfer_code"):     # one at a time with drop_stale, which must not end the code made here
+        sent = handover(st, token)
+        res = cloud.seat_transfer_issue(st, link["api"], token_hash(token), sent, post=post or cloud.post_json, now=now)
+        if res["status"] != "issued":
+            raise TransferError(res["status"])
+        slug = res["tenant"]["slug"]
+        with st.file_lock("seat_transfer"):
+            write(st, {"v": 1, "state": "issued", "token": token, "setup_id": res["setup_id"], "expires_at": res["expires_at"],
+                       "issued_at": asked, "by": clean_label(by)[:64], "slug": slug, "told": None, "remotes": _carried(token, sent)})
+    if stale(st):        # a revocation reached this host after the list was sealed: nobody has the code yet, so it ends unseen
+        drop_stale(st, post=post, now=now)
+        raise TransferError("revocation_pending")
     zh, en = prompt(slug, token)
     return {"token": token, "expires_at": res["expires_at"], "slug": slug, "prompt_zh": zh, "prompt_en": en}
 
 
-def settle(st, state: str, **extra) -> dict:
-    """A final state: the code is forgotten (nothing left to verify with it)."""
+def settle(st, state: str, *, of: str | None = None, **extra) -> dict | None:
+    """A final state: the code is forgotten (nothing left to verify with it). `of`: the code this is about; when another one
+    has been issued since, nothing is written → None."""
     with st.file_lock("seat_transfer"):
         d = read(st)
+        if of is not None and d.get("token") != of:
+            return None
         d.pop("token", None)
         d.update(state=state, told=None, settled_at=int(time.time()), **extra)
         write(st, d)
     return d
 
 
+AFTER_MOVE = ("码用掉之后，这台主机上的吊销管不到新主机：在这里吊销过的遥控器，要到新主机上再吊销一次。",
+              "Once the code is used, a revocation here no longer reaches the new host: revoke that remote on the new host as well.")
+
+
+def after_move(st, res: str | None = None) -> str | None:
+    """What to say after a revocation on this host when its seat has already gone to a new host (`res`: what drop_stale said),
+    else None. A seat that this host got since (linked after the move) is its own again."""
+    d, link = read(st), cloud.read_cloud(st)
+    at = d.get("settled_at")
+    if res == "bound" or d.get("state") in ("moved", "bound") and not (link and type(at) is int and (link.get("linked_at") or 0) > at):
+        return " / ".join(AFTER_MOVE)
+    return None
+
+
+def _carried(token: str, ho: dict) -> dict:
+    """{device id: the passkeys it stands for} of what a handover really carries."""
+    return {wire.device_id(r["pub"]): r.get("fps", []) for r in verify_handover(token, ho) or []}
+
+
+def stale(st) -> bool:
+    """Was a remote that the waiting code carries revoked on this host since? One that was only replaced (the same browser
+    paired again, or the list was full) keeps the code good, unless a remote that is not in the code was revoked as well: it
+    may be the same phone. A code issued by an older host does not say what it carries: any revocation since counts."""
+    from .credential_revoke import blocked
+    d = read(st)
+    if d.get("state") != "issued":
+        return False
+    was, now, gone = d.get("remotes"), st.devices(), st.removed_ledger()
+    known = isinstance(was, dict)
+    left = [k for k in was if k not in now] if known else []
+    if any(gone.get(k, {}).get("why") != "replaced" for k in left):
+        return True
+    try:
+        if known and any(blocked(st, k, {"pk_ancestors": fps}) for k, fps in was.items()):
+            return True
+    except ValueError:                           # a journal that cannot be read allows no remote at all
+        return True
+    since = d.get("issued_at") if type(d.get("issued_at")) is int else 0
+    return (left or not known) and any(v["why"] == "revoked" and type(v.get("at")) is int and v["at"] >= since for v in gone.values())
+
+
+def drop_stale(st, *, post=None, now=time.time) -> str | None:
+    """End a code that a revocation made stale. → None (it is good, or there is none) or what `cancel` says; anything but
+    cancelled | none | bound is asked again by the next look (Desk.tick, every TICK s, also after a restart)."""
+    if not stale(st):
+        return None
+    with st.file_lock("seat_transfer_code"):
+        return _cancel(st, post=post, now=now, why="revoked_remote") if stale(st) else None
+
+
 def cancel(st, *, post=None, now=time.time) -> str:
-    """→ cancelled | none | bound | a failure (unbound, offline, …)."""
+    """→ cancelled | none | bound | a failure (unbound, offline, …). One at a time with `issue`: the Dashboard ends whatever code
+    waits when this arrives."""
+    with st.file_lock("seat_transfer_code"):
+        return _cancel(st, post=post, now=now)
+
+
+def _cancel(st, *, post=None, now=time.time, why: str | None = None) -> str:
     link = cloud.read_cloud(st)
     base = link["api"] if link else None
     if base is None:
@@ -315,7 +415,7 @@ def cancel(st, *, post=None, now=time.time) -> str:
         return "unbound"
     res = cloud.seat_transfer_cancel(st, base, post=post or cloud.post_json, now=now)["status"]
     if res in ("cancelled", "none") and read(st).get("state") == "issued":
-        settle(st, "cancelled")
+        settle(st, "cancelled", **({"why": why} if why else {}))
     return res
 
 
@@ -335,15 +435,16 @@ def poll(st, *, post=None, now=time.time) -> str | None:
     if s == "bound":
         to = verify_arrival(token, res.get("arrival"))
         if to:
-            settle(st, "moved", moved={**to, "name": res.get("agent_name") or "", "at": int(now())})
+            if not settle(st, "moved", of=token, moved={**to, "name": res.get("agent_name") or "", "at": int(now())}):
+                return None
             st.log("seat_transfer", result="moved")
             return "moved"
-        settle(st, "bound")
+        if not settle(st, "bound", of=token):
+            return None
         st.log("seat_transfer", result="bound_unverified")
         return "bound"
     if s in ("revoked", "expired") or (s == "none" and d.get("expires_at", 0) < now()):
-        settle(st, "cancelled" if s == "none" else s)
-        return s
+        return s if settle(st, "cancelled" if s == "none" else s, of=token) else None
     return None
 
 
@@ -386,17 +487,22 @@ class Desk:
                                    "不是你本人？在 设置 → Agent 与遥控器 里点「撤销」。",
                            f"A seat transfer code was issued {f'from remote “{by}”' if by else 'at the terminal of this Agent J host'}, "
                            "valid 24 hours. Not you? Tap Revoke in Settings → Agent and remotes."),
-            "cancelled": pick(h.lang, "席位转移码已作废，这台Agent J 主机的席位不变。",
+            "cancelled": pick(h.lang, "你吊销了一个遥控器，之前签发的席位转移码里还带着它，所以那个码已作废，席位不变。还要转移的话，请重新签发一个。",
+                              "You revoked a remote that the seat transfer code still carried, so that code was revoked too; this "
+                              "Agent J host keeps its seat. Still moving? Issue a new code.") if d.get("why") == "revoked_remote" else
+            pick(h.lang, "席位转移码已作废，这台Agent J 主机的席位不变。",
                               "The seat transfer code was revoked; this Agent J host keeps its seat."),
             "revoked": pick(h.lang, "席位转移码已在账户页被收回，这台Agent J 主机的席位不变。",
                             "The seat transfer code was revoked on the account page; this Agent J host keeps its seat."),
-            "moved": pick(h.lang, f"席位已转到新主机「{name}」，遥控器会自动切过去。",
-                          f"The seat moved to the new host “{name}”; the remotes switch over automatically."),
-            "bound": pick(h.lang, "席位转移码已被使用。如果不是你本人，请到账户页确认。",
-                          "The seat transfer code was used. If that was not you, check your account page."),
+            "moved": pick(h.lang, f"席位已转到新主机「{name}」，遥控器会自动切过去。" + AFTER_MOVE[0],
+                          f"The seat moved to the new host “{name}”; the remotes switch over automatically. " + AFTER_MOVE[1]),
+            "bound": pick(h.lang, "席位转移码已被使用。如果不是你本人，请到账户页确认。" + AFTER_MOVE[0],
+                          "The seat transfer code was used. If that was not you, check your account page. " + AFTER_MOVE[1]),
         }.get(state)
         with h.st.file_lock("seat_transfer"):
             cur = read(h.st)
+            if cur.get("state") == state == cur.get("told"):
+                return                       # another look has just told it
             if cur.get("state") == state:
                 cur["told"] = state
                 write(h.st, cur)
@@ -415,13 +521,20 @@ class Desk:
         if self.wake:
             self.wake.set()
 
+    def revoked(self) -> None:
+        """A remote just went: look at the waiting code now, not at the next tick."""
+        if self.wake:
+            self.wake.set()
+
     async def tick(self) -> None:
         h = self.host
-        if await asyncio.to_thread(poll, h.st):
+        if await asyncio.to_thread(drop_stale, h.st) in ("cancelled", "none") or await asyncio.to_thread(poll, h.st):
             await self.announce()
 
     async def run(self) -> None:
         self.wake = asyncio.Event()
+        with contextlib.suppress(Exception):
+            await self.announce()        # what the terminal or the admin page did while serve did not run
         while True:
             try:
                 if (await asyncio.to_thread(read, self.host.st)).get("state") == "issued":
@@ -487,6 +600,8 @@ class Desk:
             h.activity("decision", by=by, result="allow", text="",
                        tool=pick(h.lang, "签发席位转移码" if t == "seat_transfer" else "撤销席位转移码",
                                  "Seat transfer code issued" if t == "seat_transfer" else "Seat transfer code revoked"))
+        if not res and why == "revocation_pending":
+            return await h._ctl_res(s, r, t, False, why=pick(h.lang, *PENDING_PHONE), code=why)
         if not res:
             return await h._ctl_res(s, r, t, False, why=why)
         if t == "seat_transfer":   # the code only to this remote, inside its Noise session; everyone else gets the notice
@@ -526,6 +641,12 @@ def admin_check(prompt_text: str) -> bool:
         return False
 
 
+# The page shows a `why` it does not know as it is, so the asking remote (and no other: it may be the phone that is about to
+# go) reads this sentence.
+PENDING_PHONE = ("账号页上有吊销或解绑还没同步到这台 Agent J 主机，现在转移会把那部手机也带过去。等一两分钟再试；一直这样，先升级 Agent J。",
+                 "a revocation or an unbind on the account page has not reached this Agent J host yet, and a transfer now would take that "
+                 "phone along. Try again in a minute or two; if this stays, upgrade Agent J first.")
+
 MSG = {
     "unbound": "这台Agent J 主机没有绑定席位 / this Agent J host is not bound to a seat",
     "no_tty": "要在真正的终端里由你本人输入 Agent J 主机的管理员密码，什么都没做 / run this in a real terminal: you type the Agent J "
@@ -534,6 +655,16 @@ MSG = {
     "bad_password": "管理员密码不对，什么都没做 / wrong administrator password; nothing was done",
     "not_found": "账号后台说这台Agent J 主机没有绑定席位 / the account dashboard says this host holds no seat",
     "billing_busy": "账号的账单正在处理，几分钟后再试 / a billing change is in progress: try again in a few minutes",
+    "revocation_pending": "没有签发：账号页上有吊销或解绑还没同步到这台 Agent J 主机，现在转移会把那部手机也带到新主机。\n"
+                          "  1. 启动 Agent J 服务：agentj service start（已在运行就不用）\n"
+                          "  2. 等一两分钟，让它同步完，再运行一次 agentj seat transfer\n"
+                          "  3. 一直这样：多半是 Agent J 版本太旧，先升级再转移；新版也这样，请联系支持\n"
+                          "  No code was issued: a revocation or an unbind on the account page has not reached this Agent J host yet, "
+                          "and a transfer now would take that phone along.\n"
+                          "  1. Start the Agent J service: agentj service start (skip this if it runs)\n"
+                          "  2. Give it a minute or two to sync, then run agentj seat transfer again\n"
+                          "  3. If this stays: this Agent J is most likely too old; upgrade it first, then transfer. If a new version does the same, "
+                          "contact support",
     "rate_limited": "一小时内签发太多次，稍后再试 / too many codes this hour: try again later",
     "offline": "连不上 Agent J 服务器 / cannot reach the Agent J server",
     "out_exists": "--out 指向的文件已存在：换一个新文件名（不会覆盖），什么都没做 / the --out file already exists: name a new one "
@@ -567,7 +698,7 @@ def cmd(a) -> None:
         sys.exit("✗ " + MSG["unbound"])
     d = read(st)
     reuse = a.seat_cmd == "setup-code" and d.get("state") == "issued" and isinstance(d.get("token"), str) \
-        and isinstance(d.get("expires_at"), int) and d["expires_at"] > time.time() + 60
+        and isinstance(d.get("expires_at"), int) and d["expires_at"] > time.time() + 60 and not stale(st)
     out_fd = _open_out(a.out) if getattr(a, "out", None) else None    # refused before anything is issued
     try:
         if not admin_check("[agentj seat] 本机管理员密码 / administrator password: "):
@@ -601,7 +732,7 @@ def expire_due(st, now: float | None = None) -> bool:
     d = read(st)
     exp = d.get("expires_at")
     if d.get("state") == "issued" and (type(exp) is not int or exp <= (time.time() if now is None else now)):
-        settle(st, "expired")
+        settle(st, "expired", of=d.get("token"))
         return True
     return False
 

@@ -25,7 +25,7 @@ class Replacement(Migration):
         self.ask.reset_mock()
         async def sign_retry(tool, inp, **kw):
             self.assertEqual(tool,'agentj mail workflow-retry')
-            return await self.sign(wm.TOOL,inp,**kw)
+            return await self.sign(wm.TOOL,inp,require_passkey=True,grant_info=True)
         self.ask.side_effect=sign_retry
         return key, new, retry
 
@@ -91,7 +91,7 @@ class Replacement(Migration):
         key,new,retry=await self.prepared()
         self.assertTrue((await retry_in_frame(self,retry,os.getpid()))['ok'])
         data=self.service.load();data['grants']['story']['core']['id']='changed-grant'
-        signed=await self.sign(wm.TOOL,{'summary':wm.shown(data['grants']['story']['core'])},always_ask=True,require_passkey=True,grant_info=True)
+        signed=await self.sign(wm.TOOL,{'summary':wm.shown(data['grants']['story']['core'])},require_passkey=True,grant_info=True)
         data['grants']['story']['proof']={k:v for k,v in signed['grant_info'].items() if k != 'sign_pub'}
         self.service.save(data)
         self.assertEqual((await self.service.send(new,os.getpid()))['why'],'retry_stale')
@@ -119,7 +119,7 @@ class Replacement(Migration):
         key,new,retry=await self.prepared();self.native()
         self.assertTrue((await retry_in_frame(self,retry,os.getpid()))['ok'])
         self.ask.assert_awaited_once()
-        self.assertTrue(self.ask.await_args.kwargs['require_passkey'])
+        self.assertEqual(set(self.ask.await_args.kwargs),{'batch','_receipt'})   # an ordinary request, no card options
         self.assertTrue((await self.service.send(new,os.getpid()))['ok'])
         self.assertEqual(self.host.agent.cur_send.source['role'],'task')
 

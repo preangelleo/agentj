@@ -61,6 +61,12 @@ const S = {
     reply: 'Run `git status -sb` in a terminal, then:\n\n```sh\nnpm test\n```',
     titles: ['Write the 0.18.5 release notes in both languages and recheck the install checksums', 'Scan the proxy nodes and replace the three slowest', 'Transcribe yesterday\'s meeting'] },
 };
+// #557: what the header row shows. full = one more robot (with the 「+N」 that would then be left) has no room.
+const ROW = `(()=>{const b=document.getElementById('busyDots'),l=[...b.querySelectorAll('i.rb:not(.bye)')],m=b.querySelector('b'),cs=getComputedStyle(b),gap=parseFloat(cs.columnGap)||0;
+  const more=m?Number(m.textContent.slice(1)):0,unit=l[0]?.getBoundingClientRect().width||18,width=b.parentElement.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);
+  let label=0;if(more>1){const t=m.cloneNode();t.textContent='+'+(more-1);t.style.cssText='position:absolute;visibility:hidden';b.append(t);label=t.getBoundingClientRect().width+gap;t.remove();}
+  const need=(l.length+1)*unit+l.length*gap+label;
+  return {shown:l.length,more,full:!more||need>width,need,width,right:Math.max(...[...l,...(m?[m]:[])].map(e=>e.getBoundingClientRect().right))};})()`;
 const box = (p, sel) => evaluate(p, `(()=>{const e=document.querySelector(${JSON.stringify(sel)});if(!e)return null;const r=e.getBoundingClientRect();return {l:r.left,r:r.right,t:r.top,b:r.bottom,w:r.width,h:r.height}})()`);
 
 /** A PNG (8-bit RGB/RGBA, as Chromium writes them) → ['r,g,b', …] per pixel. */
@@ -299,24 +305,28 @@ export async function runP154() {
             check(await evaluate(p, `(()=>{const l=[...${$('busyDots')}.querySelectorAll('i.rb')];return l.slice(0,3).every((i,k)=>i.dataset.mark==='m'+k) && l[3].classList.contains('in') && !l[3].dataset.mark})()`), 'the new one pops in, the rest keep dancing');
             // P207 追加 4: it dances while it pops, and a pop whose animationend never comes (window hidden) still ends
             check(await evaluate(p, `getComputedStyle(${$('busyDots')}.querySelectorAll('i.rb')[3]).animationName`) === 'aj-busy-rb-dance-18, aj-busy-rb-pop', 'dances underneath the pop');
-            await fake.send({ t: 'busy', by: NAME, tasks: [...mk(4), ...mk(1, 9)] });
-            await waitFor(p, `${$('busyDots')}.querySelectorAll('i.rb').length===5`);
+            // (#557: the header shows as many as its measured width holds, so the pop is taken with the row back at three)
+            await fake.send({ t: 'busy', by: NAME, tasks: mk(3) });
+            await waitFor(p, `${$('busyDots')}.querySelectorAll('i.rb').length===3 && !${$('busyDots')}.querySelector('.bye')`, 4000);
+            await fake.send({ t: 'busy', by: NAME, tasks: [...mk(3), ...mk(1, 9)] });
+            await waitFor(p, `${$('busyDots')}.querySelectorAll('i.rb').length===4`);
             await evaluate(p, `document.getAnimations().filter(a=>a.animationName==='aj-busy-rb-pop').forEach(a=>a.pause())`);
             await sleep(900);
-            check(await evaluate(p, `(()=>{const i=${$('busyDots')}.querySelectorAll('i.rb')[4];return !i.classList.contains('in') && getComputedStyle(i).animationName==='aj-busy-rb-dance-18'})()`), 'a lost animationend never leaves a robot standing still');
+            check(await evaluate(p, `(()=>{const i=${$('busyDots')}.querySelectorAll('i.rb')[3];return i.dataset.id==='r9' && !i.classList.contains('in') && getComputedStyle(i).animationName==='aj-busy-rb-dance-18'})()`), 'a lost animationend never leaves a robot standing still');
             await fake.send({ t: 'busy', by: NAME, tasks: mk(4) });
-            await waitFor(p, `${$('busyDots')}.querySelectorAll('i.rb').length===4 && !${$('busyDots')}.querySelector('.bye')`, 4000);
+            await waitFor(p, `${$('busyDots')}.querySelectorAll('i.rb').length===4 && !${$('busyDots')}.querySelector('.bye') && !!${$('busyDots')}.querySelector('i.rb[data-id="r3"]')`, 4000);
             // a finished worker bows (the 13th frame) and floats away, then its slot closes
             await fake.send({ t: 'busy', by: NAME, tasks: mk(4).filter((x) => x.id !== 'r1') });
             await waitFor(p, `${$('busyDots')}.querySelector('i.rb.bye')`);
             check(await evaluate(p, `(()=>{const b=${$('busyDots')}.querySelector('i.rb.bye');return b.dataset.mark==='m1' && getComputedStyle(b).backgroundPositionX==='-216px' && getComputedStyle(b).animationName==='aj-busy-rb-bow'})()`), 'the finished one bows');
             await waitFor(p, `${$('busyDots')}.querySelectorAll('i.rb').length===3 && !${$('busyDots')}.querySelector('.bye')`, 4000);
             check(await evaluate(p, `[...${$('busyDots')}.querySelectorAll('i.rb')].map(i=>i.dataset.mark||'new').join()`) === 'm0,m2,new', 'the rest close up');
-            // six at 390 px: right of the time, inside the card
+            // six at 390 px: right of the time, inside the card; #557: as many robots as fit, the rest counted in 「+N」
             await fake.send({ t: 'busy', by: NAME, tasks: mk(6) });
-            await waitFor(p, `${$('busyDots')}.querySelectorAll('i.rb:not(.bye)').length===6 && !${$('busyDots')}.querySelector('.bye')`, 4000);
-            await sleep(500);
-            const dots = await box(p, '#busyDots i.rb'), last = await evaluate(p, `(()=>{const l=[...${$('busyDots')}.querySelectorAll('i.rb')];const r=l[l.length-1].getBoundingClientRect();return r.right})()`);
+            await waitFor(p, `${$('busyDots')}.dataset.n==='6' && !${$('busyDots')}.querySelector('.bye,.in')`, 4000);
+            const six = await evaluate(p, ROW);
+            check(six.shown >= 1 && six.shown + six.more === 6 && six.full, `#557: every one of six is a robot or counted, no room left unused ${JSON.stringify(six)}`);
+            const dots = await box(p, '#busyDots i.rb'), last = six.right;
             const tm = await evaluate(p, `Math.max(...['agent','rmTime','rmPart'].map(id=>{const e=${$('rmTime')}&&document.getElementById(id);return e&&!e.hidden&&e.offsetWidth?e.getBoundingClientRect().right:0}))`);
             const card = await box(p, '.rmtop>.rmhd');
             check(dots.l >= tm && last <= card.r + 0.5, `six robots right of the name / time (${dots.l} ≥ ${tm}), inside (${last} ≤ ${card.r})`);
@@ -329,7 +339,7 @@ export async function runP154() {
             await evaluate(p, `${$('busyDots')}.click()`);
             await waitFor(p, `!${$('busyDlg')}.hidden`);
             const big = await evaluate(p, `[...document.querySelectorAll('#busyBig i.rb')].map(i=>{const cs=getComputedStyle(i),b={width:i.offsetWidth,height:i.offsetHeight};return [b.width,b.height,/robots-12\\.png/.test(cs.backgroundImage),cs.backgroundSize,cs.animationName].join()})`);
-            check(big.length === 3 && big.every((x) => x === '24,24,true,312px 384px,rb-dance-24'), `24 px robots in the dialog ${big[0]}`);
+            check(big.length === 3 && big.every((x) => x === '24,24,true,312px 384px,aj-busy-rb-dance-24'), `24 px robots in the dialog ${big[0]}`);
             check(await evaluate(p, `[...document.querySelectorAll('#busyList li > i.rb')].every(i=>i.offsetHeight===24 && getComputedStyle(i).animationName==='aj-busy-rb-dance-24')`), '追加 11: a 24 px robot leads each row');
             await evaluate(p, `document.getAnimations().forEach(a=>{a.pause();a.currentTime=1000})`);
             writeFileSync(join(OUT, `${lang}-${theme}-robots-dialog.png`), await shoot(p, ''));
@@ -358,16 +368,15 @@ export async function runP154() {
           await waitFor(p, `${$('busyDots')}.querySelectorAll('i.rb').length===2`, 600);
           check(!(await evaluate(p, `!!${$('busyDots')}.querySelector('.bye,.in')`)), 'reduced motion: no bow, no pop');
         } finally { await p.dispose(); }
-        // 追加 11: 16 robots; one task keeps its robot; the header limit follows the Agent J host's capacity (wide screens only)
+        // 追加 11: 16 robots; one task keeps its robot. #557 (busy.js paintDots) replaced the fixed 6 / capacity limit: the header holds what fits
         for (const [w, h] of [[390, 844], [1280, 800]]) {
           const q = await paired(B, web, fake, lang, w, h, { touch: w < 600 });
           try {
             const all = Array.from({ length: 16 }, (_, i) => ({ id: 'z' + i, who: null, kind: 'temp', label: 'job ' + i, since: 1760000000 + i, c: i % 9 }));
             await fake.send({ t: 'busy', by: 'AgentJ-Father', tasks: all, cap: 10 });
             await waitFor(q, `${$('busyDots')}.dataset.n==='16'`);
-            const lim = w < 600 ? 6 : 10;
-            const hd = await evaluate(q, `[${$('busyDots')}.querySelectorAll('i.rb').length, ${$('busyDots')}.querySelector('b')?.textContent]`);
-            check(hd[0] === lim - 1 && hd[1] === '+' + (16 - lim + 1), `${w}px: ${lim - 1} robots + 「+${16 - lim + 1}」 with cap 10 (${hd})`);
+            const hd = await evaluate(q, ROW), hdBox = await box(q, '.rmtop>.rmhd');
+            check(hd.shown >= 1 && hd.shown + hd.more === 16 && hd.full && hd.right <= hdBox.r + 0.5, `${w}px: robots + 「+N」 = 16, the measured width filled, inside the header (${JSON.stringify(hd)})`);
             await evaluate(q, `${$('busyDots')}.click()`); await waitFor(q, `!${$('busyDlg')}.hidden`);
             const rs = await evaluate(q, `[...document.querySelectorAll('#busyList li > i.rb')].map(i=>i.dataset.id+'='+i.dataset.r)`);
             check(rs.length === 16 && new Set(rs.map((x) => x.split('=')[1])).size === 16, `the dialog lists all 16, 16 different robots (${rs.join(' ')})`);
@@ -382,10 +391,11 @@ export async function runP154() {
             check(rs2.slice(0, 11).every((x) => was[x.split('=')[0]] === x.split('=')[1]), 'the ones still working keep their robots');
             check(rs2[11] === 'zz=0', `the new one takes its colour's robot, now free (${rs2[11]})`);
             await evaluate(q, `${$('busyClose')}.click()`);
-            // no cap from the Agent J host → 6
+            // #557: the host's capacity no longer limits the header — without a cap the same row
             await fake.send({ t: 'busy', by: 'AgentJ-Father', tasks: all });
-            await waitFor(q, `${$('busyDots')}.dataset.n==='16' && ${$('busyDots')}.querySelectorAll('i.rb:not(.bye)').length===5`, 4000);
-            check(true, `${w}px: no cap → 5 + 「+11」`);
+            await waitFor(q, `${$('busyDots')}.dataset.n==='16' && !${$('busyDots')}.querySelector('.bye,.in')`, 4000);
+            const nocap = await evaluate(q, ROW);
+            check(nocap.shown === hd.shown && nocap.more === hd.more, `${w}px: no cap → the same row (${JSON.stringify(nocap)})`);
           } finally { await q.dispose(); }
         }
       });
@@ -571,7 +581,7 @@ export async function runP154() {
             const now = await evaluate(p, `${$('loadNow')}.textContent`);
             check(now.includes('42%'), 'the load now: ' + now);
             const demo = await evaluate(p, `[...document.querySelectorAll('#loadDlg .load-demo .loadline')].map(e=>{const c=getComputedStyle(e,'::after');return c.display+' '+c.animationName+' '+c.animationDuration})`);
-            check(JSON.stringify(demo) === JSON.stringify(['block ll-slide 6s', 'block ll-slide 3s', 'block ll-slide 1s']), 'three sample speeds ' + JSON.stringify(demo));
+            check(JSON.stringify(demo) === JSON.stringify(['block aj-busy-ll-slide 6s', 'block aj-busy-ll-slide 3s', 'block aj-busy-ll-slide 1s']), 'three sample speeds ' + JSON.stringify(demo));
             check(await evaluate(p, `document.activeElement===${$('loadClose')}`), 'focus on 知道了');
             await evaluate(p, `document.getAnimations().forEach(a=>{a.pause();a.currentTime=700})`);
             writeFileSync(join(OUT, `${lang}-${theme}-load-explainer.png`), await shoot(p, ''));

@@ -327,12 +327,30 @@ def write_cloud(st, d: dict) -> None:
 
 
 def delete_cloud(st) -> bool:
+    """A record that cannot be read: there is no binding in it to leave (`seat_leave.unlink` is for a real one)."""
     with cloud_lock(st):
         try:
             st.cloud_path.unlink()
             return True
         except FileNotFoundError:
             return False
+
+
+def same_link(a: dict | None, b: dict | None) -> bool:
+    """One binding, whatever its report counter says."""
+    return bool(a and b) and all(a.get(k) == b.get(k) for k in ("api", "host_id", "linked_at", "via"))
+
+
+def unchanged(a: dict | None, b: dict | None) -> bool:
+    """The record the owner said yes to is still the one on this computer. Every field counts but the two that this host's own
+    reports write: one goes out every minute, and an owner may well take longer than that to confirm."""
+    def of(d):
+        return d and {k: v for k, v in d.items() if k not in ("last_seq", "no_language")}
+    return of(a) == of(b)
+
+
+def leave_path(st):
+    return st.root / "seat_leave_pending.json"   # written only by seat_leave.py
 
 
 def _store_seq(st, host_id: str, seq: int) -> None:
@@ -705,15 +723,17 @@ def seat_bind(st, api: str, token: str, name: str, *, post: Callable = post_json
     return out
 
 
-def seat_leave(st, base: str, *, post: Callable = post_json, now: Callable = time.time) -> dict:
-    """Reference: documentation/notes/inline-media-docstrings.md (cloud.py: seat_leave)."""
-    inner = {"v": 1, "t": "seat_leave", "channel": channel_of(st), "ts": int(now())}
+def seat_leave(st, base: str, *, host: str | None = None, post: Callable = post_json, now: Callable = time.time) -> dict:
+    """Reference: documentation/notes/inline-media-docstrings.md (cloud.py: seat_leave). host = the binding to leave: the
+    cloud answers "not found" when this computer is bound to another one by now. Only that answer counts: a 404 of a proxy, a
+    parked domain or a missing route says nothing about the seat, and "not found" removes the remotes."""
+    inner = {"v": 1, "t": "seat_leave", "channel": channel_of(st), "ts": int(now()), **({"host": host} if host else {})}
     try:
         status, obj = post(check_url(base) + "/v1/host/seat-leave", envelope(CTX_SEAT_LEAVE, inner, st.signing_key()))
     except CloudError as e:
         st.log("seat_leave", result="fail", status=e.kind)
         return {"status": "fail", "http": e.kind}
-    res = ("left" if status == 200 and obj.get("status") == "left" else "not_found" if status == 404
+    res = ("left" if status == 200 and obj.get("status") == "left" else "not_found" if status == 404 and parse_error(obj) == "not_found"
            else "rate_limited" if status == 429 else "fail")
     st.log("seat_leave", result=res, status=status_class(status))
     return {"status": res, "http": status_class(status)}
@@ -733,7 +753,7 @@ def _seat_xfer_call(st, base: str, route: str, ctx: str, inner: dict, post: Call
 
 def _xfer_fail(status: int, obj: dict) -> dict:
     err = parse_error(obj)
-    kind = ("offline" if status == 0 else "not_found" if status == 404 else "billing_busy" if status == 409 and err == "billing_busy"
+    kind = ("offline" if status == 0 else "not_found" if status == 404 else err if status == 409 and err in ("billing_busy", "revocation_pending")
             else "rate_limited" if status == 429 else "error")
     return {"status": kind, "http": obj.get("_transport") or status_class(status)}
 
@@ -741,8 +761,8 @@ def _xfer_fail(status: int, obj: dict) -> dict:
 def seat_transfer_issue(st, base: str, token_hash: str, handover: dict | None, *, post: Callable = post_json,
                         now: Callable = time.time) -> dict:
     """Signed `/v1/host/seat-transfer`: only sha256(code) travels (the code never leaves this host but to the asking remote /
-    terminal). → {"status": "issued", "setup_id", "expires_at", "tenant"} | {"status": not_found | billing_busy | rate_limited
-    | offline | error, "http"}."""
+    terminal). → {"status": "issued", "setup_id", "expires_at", "tenant"} | {"status": not_found | billing_busy | revocation_pending
+    | rate_limited | offline | error, "http"}."""
     inner = {"v": 1, "t": "seat_transfer", "channel": channel_of(st), "ts": int(now()), "token_hash": token_hash,
              "handover": handover}
     status, obj = _seat_xfer_call(st, base, "/v1/host/seat-transfer", CTX_SEAT_TRANSFER, inner, post)

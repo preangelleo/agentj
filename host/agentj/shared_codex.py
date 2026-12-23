@@ -119,25 +119,53 @@ def active_writer(error):
     # Native -32600 has other meanings too. Match only the concrete writer conflict.
     return isinstance(error, RPCError) and 'already has an active writer' in str(error.err.get('message') or '').lower()
 
+_LINE = 2*1024*1024
+_SCANNED = {}              # rollout → (inode, bytes read, the bytes just before that, what they said); the newest few files
+SCANNED_MAX = 4
+
+
 def scan(path):
-    """(session_meta, last turn_context, desktop turn running) of one rollout, bounded lines."""
-    meta = context = None
-    active = False
+    """(session_meta, last turn_context, desktop turn running) of one rollout, bounded lines. The observer asks four times a
+    second while a desktop turn runs, on the event loop: only what Codex appended since the last look is read."""
+    said = None, None, False
+    at = 0
     with path.open('rb') as f:
-        while line := f.readline(2*1024*1024+1):
-            if len(line)>2*1024*1024:
+        inode = os.fstat(f.fileno()).st_ino
+        if (old := _SCANNED.get(str(path))) and old[0] == inode:
+            f.seek(old[1] - len(old[2]))
+            if f.read(len(old[2])) == old[2]:        # appended to; a file rewritten in place is read from its start
+                at, said = old[1], old[3]
+        f.seek(at)
+        pos, whole = at, said
+        while line := f.readline(_LINE+1):
+            pos += len(line)
+            if len(line)>_LINE:
                 while line and not line.endswith(b'\n'):
-                    line=f.readline(2*1024*1024+1)
-                continue
-            try: item=json.loads(line)
-            except ValueError: continue
-            if not isinstance(item, dict): continue
-            p=item.get('payload') or {}
-            if item.get('type')=='session_meta': meta=p
-            elif item.get('type')=='turn_context': context=p
-            elif item.get('type')=='event_msg':
-                if p.get('type')=='task_started': active=True
-                elif p.get('type') in ('task_complete','turn_aborted'): active=False
+                    line=f.readline(_LINE+1)
+                    pos += len(line)
+            else:
+                said = _said(line, *said)
+            if line.endswith(b'\n'):                 # a line still being written is judged now and read again next time
+                at, whole = pos, said
+        f.seek(max(0, at-4096))
+        mark = f.read(at-max(0, at-4096))
+    _SCANNED.pop(str(path), None)
+    _SCANNED[str(path)] = inode, at, mark, whole
+    while len(_SCANNED) > SCANNED_MAX:
+        _SCANNED.pop(next(iter(_SCANNED)), None)
+    return said
+
+
+def _said(line, meta, context, active):
+    try: item=json.loads(line)
+    except ValueError: return meta, context, active
+    if not isinstance(item, dict): return meta, context, active
+    p=item.get('payload') or {}
+    if item.get('type')=='session_meta': meta=p
+    elif item.get('type')=='turn_context': context=p
+    elif item.get('type')=='event_msg':
+        if p.get('type')=='task_started': active=True
+        elif p.get('type') in ('task_complete','turn_aborted'): active=False
     return meta, context, active
 
 
@@ -732,10 +760,17 @@ class SharedCodexAgent(CodexAgent):
                         self._desktop_page_native_id = None
                         self.host.desktop_end(native_complete=event == 'task_complete', receipt_ok=tid is not None and tid == page_turn)
 
+    def _scan_ahead(self, sid):
+        """In a worker thread: the first look at a long rollout, so read_desktop() reads only what came after it."""
+        with contextlib.suppress(OSError, ValueError):       # read_desktop() says what is wrong
+            scan(selected_rollout(self.cfg['dir'], sid))
+
     async def observe(self):
         probed = None
         while True:
             try:
+                if self.rollout is None and self.cfg.get('shared_session_id'):
+                    await asyncio.to_thread(self._scan_ahead, self.cfg['shared_session_id'])
                 try:
                     self.read_desktop()
                 except Refusal as r:

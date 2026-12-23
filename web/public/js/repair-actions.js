@@ -88,10 +88,13 @@ export function oldUpdaterWords(page,hostVersion) {
 }
 function paintOldUpdaterFix(box,page,ctx) {
  // The reply's own code block: one line that scrolls sideways, so a wrap is never read as a space when typed by hand.
- // Its buttons sit in the bar above the code (the reply code block's layout), never on top of a character.
+ // Its buttons stand at the end of the code's own row (the reply code block's bar), never on top of a character: a bar above it
+ // cost 48 px, and with the 20 px page gutter (0.30.84 r2) the line fell under the fold of a phone's first screen.
  const fix=mk('div','cmdresume'),block=mk('div','codeblock'),bar=mk('div','bar'),pre=mk('pre'),code=mk('code','',OLD_UPDATER_FIX);
  const copy=copyable(code).querySelector('button');copy.classList.add('copy');
- fix.dataset.oldUpdaterFix='1';pre.dataset.lang='sh';bar.append(copy);pre.append(code);block.append(bar,pre);fix.append(block);box.append(fix);
+ fix.dataset.oldUpdaterFix='1';pre.dataset.lang='sh';pre.append(code);bar.append(pre,copy);block.append(bar);
+ if(pre.style)Object.assign(pre.style,{flex:'1 1 0px',paddingLeft:'0'});   // the code takes what is left and scrolls inside it; the buttons keep their 44 px
+ fix.append(block);box.append(fix);
  // 「执行」 only while the host is still one of those versions (live), and only if the terminal module offers it
  fix.dataset.run=oldUpdaterFixOf(page,ctx.hostVersion?.())&&ctx.runLine?.(block,page)===true?'1':'0';
  box.append(guideLink());

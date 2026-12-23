@@ -50,7 +50,10 @@ try{
   check(menuBg==='rgb(44, 43, 38)','canvas + header = Noir (owner 02:3x) '+name);
   check(await cev(p,`getComputedStyle(document.getElementById('five-title')).color`)==='rgb(250, 249, 245)','title = Lotion '+name);
   check(await cev(p,`document.querySelector('meta[name="theme-color"]').content`)==='#141414','OS bar = Sooty (P422) '+name);
-  check(await cev(p,`getComputedStyle(document.getElementById('status')).display!=='none'&&getComputedStyle(document.getElementById('srchBtn')).display!=='none'`),'header = menu header (connection line and P363 search) '+name);
+  // app.css `body[data-view="chat"][data-conn="on"] .connline`: the connection line shows only while offline (G-A116), and DESIGN_TOKENS
+  // (0.28.5) allows no status row between header and page. Online = search without the line; offline = the line, checked below.
+  const HEAD=`(()=>{const d=id=>getComputedStyle(document.getElementById(id)).display!=='none';return d('srchBtn')+'/'+d('status');})()`;
+  check(await cev(p,HEAD)==='true/false','online: header = menu header with P363 search, no connection line '+name);
   check(await cev(p,`Math.abs(document.getElementById('five-page').getBoundingClientRect().top-document.querySelector('.top').getBoundingClientRect().bottom)<=1`),'page starts at the header edge '+name);
   check(await cev(p,`(()=>{const l=document.querySelector('#mWeek .lab'),r=l.getBoundingClientRect(),x=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.width===0||!l.contains(x);})()`),'weekly label not peeking under the header '+name);
   check(await cev(p,`(()=>{const c=[...document.querySelectorAll('#five-body .fp-card')];return c.every((e,i)=>!i||e.getBoundingClientRect().top>=c[i-1].getBoundingClientRect().bottom+8);})()`),'cards do not overlap '+name);
@@ -83,6 +86,12 @@ try{
   // the old menu page next to them for the side-by-side (「它记住了什么」)
   await ev(p,`[...document.querySelectorAll('#five-body .fp-action')].at(-1)?.click()`);await sleep(400);await snap('7-old-memory-page');
   check(!p.problems.length,'no console errors '+name+' '+p.problems.join(' | '));
+  if(CHECK){
+   await open('workflows');await waitFor(p,`document.querySelectorAll('[data-folder]').length>=3`);fake.setUp(false);
+   await waitFor(p,`${HEAD}==='true/true'`,15000);
+   check(await ev(p,`(()=>{const s=document.getElementById('status'),r=s.getBoundingClientRect(),t=document.querySelector('.top').getBoundingClientRect();return !document.getElementById('five-page').hidden&&s.textContent.trim()!==''&&r.width>0&&r.top>=t.top&&r.bottom<=t.bottom;})()`),'offline on a menu page: the connection line in the header, search kept '+name);
+   fake.setUp(true);
+  }
   await p.dispose();
  }
  if(CHECK){console.log(`P299 PASS ${checks} checks`);writeFileSync(out+'browser.json',JSON.stringify({ok:true,checks,results},null,2));}

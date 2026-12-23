@@ -532,9 +532,9 @@
     },
     {
       "file": "public/controls.css",
-      "selector": "#elev-allow:is(:hover,:active,:focus)",
+      "selector": "#elev #elev-allow:focus",
       "owner": "aj-approval",
-      "purpose": "elevate.js:81 explicit privileged approval control and its original interaction state.",
+      "purpose": "elevate.js explicit privileged approval control; only its focus pair, kept under hover / press. 0322 r2 (styles/10-action.css) owns hover / press.",
       "evidence": {
         "source": "public/controls.css",
         "decision": "CEO #577 explicit boundary ruling, 2026-11-07"
@@ -1536,17 +1536,17 @@
     }
   ],
   "source6ProducerBindings": {
-    "public/index.html": "0517fd28c2a2fad320f4804f049038da128f41bcf4505ed7caa8039d20eee1e8",
-    "public/app.js": "9ff344272237142ee8fc7bac0c07de84d662625a30cd52142ef84b4489dc3694",
+    "public/index.html": "de171bb4bd9111b16d847540420ff42259b6bfa862e79c6103f2cd0c0aea4aa2",
+    "public/app.js": "05a5d16cc80536659f9470f73b9701ed23de38174f3888c617d345cd08ddb7b3",
     "public/js/sendvol.js": "79eba168a4e860f1a17d0a2bc1054d1feff32f9549edfe349cc9609802360e80",
-    "public/app.css": "3b0d4843c9c3ed1201f921e9742981d77328ad664240d484da773ddb971a4470",
-    "public/js/relay.js": "8a012f3a2d73398a4c6ab542826a76a8d93c6f92c287c8238b12b6e8453c8f3e",
+    "public/app.css": "c5abebd8b2590bf03abb38b0a2bdb155a8fc1a041b3c6a1dae4bbb22f8fcca8e",
+    "public/js/relay.js": "8155a3293f3b609cd0cabbac2d566356f546fbfcd48e2ef7f84208963a8963a0",
     "public/menu.css": "e1630a0a9dd25462325a8658ac98e8647cf912ade69efe8fb0639e537536eefc",
     "public/js/md.js": "9c7ce065030599918ddc2eafbac5211cec01c5753dcf96e517878c0fbd119401",
     "public/js/render.js": "7ad1676b626ce53c0cef3d4b3f4a33317d8dd5857f59aceea3bb2ffccec921fe",
     "public/js/longtask.js": "05a876a255a663f8cad24e7002cfcbe7bd18aed4325be2eff545d5f51e6252cf",
-    "public/js/remotes.js": "05aad15333b854015d0524599a6233b62b691509809f3eaed390b9b3936d9ea1",
+    "public/js/remotes.js": "636dfb782fd7143792e9ddd824b0fa4c82f746ef99be80352538ee47a9319074",
     "public/js/bang.js": "7d6af4c80e22f5d3957a97baddd5a20b0f3d677e56be57313d742c6351d39d6a",
-    "public/js/wechat.js": "65c8c2343b03458f660f8e90d94bc23a18be434eec36274448d5caa3d98218e9"
+    "public/js/wechat.js": "be520be3efcfff835b23e9348c663b347c658319529119743379eba7c24ae04d"
   }
 }

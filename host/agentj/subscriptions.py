@@ -166,8 +166,9 @@ class Router:
 
     def _load(self):
         from .heartbeat import _read_regular
+        from .state_present import _present
         raw = _read_regular(self.path, 2 * 1024 * 1024)
-        if raw is None and self.path.exists():
+        if raw is None and _present(self.path):
             raise ValueError('unreadable_state')
         if raw is None:
             return {'routes': {}, 'pending': [], 'overflow': 0, 'merged': 0}

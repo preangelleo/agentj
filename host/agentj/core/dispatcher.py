@@ -27,11 +27,14 @@ import time
 from . import orders
 from .orders import Order, OrderError
 from .. import fence
+from ..state_present import _present
 
 ORDERS_RELEASED = False  # 0342: new core orders (launch / resume / dispatch new) await the owner decision.
 STOP_GRACE = 30
 # The existing systemctl hard-stop ceiling is shared with exit confirmation, never added per phase.
 _STOP_HARD = 30
+# Stop waits this long for another claim holder.
+_STOP_CLAIM = 15
 _OWNED = {}  # absolute order path -> launch-owned Popen; never inferred from a PID file
 
 
@@ -40,7 +43,7 @@ def _key(o):
 
 
 @contextmanager
-def _claim(o):
+def _claim(o, wait=0):
     """Atomic Linux order lifecycle transitions; no lock file or permission/approval policy."""
     if not sys.platform.startswith("linux"):
         yield  # retain the pre-existing legacy launch capability; no cross-CLI guarantee is claimed
@@ -54,12 +57,17 @@ def _claim(o):
         opened, current = os.fstat(fd), os.stat(o.path, follow_symlinks=False)
         if not stat.S_ISDIR(opened.st_mode) or (opened.st_dev, opened.st_ino) != (current.st_dev, current.st_ino):
             raise OrderError("stop_unconfirmed")
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as e:
-            raise OrderError("order_busy") from e
-        except OSError as e:
-            raise OrderError("stop_unconfirmed") from e
+        end = time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError as e:
+                if time.monotonic() >= end:
+                    raise OrderError("order_busy") from e
+            except OSError as e:
+                raise OrderError("stop_unconfirmed") from e
+            time.sleep(0.01)
         try:
             yield
         finally:
@@ -389,7 +397,7 @@ def _occupied(o):
     # Only newly supervised generations gain tree-aware occupancy. Historical scheduling stays compatible.
     last = _last_launch(o)
     if last.get("supervision") == "legacy" or (last.get("supervision") not in ("guardian-v1", "unit-v1") \
-            and _key(o) not in _OWNED and not (o.path / "execution.json").exists()):
+            and _key(o) not in _OWNED and not _present(o.path / "execution.json")):
         return o.state() == "running" and alive(o)
     execution = None
     try:
@@ -442,7 +450,7 @@ def set_paused(st_root, paused: bool) -> None:
 
 
 def paused(st_root=None) -> bool:
-    return (orders.root(st_root) / '.paused').exists()
+    return _present(orders.root(st_root) / '.paused')
 
 
 def launch(o: Order, **kw) -> str:
@@ -603,7 +611,7 @@ def wait_started(o: Order, timeout: float = 15) -> bool:
 def stop(o: Order, *, grace: float | None = None, run=subprocess.run) -> str:
     """Request a partial report, then hard-stop; success requires the owned execution's exit."""
     grace = STOP_GRACE if grace is None else grace
-    with _claim(o):
+    with _claim(o, _STOP_CLAIM):
         generation = _last_launch(o).get("generation")
         try:
             execution = _execution(o, run=run)
@@ -624,8 +632,8 @@ def stop(o: Order, *, grace: float | None = None, run=subprocess.run) -> str:
         while execution is not None and not execution.quiet() and time.monotonic() < end:
             time.sleep(min(0.5, max(0, end - time.monotonic())))
         if execution is not None and not execution.quiet():
-            end = time.monotonic() + _STOP_HARD
-            with _claim(o):
+            with _claim(o, _STOP_CLAIM):
+                end = time.monotonic() + _STOP_HARD
                 if _last_launch(o).get("generation") != generation:
                     raise OrderError("stop_unconfirmed")
                 execution.kill(deadline=end)
@@ -633,7 +641,7 @@ def stop(o: Order, *, grace: float | None = None, run=subprocess.run) -> str:
                 time.sleep(min(0.05, max(0, end - time.monotonic())))
             if not execution.quiet():
                 raise OrderError("stop_unconfirmed")
-        with _claim(o):
+        with _claim(o, _STOP_CLAIM):
             if _last_launch(o).get("generation") != generation:
                 raise OrderError("stop_unconfirmed")
             if execution is not None and not execution.quiet():

@@ -140,14 +140,15 @@ class PromptContract(unittest.TestCase):
             for grant in (False, True):
                 with self.subTest(lang=lang, grant=grant):
                     text = wording.BackgroundDone().notice(lang, granted=grant)
-                    self.assertIn(guard, text)
                     if grant:
+                        self.assertIn(guard, text)
                         self.assertIn('SendMessage', text)
-                    elif lang == 'zh':
-                        self.assertIn('只有主机核实本轮来源、路径和文件安全后，这一轮可以直接读报告', text)
-                    else:
-                        self.assertNotIn('This turn can read the reports', text)
-                    self.assertIn('未核实' if lang == 'zh' else 'unverified', text)
+                        self.assertIn('未核实' if lang == 'zh' else 'unverified', text)
+                        continue
+                    # 1223: since 0.33.0 no read is refused by command, so this notice names no host check on it
+                    self.assertNotIn(guard, text)
+                    self.assertIn('先读实际报告与证据' if lang == 'zh' else 'read the actual reports and evidence', text)
+                    self.assertIn('不凭退出码判断成功' if lang == 'zh' else 'Never infer success from an exit code', text)
 
     def test_foreign_completion(self):
         for lang, scope, evidence in [('zh', '符合主机检查', '实际报告与证据'),

@@ -17,10 +17,12 @@ function fakeIDB({failOpen = false, reqDelay = 0, failPut = null} = {}) {
       this.pending.add(tx);
       const req = (fnv) => {
         const r = {result: undefined};
+        tx.open = (tx.open || 0) + 1;
         setTimeout(() => {
           if (tx.aborted) return;
           try { r.result = fnv(); } catch (e) { tx.error = e; this.pending.delete(tx); tx.onerror && tx.onerror(); return; }
-          later(() => { if (tx.aborted) return; this.pending.delete(tx); tx.oncomplete && tx.oncomplete(); });
+          tx.open--; r.onsuccess && r.onsuccess();           // may add another request: the transaction completes after the last
+          later(() => { if (tx.aborted || tx.open) return; this.pending.delete(tx); tx.oncomplete && tx.oncomplete(); });
         }, reqDelay);
         return r;
       };
@@ -48,7 +50,7 @@ function fakeIDB({failOpen = false, reqDelay = 0, failPut = null} = {}) {
       stats.opens++;
       const r = {};
       later(() => {
-        if (failOpen) { r.error = new Error('UnknownError'); r.onerror && r.onerror(); return; }
+        if (failOpen || stats.failOpen) { r.error = new Error('UnknownError'); r.onerror && r.onerror(); return; }
         r.result = new DB(); if (stats.opens === 1) r.onupgradeneeded && r.onupgradeneeded(); r.onsuccess && r.onsuccess();
       });
       return r;
@@ -111,6 +113,32 @@ test('W1 regression: a store that never opens falls back to memory and keeps wor
   await S.dbPut('x', 1);
   assert.equal(F.stats.opens, opens, 'no further opens once in memory mode');
   } finally { if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage; }
+}));
+
+// P545: the background updates of the pairing record (dbEditHost) and the copy the reconnect ladder falls back to (lastHost)
+test('dbEditHost: one transaction; a deleted record is never written back', () => withStore('edit-a', {}, async (S, F) => {
+  await S.dbPut('host', {approved: true, name: 'old'});
+  assert.deepEqual(await S.dbEditHost((h) => h && {...h, name: 'new'}), {approved: true, name: 'new'});
+  assert.deepEqual(F.data.get('host'), {approved: true, name: 'new'});
+  assert.deepEqual(S.lastHost(), {approved: true, name: 'new'});
+  assert.deepEqual(await S.dbEditHost(() => false), {approved: true, name: 'new'}, 'nothing to change: the record as it is');
+  await S.dbDel('host');
+  assert.equal(await S.dbEditHost((h) => h && {...h, name: 'late'}), undefined);
+  assert.equal(F.data.has('host'), false, 'stays deleted');
+  assert.equal(S.lastHost(), undefined);
+}));
+test('dbEditHost: a store that cannot be read keeps lastHost (0311: the next reconnect needs it)', () => withStore('edit-b', {}, async (S, F) => {
+  await S.dbPut('host', {approved: true, channel: 'c'});
+  F.stats.failOpen = true;
+  const [db] = F.stats.live; db.loseConnection();
+  await assert.rejects(S.dbEditHost((h) => ({...h, name: 'x'})), S.isStorageError);
+  assert.deepEqual(S.lastHost(), {approved: true, channel: 'c'});
+}));
+test('dbEditHost: a write that failed is unknown, so lastHost is forgotten', () => withStore('edit-c', {failPut: 'host'}, async (S, F) => {
+  F.data.set('host', {approved: true});
+  await S.dbGet('host');
+  await assert.rejects(S.dbEditHost((h) => ({...h, name: 'x'})), S.isStorageError);
+  assert.equal(S.lastHost(), undefined);
 }));
 
 const tick = () => new Promise((r) => setImmediate(r));

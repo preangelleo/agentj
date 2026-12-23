@@ -58,7 +58,6 @@ class Functions(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.host.ask.await_count, 3)
         for call in self.host.ask.await_args_list:
             self.assertTrue(call.kwargs['require_passkey'])
-            self.assertTrue(call.kwargs['always_ask'])
             self.assertTrue(call.kwargs['grant_info'])
             self.assertFalse(call.kwargs['batch'])
         self.assertEqual(functions._load(self.st), {})

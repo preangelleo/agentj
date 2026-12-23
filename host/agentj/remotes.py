@@ -106,7 +106,7 @@ class Remotes:
         from . import first_run
         h = self.host
         await self.push_list()
-        await h._send_ready(lambda x: h.preferences_msg(x))
+        await h._send_preferences()
         try:
             snap = await asyncio.to_thread(first_run.check, h.st, ['desktop', 'phone', 'passkey', 'admin', 'exit'], h.setup_serve())
         except (first_run.SetupError, OSError):

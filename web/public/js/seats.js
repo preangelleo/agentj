@@ -55,6 +55,47 @@ export function remember(id, name) {
 /** Unpaired / removed on that seat's page: off the list. */
 export function forgetSeat(id) { writeList(readList().filter((e) => e.s !== id)); }
 
+// ---------------------------------------------------------------- 「本席位已解绑」 (root localStorage "aj.unpaired@<seat id>"; the root page: "aj.unpaired")
+// '1' or '1.<store.js pairingTag>' = the owner unpaired this seat here: the root page's record is not taken over again (and the
+// root page never connects with a record of that pairing). '2' or '2.<tag>' = the same, and some of the old records are not
+// deleted yet (the next load tries again). At the end: '!' = the root page has no copy of it; '?' = none any more, only an open root
+// tab may still remember it. '3…' = a '2…' the root page has connected
+// this seat again after: only this page's own old records are still to go, then the root page's pairing may be taken over.
+// Only a new pairing (or the owner moving the root page's pairing here) takes it away.
+const UNPAIRED_KEY = 'aj.unpaired';
+const unpairedSeen = new Map();           // storage blocked: at least this page remembers
+const unpairedKey = (id) => (id ? UNPAIRED_KEY + '@' + id : UNPAIRED_KEY);
+export function unpaired(id = SEAT) {
+  try { const v = S.root.getItem(unpairedKey(id)); if (v !== null) return v; } catch { /* blocked */ }
+  return unpairedSeen.get(id) || '';
+}
+export function setUnpaired(v, id = SEAT) {
+  if (v) unpairedSeen.set(id, v); else unpairedSeen.delete(id);
+  try { if (v) S.root.setItem(unpairedKey(id), v); else S.root.removeItem(unpairedKey(id)); } catch { /* blocked */ }
+}
+/** The unpaired pairing (store.js pairingTag), '' = not known. */
+export const markTag = (v) => v.slice(2).replace(/[!?]$/, '');
+/** Old records are still to be deleted. */
+export const unpairPending = (id = SEAT) => /^[23]/.test(unpaired(id));
+/** This seat was connected again from the root page: its unpair is over, but records that would not go still have to. */
+export function reopened(id) {
+  if (id === SEAT) return;
+  try { S.root.removeItem(OLD_KEY + id); } catch { /* blocked */ }
+  const v = unpaired(id); if (v) setUnpaired(unpairPending(id) ? '3' + v.slice(1) : '', id);
+}
+/** This seat has a new pairing, made on its own page: the mark goes, but what it says about the root page's copy of the OLD pairing
+ *  stays true (root localStorage "aj.oldpair@<seat id>", the last few marks) — the two share one device key, which the computer
+ *  knows again now, so an old copy would connect. Until the root page itself is paired anew (reopened). */
+const OLD_KEY = 'aj.oldpair@';
+export function oldMarks(id) { try { return (S.root.getItem(OLD_KEY + id) || '').split(' ').filter(Boolean); } catch { return []; } }
+export function pairedAnew(id = SEAT) {
+  const v = unpaired(id);
+  if (id && /^[12]\../.test(v) && !v.endsWith('!')) {
+    try { S.root.setItem(OLD_KEY + id, [...oldMarks(id).filter((x) => x.slice(1) !== v.slice(1)), v].slice(-4).join(' ')); } catch { /* blocked */ }
+  }
+  setUnpaired('', id);
+}
+
 // ---------------------------------------------------------------- this seat page's Home Screen identity
 /** The Agent's name on the icon ("Agent J · Father@TB") and this seat's passkey (credential id) for the installed app. */
 export function setInstallHints({ name, pk } = {}) {

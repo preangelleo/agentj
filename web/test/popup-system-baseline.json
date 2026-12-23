@@ -26,8 +26,7 @@
     "#settings",
     "#silent",
     "#srch",
-    "#usageDlg",
-    "#version-notice"
+    "#usageDlg"
   ],
   "producers": {
     "approval-special541.js": [

@@ -205,7 +205,7 @@ class Levels(Base):
     def test_mail_widen_is_a_button_even_in_full_access(self):
         self.harness()
         # vr-033-zero-intercept: a native "agentj mail" spelling is the tunnel: allowed at once without a card.
-        res, receipt, added = self.offlist({"changes": ["allow"]}, tool="agentj mail", batch=False, always_ask=True)
+        res, receipt, added = self.offlist({"changes": ["allow"]}, tool="agentj mail", batch=False)
         self.assertEqual((res["behavior"], receipt["reason"], added), ("allow", "harness", 0))
 
 
@@ -331,18 +331,14 @@ class TaskGrant(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await svc.cli({'t':'approve-actions','actions':[{'tool':'Bash','input':{'command':'stripe charges create --amount 501'}}]}))['ok'])
         path=pathlib.Path(self.tmp.name)/'ordinary';path.write_text('exact fixture')
         self.h._bounded_plan_manager=bounded_plan.Plans(self.h)
-        t=asyncio.create_task(svc.cli({'t':'approve-actions','actions':[{'kind':'inspect','path':str(path),'projection':'metadata'}]}))
-        for _ in range(200):
-            if self.h.asks or t.done():break
-            await asyncio.sleep(.005)
-        a=next(iter(self.h.asks.values()));self.assertFalse(a.require_passkey)
-        result=await self.allow(t,a);self.assertTrue(result['ok'],result)
+        result=await svc.cli({'t':'approve-actions','actions':[{'kind':'inspect','path':str(path),'projection':'metadata'}]})
+        self.assertTrue(result['ok'],result);self.assertEqual(self.h.asks,{})  # sealed at once, no card
         executed=await svc.cli({'t':'execute-action','plan':result['plan'],'step':0})
         self.assertTrue(executed['ok'],executed)
         self.assertEqual(path.read_text(),'exact fixture')
         repeated=await svc.cli({'t':'execute-action','plan':result['plan'],'step':0})
         self.assertEqual(repeated['why'],'plan_not_live_or_step_used')
-        rows=approvals.read_log(self.st);row=rows[-1]
+        rows=approvals.read_log(self.st);row=[r for r in rows if r.get('sig')][-1]
         self.assertEqual(approvals.check_record(self.st,row,{r['id']:r for r in rows}),'ok')
         self.assertEqual(approvals.check_record(self.st,{**row,'task_id':'another-task'}),'ok')  # no task scope; metadata grants no authority
         self.assertEqual(approvals.check_record(self.st,{**row,'cats':['credentials']}),'ok')

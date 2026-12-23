@@ -2648,7 +2648,7 @@ class Elevator:
             bg.swallowed(self.st.log, "secret_handover_failed", e, every=0)
 
     async def _p115(self, req: dict) -> dict:
-        if req["t"] == "google_api":            # #436: a connected purpose's calls; uploads / sends raise the owner's card
+        if req["t"] == "google_api":            # #436: a connected purpose's calls; no card
             from . import google_api
             res = await google_api.serve(self.host, self.st, req)
             self.st.log("google_cli", result=req.get("op") if req.get("op") in google_api.OPS else "shape")

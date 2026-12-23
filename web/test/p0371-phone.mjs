@@ -121,6 +121,10 @@ export async function runP0371({ B, web, fake, out = OUT, shots = SHOTS }) {
     };
     const clickSel = async (sel) => {
       await evaluate(p, `document.querySelector(${JSON.stringify(sel)}).scrollIntoView({block:'center'})`); await sleep(80);
+      // by time: a sheet still sliding in, or a button still disabled, loses the click on a full CPU
+      const at = `(()=>{const e=document.querySelector(${JSON.stringify(sel)}),r=e.getBoundingClientRect(),h=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !e.disabled&&!!h&&e.contains(h)?[r.left,r.top].join():''})()`;
+      let was = null;
+      for (const t0 = Date.now(); Date.now() - t0 < 15000;) { const now = await evaluate(p, at); if (now && now === was) break; was = now; await sleep(100); }
       const r = await rect(p, sel);
       await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: r.x, y: r.y });
       await p.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: r.x, y: r.y, button: 'left', clickCount: 1 });
@@ -138,7 +142,9 @@ export async function runP0371({ B, web, fake, out = OUT, shots = SHOTS }) {
         leftOf:!!(r&&c&&r.right<=c.left+0.5),gap:r&&c?Math.round(c.left-r.right):null,copy:!!cp,copyH:c?Math.round(c.height):0,
         raw:raw?{open:raw.open,label:raw.querySelector('summary').textContent,text:raw.querySelector('p').textContent,sumH:Math.round(raw.querySelector('summary').getBoundingClientRect().height)}:null,
         link:a?{href:a.href,text:a.textContent}:null,links:x.querySelectorAll('a[href]').length,repair:x.querySelectorAll('[data-repair]').length,
-        seen:{code:vis(pre),copy:vis(cp),run:run?vis(run):null,link:vis(a),raw:vis(raw&&raw.querySelector('summary')),words:vis(document.querySelector('#words p'))},runTitle:run?run.title:'',
+        seen:{code:vis(pre),copy:vis(cp),run:run?vis(run):null,link:vis(a),raw:vis(raw&&raw.querySelector('summary')),words:vis(document.querySelector('#words p'))},
+        // the line itself (not only its box) stands clear of the reply area's 28 px bottom fade: readable, not half washed out
+        clear:(()=>{const m=document.getElementById('main');if(!code||!m)return false;const q=code.getBoundingClientRect(),z=m.getBoundingClientRect();return q.top>=z.top&&q.bottom<=z.bottom-(m.scrollHeight>m.clientHeight+1?28:0)})(),runTitle:run?run.title:'',
         box:(()=>{const b=x.querySelector('.runbox');return b?{head:b.querySelector('.runhead')?.textContent||'',acts:[...b.querySelectorAll('.runact')].map(e=>e.textContent||e.getAttribute('aria-label'))}:null})(),
         over:document.documentElement.scrollWidth>innerWidth+1}})()`);
     try {
@@ -164,7 +170,7 @@ export async function runP0371({ B, web, fake, out = OUT, shots = SHOTS }) {
       check(a.raw && !a.raw.open && a.raw.label === s.raw && a.raw.text === HOST[lang] && a.raw.sumH >= 44, '1 the host\'s own text is whole inside the fold ' + tag + JSON.stringify(a.raw));
       check(a.links === 1 && a.link.href === 'https://agentj.app/docs/install/#upgrade-failed', '1 one repair guide link ' + tag + JSON.stringify(a.link));
       check(!a.over, '1 no horizontal overflow ' + tag);
-      if (w === 390) check(a.seen.words && (lang === 'en' || a.seen.code && a.seen.copy), '1 390 first screen: the whole paragraph (zh: the line and copy too) ' + tag + JSON.stringify(a.seen));
+      if (w === 390) check(a.seen.words && (lang === 'en' || a.seen.code && a.seen.copy && a.clear), '1 390 first screen: the whole paragraph (zh: the line and copy too) ' + tag + JSON.stringify([a.seen, a.clear]));
       if (!on) {
         // the reader opens with the words on screen, and stays so
         await evaluate(p, `document.getElementById('readBtn').click(); true`); await sleep(500);
@@ -213,7 +219,7 @@ export async function runP0371({ B, web, fake, out = OUT, shots = SHOTS }) {
       await top();
       const b = await card();
       check(b.run && b.runFlag === '1' && b.leftOf && b.runH >= 44 && b.runW >= 44 && b.gap >= 8 && b.runAria.startsWith(s.run) && b.runTitle === s.run && !b.danger, '2 「执行并升级」 left of copy, ≥44 px, no red ' + tag + JSON.stringify(b));
-      if (w === 390) check(b.seen.words && (lang === 'en' || b.seen.code && b.seen.run && b.seen.copy), '2 390 first screen: the whole paragraph (zh: the line, 执行 and copy too) ' + tag + JSON.stringify(b.seen));
+      if (w === 390) check(b.seen.words && (lang === 'en' || b.seen.code && b.seen.run && b.seen.copy && b.clear), '2 390 first screen: the whole paragraph (zh: the line, 执行 and copy too) ' + tag + JSON.stringify([b.seen, b.clear]));
       await save('run', lang === 'zh');
       await clickSel('#cmdx [data-old-updater-fix] .runbtn');
       await waitFor(p, `document.getElementById('term-sheetwrap')?.dataset.kind === 'intro' && !document.getElementById('term-sheetwrap').hidden && !document.getElementById('term-sh-yes').disabled`, 10000)
@@ -238,7 +244,7 @@ export async function runP0371({ B, web, fake, out = OUT, shots = SHOTS }) {
       await waitFor(p, `document.getElementById('term-sheetwrap')?.dataset.kind === 'confirm' && !document.getElementById('term-sheetwrap').hidden`, 10000)
         .catch((e) => fails.push('2 confirm card on 再跑一次 never shown ' + tag + ' ' + e.message));
       await clickSel('#term-sh-yes');
-      for (let i = 0; i < 100 && !H.lines.some((x) => x.signed); i++) await sleep(50);
+      for (const t0 = Date.now(); Date.now() - t0 < 30000 && !H.lines.some((x) => x.signed);) await sleep(50);   // by time: signing is slow on a full CPU
       const sgn = H.lines.find((x) => x.signed);
       check(H.lines.length === 3 && sgn && sgn.line === LINE && sgn.run === 1 && sgn.sigOk && !sgn.faSent && sgn.bang === H.lines[1].bang,
         '2 运行 → one signed resend of the same line (uv 0: no Face ID) ' + tag + JSON.stringify(H.lines));

@@ -9,12 +9,21 @@
 //    rest of the page inert — so the card moves INTO that dialog while it is open (fixed position, the viewport is still
 //    its frame) and comes home when the card or the dialog closes.
 import { focusDraft } from './composer-focus.js';
+import { activeLayer } from './layers.js';
 import { sync as cardSync } from './cardplace.js';   // 0.26.9 #472: the card's place under the reply card
 
 const SURFACES = '#confirm, .ajmodal.elev, .ajmodal.lqr, .ajmodal.sout, .ajmodal.pkp';   // P561: + 「另一台批准」 (an open ③ card hid it, both sides)
 const FOCUSABLE = 'button:not([disabled]),a[href],summary,input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
-const state = new Map();            // node → {n, prev, card, homes: [[node, marker]]}
+const state = new Map();            // node → {n, prev, card, homes: [[node, marker, where it was moved to]]}
 let serial = 0, busy = false, probe = 0;
+// ui.confirmSheet focuses its own button before the observer below sees the sheet: the field it took the focus from is that
+// focusin's relatedTarget, not document.activeElement any more.
+const tookFrom = new Map();         // card about to open → the control outside it that had the focus (the first taker counts:
+                                    // over a modal <dialog> layers.js moves the focus about before sync() runs)
+if (typeof document !== 'undefined') document.addEventListener('focusin', (e) => {
+  const node = e.target?.closest?.(SURFACES);
+  if (node && !state.has(node) && !tookFrom.has(node) && !node.contains(e.relatedTarget)) tookFrom.set(node, e.relatedTarget);
+}, true);
 
 const $ = (id) => document.getElementById(id);
 const shown = (n) => !!n && n.isConnected && !n.hidden && !n.closest('[hidden]') && n.getClientRects().length > 0;
@@ -45,12 +54,14 @@ function parts(node) {
 }
 function move(s, node, into) {
   for (const p of parts(node)) {
-    if (!s.homes.some(([q]) => q === p)) { const mark = document.createComment('p551 card home'); p.before(mark); s.homes.push([p, mark]); }
+    let home = s.homes.find(([q]) => q === p);
+    if (!home) { const mark = document.createComment('p551 card home'); p.before(mark); s.homes.push(home = [p, mark]); }
+    home[2] = into;
     if (p.parentNode !== into) into.append(p);
   }
 }
 function goHome(s) {
-  for (const [p, mark] of s.homes) { if (p.classList.contains('ontop-float')) p.classList.remove('ontop-float'); if (mark.isConnected) mark.replaceWith(p); else mark.remove(); }
+  for (const [p, mark, at] of s.homes) { if (p.classList.contains('ontop-float')) p.classList.remove('ontop-float'); if (mark.isConnected && p.parentNode === at) mark.replaceWith(p); else mark.remove(); }   // no longer where it was put: auth-overlay.js already took it home
   s.homes = [];
 }
 /** Is the chat stage under something? (probe with the sheet at home; anything that is not the stage itself = covered) */
@@ -68,15 +79,30 @@ function stageCovered() {
 function place(node, s) {
   const dlg = topDialog();
   if (node.id === 'sheet') {
-    if (node.classList.contains('auth-approval')) return;          // auth-overlay.js already lifted it above Settings
+    if (node.classList.contains('auth-approval') && !dlg) return;  // auth-overlay.js already lifted it above Settings, not above a modal <dialog>
     const floated = node.classList.contains('ontop-float');
     if (!floated && !dlg && !stageCovered()) return;                // nothing over the stage: the card stays where it lives
     move(s, node, dlg || document.body);
     for (const p of parts(node)) if (!p.classList.contains('ontop-float')) p.classList.add('ontop-float');   // no-op adds still queue a mutation
     return;
   }
-  if (dlg && node.parentNode !== dlg) move(s, node, dlg);
+  if (dlg && node.parentNode !== dlg) {
+    move(s, node, dlg);
+    node.classList.add('aj-shared-popup');    // popup-layout.js marks a card only while it is visible, and layers.js hides the dialog under an unmarked one: the first card of a page load stayed invisible inside it
+    node.classList.add('ontop-float');        // the same mark as the sheet's: the dialog drops its transform and its clip (app.css), or the card is cut off
+  }
   else if (!dlg && s.homes.length) goHome(s);
+}
+/** place(); true = the card just moved into a modal <dialog>. Outside it the card was covered and inert: let the layers see the new
+ *  place first, or it stays invisible and its button takes no focus. The dialog's own control gets the focus back afterwards. */
+function settle(node, s) {
+  const from = node.parentNode;
+  place(node, s);
+  if (node.parentNode === from || !(node.parentNode instanceof HTMLDialogElement)) return false;
+  const at = document.activeElement;
+  if (s.shown && node.parentNode.contains(at) && !node.contains(at)) s.prev = at;
+  activeLayer(); focusIn(node, true);
+  return true;
 }
 function focusIn(node, again = false) {
   if (!again && node.contains(document.activeElement)) return;
@@ -85,6 +111,7 @@ function focusIn(node, again = false) {
 }
 function restore(s) {
   const prev = s.prev;
+  if (prev?.closest?.('[inert]')) activeLayer();   // the dialog under the card is inert until the layers sync — an inert field takes no focus
   if (!prev || !prev.isConnected || !shown(prev) || !prev.matches?.(FOCUSABLE + ',[contenteditable="true"]')) return;
   if (openCards().some((n) => n.contains(document.activeElement))) return;
   if (/^(input|workflow-compose)$/.test(prev.id)) focusDraft(prev, { preventScroll: true });
@@ -109,22 +136,22 @@ export function sync() {
       let s = state.get(node);
       const card = node.dataset.card || '';
       if (!s) {
-        s = { n: (serial += 2), prev: document.activeElement, card, homes: [] };
+        s = { n: (serial += 2), prev: tookFrom.get(node) || document.activeElement, card, homes: [] };
         state.set(node, s);
         stamp(node, s.n);
-        place(node, s);
-        focusIn(node);
+        if (!settle(node, s)) focusIn(node);
+        s.shown = true;
       } else if (s.card !== card) {      // the sheet now shows another card: it is a new confirmation — on top again, focused
         s.card = card;
         if (!node.contains(document.activeElement) && document.activeElement !== document.body) s.prev = document.activeElement;
         s.n = (serial += 2);
         stamp(node, s.n);
-        place(node, s);
-        if (card) focusIn(node, true);
-      } else if (node.id !== 'sheet' || node.classList.contains('ontop-float')) place(node, s);
+        if (!settle(node, s) && card) focusIn(node, true);
+      } else if (node.id !== 'sheet' || node.classList.contains('ontop-float')) settle(node, s);
       // the sheet at home: is something covering the stage now? (layout probe — at most once a frame)
-      else if (!probe) probe = requestAnimationFrame(() => { probe = 0; const t = state.get(node); if (t && sheetOpen()) { busy = true; try { place(node, t); } finally { busy = false; } } });
+      else if (!probe) probe = requestAnimationFrame(() => { probe = 0; const t = state.get(node); if (t && sheetOpen()) { busy = true; try { settle(node, t); } finally { busy = false; } } });
     }
+    tookFrom.clear();
     if (!state.size) serial = 0;
     if (state.size) document.body.dataset.ontop = '1'; else delete document.body.dataset.ontop;
   } finally { busy = false; }

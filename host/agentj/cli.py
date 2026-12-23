@@ -873,6 +873,10 @@ def cmd_passphrase(a) -> None:
             if res is None:
                 st.remove_device(did)
         gate.reset(st)
+        from . import seat_transfer
+        with contextlib.suppress(Exception):     # serve may not run; when this does not work, serve asks again later
+            if said := seat_transfer.after_move(st, seat_transfer.drop_stale(st)):
+                print(said, flush=True)
         print("✓ 已重置，所有手机都已解除配对。运行 `agentj pair` 重新配对：它会先请你设一个新的遥控器配对密码。/ Reset: every "
               "phone is unpaired. Run `agentj pair` to pair again; it asks you to choose a new remote pairing password first.")
     else:
@@ -1251,6 +1255,9 @@ def cmd_revoke(a) -> None:
     if not res.get("ok"):
         sys.exit(f"没有这台设备：{a.device}（`agentj devices` 查看）")
     print(f"已吊销 {a.device}，断开了 {res.get('closed', 0)} 个连接。")
+    from . import seat_transfer
+    if said := seat_transfer.after_move(st):
+        print(said)
 
 
 def cmd_send(a) -> None:
@@ -1742,6 +1749,20 @@ def _already_linked(link: dict) -> str:
             "Paired phones normally stay paired; first read \"First check\" at the top of https://agentj.app/install.md.")
 
 
+def _say_down(st: State) -> None:
+    """Binding works without serve (first install), so this only tells."""
+    try:
+        s = names.ctl_call(st, {"cmd": "status"}, 3)
+    except names.ServeBusy:
+        return
+    if s is None or s.get("agent_status") == "down":
+        print(f"! Agent 现在没在运行，等在这里不会让它恢复。请另开终端运行 {RECONNECT_HINT}（没装后台服务：agentj service install）。"
+              "下面的绑定码照常可用；不绑定就按 Ctrl-C。\n"
+              f"! The Agent is not running and waiting here will not bring it back. In another terminal run {RECONNECT_HINT} "
+              "(no background service yet: agentj service install). The code below still works; Ctrl-C if you are not binding.",
+              flush=True)
+
+
 def cmd_login(a) -> None:
     st = State()
     _need_init(st)
@@ -1749,6 +1770,11 @@ def cmd_login(a) -> None:
     link = cloud.read_cloud(st)
     if link:
         sys.exit(_already_linked(link))
+    left = _leave_seat(st, again=True)                   # an unlink that was cut short: the old seat first, then the new one
+    if left and not _left(left):
+        sys.exit("✗ 没有登录：这台主机上一次解绑还没完成，原因见上面。先运行 `agentj unlink` 把它做完，再登录。设置码没有用掉。\n"
+                 "✗ Not logged in: the last unlink of this computer is not finished, see above. Finish it with `agentj unlink`, then log in. "
+                 "The setup code is still unused.")
     if a.seat is not None or a.seat_file or getattr(a, "install_code_file", None):
         _seat_login(st, a)
         return
@@ -1761,6 +1787,8 @@ def cmd_login(a) -> None:
         app = cloud.app_url(st)
     except cloud.CloudError:
         sys.exit("拒绝：服务器地址必须是 https://（http:// 只允许 127.0.0.1 / localhost）/ refused: the server address must be https://")
+
+    _say_down(st)
 
     def show(lg: dict) -> None:
         mins = max(1, lg["expires_in"] // 60)
@@ -1984,45 +2012,272 @@ def cmd_report(a) -> None:
         sys.exit(f"上报失败（{res.status}）")
 
 
+UNLINK_WHY = {
+    "network": ("现在连不上 Agent J 服务器，拿不到最新的吊销记录。检查网络，过一会儿再运行 `agentj unlink`",
+                "the Agent J server cannot be reached for the latest revocations. Check the network and run `agentj unlink` again later"),
+    "refused": ("Agent J 服务器这次没有给出可用的吊销记录。过一会儿再运行 `agentj unlink`；一直这样请联系客服",
+                "the Agent J server gave no usable revocation record this time. Run `agentj unlink` again later; contact support if it goes on"),
+    "not_bound": ("账户页那边已经把这台Agent J 主机移除了，所以拿不到吊销记录。先用 `agentj devices` 看看遥控器，不认识或已经吊销的用 "
+                  "`agentj revoke` 移除，再带下面的参数运行",
+                  "the account page has already removed this Agent J host, so there is no revocation record to read. Check the remotes with "
+                  "`agentj devices`, remove any that you do not know or have revoked with `agentj revoke`, then use the option below"),
+    "changed": ("账号在确认期间变了。再运行一次 `agentj unlink`", "the account changed meanwhile. Run `agentj unlink` again"),
+    "old_serve": ("后台运行的 Agent J 还是旧版本，不会做这一步。运行 `agentj service restart` 后再试",
+                  "the Agent J in the background is an older version that cannot do this. Run `agentj service restart`, then try again"),
+    "disk": ("吊销记录还没写进磁盘，磁盘太慢或卡住了。过一会儿再运行 `agentj unlink`",
+             "the revocations are not on the disk yet: it is very slow or stuck. Run `agentj unlink` again later"),
+    "no_answer": ("后台运行的 Agent J 没有回答。用 `agentj service status` 看看它是否在运行，再运行 `agentj unlink`",
+                  "the Agent J in the background did not answer. Check `agentj service status`, then run `agentj unlink` again"),
+}
+
+
+def _sync_before_unlink(st: State, link: dict) -> bool:
+    """The running serve takes over the account page's latest revocations (P490). False = the account page had already unbound
+    the seat, and serve did what that means. Anything else that is not a full success ends here: still linked (remotes that were revoked may be gone)."""
+    try:
+        r = names.ctl_call(st, {"cmd": "revocation_sync", "host_id": link["host_id"]}, 60)
+    except names.ServeBusy:
+        r = None
+    if r and r.get("ok") is True:
+        return True
+    if r and r.get("unbound") is True:
+        return False
+    why = "no_answer" if not r else "old_serve" if r.get("error") == "unknown command" else str(r.get("why"))
+    if why in ("revocation_unowned", "revocation_capacity"):
+        from .relaydiag import TEXT
+        zh, en = TEXT[why]
+    else:
+        zh, en = UNLINK_WHY.get(why, UNLINK_WHY["refused"])
+    from .credential_revoke import REFUSED_LIST
+    gone_zh, gone_en = ("；已被吊销的遥控器仍会移除", "; remotes that were already revoked are still removed"
+                        ) if why in (*REFUSED_LIST, "disk") else ("", "")      # only when the account page did give its list
+    sys.exit(f"✗ 没有解绑：解绑前要先同步一次账户页的吊销记录，这一步没成功。账号没变{gone_zh}。\n  原因和下一步：{zh}。\n"
+             "  如果你确定要跳过：`agentj unlink --skip-revocation-sync`。风险：账户页刚吊销、这台主机还没收到的遥控器，换席位后可能重新连上。\n"
+             f"✗ Not unlinked: the account page's revocations have to be synced first, and that did not succeed. The account is unchanged{gone_en}.\n"
+             f"  Why, and what to do: {en}.\n"
+             "  To skip it anyway: `agentj unlink --skip-revocation-sync`. Risk: a remote that was just revoked on the account page, and that "
+             "this host has not heard of yet, may connect again on the next seat.")
+
+
+def _set_damaged_list_aside(st: State) -> None:
+    """A list of remotes that cannot be read lets nobody in, and an unfinished unlink could never end: kept for support, and said."""
+    with st.devices_lock():
+        try:
+            if isinstance(json.loads(st.devices_path.read_text()), dict):
+                return
+        except FileNotFoundError:                       # power lost between the two steps below
+            st.write_private(st.devices_path, b"{}")
+            return
+        except (ValueError, RecursionError):
+            pass
+        kept = st.devices_path.with_name(f"{st.devices_path.name}.damaged-{time.time_ns()}")
+        st.devices_path.rename(kept)
+        st.write_private(st.devices_path, b"{}")        # the revocation sync, and so the relay, needs one
+    print(f"! 遥控器名单损坏，读不出来，已另存为 {kept}；所有遥控器都要重新配对。\n"
+          f"! The list of remotes is damaged and cannot be read; it was kept as {kept}. Every remote has to be paired again.")
+
+
+def _forget_remotes(st: State) -> int:
+    """The seat was unbound on the account page: no paired remote stays, as in serve.seat_unbound."""
+    gone = [d for d in list(st.devices()) if st.remove_device(d)] if cloud.read_cloud(st) is None else []
+    _close_removed(st, gone)
+    st.log("seat_unbound", count=len(gone))
+    return len(gone)
+
+
+def _close_removed(st: State, gone: list) -> None:
+    """Their records are gone and no frame of theirs is accepted; a running serve also ends what is still open for them."""
+    if gone:
+        _ctl_quiet(st, {"cmd": "devices_removed", "devices": gone})
+
+
+def _say_given_up(slug: str) -> None:
+    """The owner went on without the account page: what is true there now, and what this host will not hear any more."""
+    print(f"旧账号 {slug} 那边没有收到通知，它的账号页面可能仍显示这台Agent J 主机、仍占着席位：请账号管理员在那里把它移除。"
+          "移除之前，不能用同一个账号后台给这台主机绑新席位；换到别的服务器不受影响。之后在旧账号页面做的吊销，这台主机收不到；"
+          "如果那边其实已经先解绑了这个席位，旧遥控器也可能还留着：要移除的遥控器，请在这台主机上用 `agentj devices` 核对、用 `agentj revoke` 移除。\n"
+          f"The old account {slug} was not told: its page may still show this Agent J host and count its seat. Ask an account admin to remove "
+          "it there. Until then the same account dashboard cannot give this host a new seat; another server can. This host will not hear of "
+          "revocations made on the old account's page from now on, and if that page had already unbound this seat, old remotes may still be "
+          "here: check `agentj devices` here and remove a remote with `agentj revoke`.")
+
+
+def _leave_seat(st: State, *, again: bool, final: bool = False) -> dict | None:
+    """Tell the account page about the seat this host was unlinked from, and say how it went. again = an earlier run began it, so
+    the account page may have revoked more since: that is taken over first, or nothing is sent. final = the owner chose, with a
+    fresh verification, not to depend on the account page: tried once, and done in any case."""
+    from . import seat_leave
+    p = seat_leave.pending(st)
+    if p is None:
+        return None
+    r, n = {"status": "fail", "http": "error"}, None
+
+    def gone() -> None:
+        nonlocal n, r
+        r = {"status": "unfinished"}                      # the account page ended the seat: kept until every remote is gone
+        n = _forget_remotes(st)
+    try:
+        _set_damaged_list_aside(st)
+        if again and not p.get("ended"):
+            from . import credential_revoke
+            r = {"status": "unsynced"}
+            credential_revoke.before_leaving(st, p, lambda ids: _close_removed(st, ids))
+        r = {"status": "fail", "http": "error"}
+        done = seat_leave.finish(st, gone)
+        r = done or {"status": "left"}                    # None: another run has just finished it
+    except (Exception, KeyboardInterrupt) as e:          # the local record is gone: say what is left to do
+        st.log("seat_leave", result="error", exception_type=type(e).__name__)
+        if (seat_leave.pending(st) or {}).get("ended"):  # wherever it stopped: the cloud has answered
+            r = {"status": "unfinished"}
+    slug = p["tenant"]["slug"]
+    if r["status"] == "left":
+        print(f"已经把这台Agent J 主机移出账号 {slug} / the Agent J host was taken out of the account {slug}.")
+    elif r["status"] == "not_found":
+        print(f"这台Agent J 主机已经不在账号 {slug} 的席位里了 / the Agent J host is no longer in a seat of the account {slug}.")
+        print(f"账户页已经先解绑了这个席位，所以这台主机上的 {n} 个遥控器也移除了；聊天记录都在，换席位后请重新配对 / The account page had "
+              f"unbound this seat first, so {n} remote(s) were removed here as well. Chats are kept; pair again on the next seat.")
+    elif r["status"] == "unfinished":
+        print(f"✗ 账户页已经先解绑了账号 {slug} 的这个席位，但这台主机上的遥控器没有清理完。检查磁盘空间和目录权限，再运行一次 `agentj unlink`；"
+              "清理完之前不能登录新席位。\n"
+              f"✗ The account page had unbound this seat of {slug} first, but the remotes of this host are not all removed yet. Check the free "
+              "disk space and the folder's permissions, then run `agentj unlink` again; no new seat can be used before that.")
+    else:
+        if final:
+            seat_leave.give_up(st, p)
+            _say_given_up(slug)
+            return {"status": "given_up"}
+        why = {"rate_limited": "太频繁，稍后再试 / rate limited",
+               "unsynced": "要先同步账户页的吊销记录，这一步没成功 / the account page's revocations have to be synced first, and that did not succeed",
+               }.get(r["status"], f"连不上或出错（{r.get('http', '')}）")
+        print(f"没能通知账号后台把这台Agent J 主机移出账号 {slug}：{why}。过一会儿再运行一次 `agentj unlink` 就会补发；"
+              "也可以请账号的管理员在账号后台收回这个席位（那样的话，这台主机的遥控器要重新配对）。"
+              " / Could not reach the account dashboard: run `agentj unlink` again later to send it, or ask the account owner to take the seat "
+              "back there (the remotes of this host then have to be paired again).")
+        print("  如果一直这样（比如那台服务器已经停用），主人可以不再等：`agentj unlink --skip-revocation-sync`，验证后就能登录新席位，旧账号那边再请"
+              "管理员移除。风险：账户页刚吊销、这台主机还没收到的遥控器，换席位后可能重新连上。\n  If this goes on (that server is gone, for "
+              "example), the owner can stop waiting: `agentj unlink --skip-revocation-sync`; once verified, a new seat can be used, and an "
+              "account admin removes this host from the old account. Risk: a remote that was just revoked on the account page, and that this "
+              "host has not heard of yet, may connect again on the next seat.")
+    return r
+
+
+def _left(r: dict | None) -> bool:
+    return bool(r) and r["status"] in ("left", "not_found", "given_up")
+
+
+def _say_no_card(st: State) -> None:
+    """The verification card goes to the phone over the relay. Without that link say so at once: the wait itself stays, because
+    the card arrives as soon as the link is back."""
+    from .relaydiag import text
+    try:
+        s = names.ctl_call(st, {"cmd": "status"}, 5)
+    except names.ServeBusy:
+        return
+    if not s or s.get("relay_up") is not False:
+        return
+    last = s.get("relay_last")
+    zh, en = text(last, "zh") or "还在连接", text(last, "en") or "still connecting"
+    print(f"! 手机现在收不到确认卡：这台Agent J 主机没连上中继。原因：{zh}。\n"
+          "  下一步：检查网络，保持这个窗口打开；连上以后，确认卡会自动出现在手机上（最多等 15 分钟）。不想等就按 Ctrl-C，账号和遥控器都不会变。"
+          "一直连不上，请运行 `agentj doctor` 查看原因，再联系客服。\n"
+          f"! Your phone cannot get the confirmation card now: this Agent J host has no relay connection. Why: {en}.\n"
+          "  Next: check the network and keep this window open; the card appears on the phone once the connection is back (15 minutes at "
+          "most). To stop, press Ctrl-C: the account and the remotes stay as they are. If it never connects, run `agentj doctor` for the "
+          "reason, then contact support.", flush=True)
+
+
 def cmd_unlink(a) -> None:
     st = State()
     _need_init(st)
-    from .approval_review import digest
+    from . import seat_leave, unlink_subject
     link = cloud.read_cloud(st)
-    target_sha256 = digest(link)
+    skip = getattr(a, "skip_revocation_sync", False)
+    if link is None and not skip:                        # the owner's yes to that unlink was given; only the message is missing
+        r = _leave_seat(st, again=True)
+        if r:
+            sys.exit(0 if _left(r) else 1)
+    before = unlink_subject.of(st, link or seat_leave.pending(st))
+    _say_no_card(st)
     try:
-        approval = names.ctl_call(st, {"cmd": "uv_security", "command": "agentj unlink", "target_sha256": target_sha256}, 900)
+        approval = names.ctl_call(st, {"cmd": "uv_security", "command": "agentj unlink", "target_sha256": unlink_subject.digest(before),
+                                       **({"skip_revocation_sync": True} if skip else {})}, 900)
     except names.ServeBusy:
         approval = None
-    if not approval or approval.get("ok") is not True:
+    except KeyboardInterrupt:
+        sys.exit("\n已停下，没有解绑，账号没变 / Stopped; not unlinked, the account is unchanged.")
+    moved = bool(approval) and approval.get("error") == "target_changed"
+    if not moved and (not approval or approval.get("ok") is not True):
         sys.exit("主人验证未完成，未解绑账号 / Fresh owner verification unavailable; account unchanged.")
-    if digest(cloud.read_cloud(st)) != target_sha256:
-        sys.exit("账号在确认期间改变，未解绑 / Account changed during approval; nothing unlinked.")
-    slug = link["tenant"]["slug"] if link else "?"
-    left = False
-    if link and link["via"] == "seat":
-        try:
-            r = cloud.seat_leave(st, link["api"])
-        except Exception:                                    # never let the notice keep the local unlink from happening
-            r = {"status": "fail", "http": "error"}
-        left = r["status"] == "left"
-        if left:
-            print(f"已经把这台Agent J 主机移出账号 {slug} / the Agent J host was taken out of the account {slug}.")
-        elif r["status"] == "not_found":
-            print(f"这台Agent J 主机已经不在账号 {slug} 的席位里了 / the Agent J host is no longer in a seat of the account {slug}.")
+    now = unlink_subject.of(st, seat_leave.subject(st))
+    seen = approval.get("changed") or [] if moved else []   # what serve saw, also when it has changed back since
+    changed = [k for k in unlink_subject.NAMES if before[k] != now[k] or k in seen]
+    if changed:
+        sys.exit(unlink_subject.refusal(before, now, changed))
+    if moved:                                               # nothing changed here: serve reads the record in another way
+        sys.exit("后台运行的 Agent J 和命令行版本可能不一致，没能发起主人验证，未解绑账号。运行 `agentj service restart` 后再试 / The Agent J in the "
+                 "background may be another version, so the owner could not be asked; account unchanged. Run `agentj service restart`, "
+                 "then try again.")
+    if skip:
+        print("! 按你的要求没有先同步吊销记录。风险：账户页刚吊销、这台主机还没收到的遥控器，换席位后可能重新连上。请用 `agentj devices` 核对，"
+              "不该在的用 `agentj revoke` 移除。\n! Revocations were not synced first, as you asked. Risk: a remote that was just revoked on the "
+              "account page may connect again on the next seat. Check `agentj devices` and remove it with `agentj revoke`.")
+    if link is None:
+        r = _leave_seat(st, again=False, final=True)     # with the flag and the owner's yes to it: an earlier unlink, unsynced
+        if r:
+            sys.exit(0 if _left(r) else 1)
+        if cloud.delete_cloud(st):
+            st.log("cloud_unlinked")
+            print("已删掉这台Agent J 主机上读不出来的账号记录。请到账号后台把这台Agent J 主机移除 / An unreadable account record was removed "
+                  "here; remove the Agent J host on the account page as well.")
         else:
-            why = {"rate_limited": "太频繁，稍后再试 / rate limited"}.get(r["status"], f"连不上或出错（{r.get('http', '')}）")
-            print(f"没能通知账号后台把这台Agent J 主机移出账号 {slug}：{why}。请账号的管理员在账号后台收回这个席位。"
-                  f" / Could not reach the account dashboard; ask the account owner to take the seat back there.")
-    removed = cloud.delete_cloud(st)
-    if not removed:
-        print("这台Agent J 主机没加到 Agent J 账号里。")
+            print("这台Agent J 主机没加到 Agent J 账号里 / This Agent J host is not in an Agent J account.")
         return
+    slug = link["tenant"]["slug"]
+    if not skip and not _sync_before_unlink(st, link):
+        if st.devices():                                 # serve found this host's own earlier unlink (seat_leave.own)
+            print(f"这台Agent J 主机之前已经自己移出了账号 {slug}，这次删掉了残留的账号记录；遥控器都保留 / This Agent J host had already left "
+                  f"the account {slug} by itself; the leftover account record was removed now. The remotes are kept.")
+            return
+        print(f"账户页已经解绑了账号 {slug} 的这个席位：这台主机上的账号记录和遥控器都已移除，聊天记录都在，换席位后请重新配对 / The account "
+              f"page had already unbound this seat of {slug}: the account record and the remotes were removed here. Chats are kept; pair again "
+              "on the next seat.")
+        return
+    # The local record goes first: once the seat is gone in the cloud, a running serve that still finds the record reads
+    # "not bound" as an unbind on the account page and removes every remote (serve.seat_unbound).
+    seat = link["via"] == "seat"
+    try:
+        try:
+            removed = seat_leave.unlink(st, link)
+        except OSError:
+            if not (skip and seat):
+                raise
+            removed, seat = seat_leave.unlink(st, link, marker=False), False      # no marker: nothing can be sent for it either
+    except OSError as e:
+        sys.exit(f"✗ 没有解绑：写不了这台Agent J 主机的状态目录 {st.root}（{type(e).__name__}）。检查磁盘空间和目录权限，再运行 `agentj unlink`。\n"
+                 f"✗ Not unlinked: the state folder {st.root} of this Agent J host cannot be written ({type(e).__name__}). Check the free disk "
+                 "space and the folder's permissions, then run `agentj unlink` again.")
+    if not removed:
+        sys.exit("账号在确认期间改变，未解绑 / Account changed during approval; nothing unlinked.")
     st.log("cloud_unlinked")
-    if left:
-        print(f"已删掉这台Agent J 主机上的账号记录（账号 {slug}）。")
-    else:
-        print(f"已删掉这台Agent J 主机上的账号记录（账号 {slug}）。账号后台那边，还要在账号后台里把这台Agent J 主机移除。")
+    r = _leave_seat(st, again=False, final=skip) if seat else None
+    print(f"已删掉这台Agent J 主机上的账号记录（账号 {slug}）/ The account record ({slug}) was removed from this Agent J host.")
+    if _left(r):
+        return
+    if r and r["status"] == "unfinished":
+        sys.exit(1)
+    if link["via"] == "seat":
+        if r is None:
+            _say_given_up(slug)
+        else:
+            print("账号后台那边还没收到，这台主机仍占着席位，处理办法见上面 / The account page has not heard of it and this host still counts "
+                  "there; see above.")
+        return
+    print(f"这台主机是用 8 位码加入的，账号后台不会自动知道已经解绑：现在还要在账号后台里把这台Agent J 主机移除（账号 {slug}）。"
+          "从现在起，在那个账号页面上做的吊销，这台主机都收不到，被吊销的遥控器仍能连上：要移除的遥控器，请在这台主机上用 `agentj devices` "
+          "核对、用 `agentj revoke` 移除，再换新席位。\n"
+          "This host was added with an 8-character code, so the account page does not learn that it was unlinked. Remove this Agent J host on "
+          f"the page of the account {slug} now. From now on this host hears of no revocation made on that page, and such a remote can still "
+          "connect: check `agentj devices` here and remove a remote with `agentj revoke` before you use a new seat.")
 
 
 AGENT_LABEL = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode", "kimi": "Kimi Code", "qwen": "Qwen Code", "dsh": "DeepSeek Harness"}
@@ -2724,7 +2979,7 @@ def activity_line(r: dict) -> str:
         "grant_end": f"批量授权结束：{r.get('why', '')}", "estop": f"⛔ 急停{by}", "resume": f"恢复{by}",
         "message_refused": f"急停中，拒收消息{by}：{t}", "mem_rm": f"删除记忆{by} {r.get('label', '')}：{t}",
         "mem_undo": f"恢复记忆{by} {r.get('label', '')}：{t}", "task_on": f"启用定时任务{by} {r.get('id', '')}",
-        "task_off": f"停用定时任务{by} {r.get('id', '')}", "task_run": f"定时任务开始 {r.get('title', r.get('id', ''))}（{r.get('trigger', '')}）",
+        "task_off": f"停用定时任务{by} {r.get('id', '')}", "task_run": f"定时任务开始{by} {r.get('title', r.get('id', ''))}（{r.get('trigger', '')}）",
         "task_done": f"定时任务结束 {r.get('title', r.get('id', ''))}：{r.get('verdict', '')} — {r.get('line', '')}"
                      + ("（只读运行）" if r.get("readonly") else ""),
         "shared": f"共享会话 {r.get('agent', '')} {r.get('ev', '')}：{r.get('reason', '')}",
@@ -3029,15 +3284,16 @@ def cmd_tasks(a) -> None:
             print(f"启用「{e['task']['title']['zh']}」：按 {e['task']['schedule']}（{e['task']['tz']}）自动运行 "
                   f"{'（只读运行）' if e['task']['mode'] == 'research' else ''}；改了 task.json 或 {e['task']['prompt_file']} 就要重新启用。",
                   flush=True)
+        by = tasks.cli_starter(st)
         try:
-            tasks.set_enabled(st, wd, a.id, on, "terminal")
+            tasks.set_enabled(st, wd, a.id, on, by)
         except tasks.TaskError as err:
             sys.exit(f"✗ {err.detail or err.reason}")
         from . import sysmigrate
         if on and sysmigrate.unavailable() is None:      # QA d: never recommend what this host refuses
             print(sysmigrate.hint(a.id, _lang(st)))
-        activity.record(st, "task_on" if on else "task_off", by="终端", id=a.id)
-        st.log("task_on" if on else "task_off", id=a.id)
+        activity.record(st, "task_on" if on else "task_off", by=tasks.starter_text(by), id=a.id)
+        st.log("task_on" if on else "task_off", id=a.id, by=by)
         _ctl_quiet(st, {"cmd": "tasks_changed"})
         print(("✓ 已启用" if on else "✓ 已停用") + f"：{a.id}")
         return
@@ -4096,7 +4352,12 @@ def main(argv=None):
                                    "6 账单处理中，几分钟后重试 billing change in progress, retry in a few minutes · "
                                    "2 本地拒绝 refused locally")
     lo.set_defaults(fn=cmd_login)
-    sub.add_parser("unlink", help="把这台Agent J 主机移出 Agent J 账号（删掉这台Agent J 主机上的账号记录）/ take the Agent J host out of the Agent J account").set_defaults(fn=cmd_unlink)
+    ul = sub.add_parser("unlink", help="把这台Agent J 主机移出 Agent J 账号（删掉这台Agent J 主机上的账号记录）/ take the Agent J host out of the Agent J account")
+    ul.add_argument("--skip-revocation-sync", action="store_true",
+                   help="不先同步账户页的吊销记录就解绑。风险：刚吊销的遥控器换席位后可能重新连上；只在同步一直不成功时由主人自己决定 / unlink "
+                        "without syncing the account page's revocations first. Risk: a remote that was just revoked may connect again on the "
+                        "next seat; the owner's own decision, for when the sync keeps failing")
+    ul.set_defaults(fn=cmd_unlink)
     nw = sub.add_parser("news", help="Daily AI News：每天早上把《Musk + AI 24h》（中文）发到这台 Agent J 主机的使用者自己的邮箱（默认关）："
                                      "status · on · off；还没有邮箱时 email <邮箱> 收验证码、verify <邮箱> <验证码> 确认 / "
                                      "the daily \"Musk + AI 24h\" digest (in Chinese) to the email of this Agent J host's own user "

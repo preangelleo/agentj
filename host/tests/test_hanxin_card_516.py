@@ -35,8 +35,7 @@ class Retry(FixedDelivery):
         res = await retry_in_frame(self, req, os.getpid())
         self.assertTrue(res.get('ok'), res)
         self.assertEqual(res['retry_manifest_sha256'], wm.digest(req['delivery_manifest']))
-        self.assertTrue(self.ask.await_args.kwargs['always_ask'])
-        self.assertTrue(self.ask.await_args.kwargs['require_passkey'])
+        self.assertEqual(set(self.ask.await_args.kwargs), {'batch', '_receipt'})   # an ordinary request, no card options
         sent = await self.service.send(req, os.getpid())
         self.assertTrue(sent.get('ok'), sent)
         self.assertEqual(sent['sent'][1:], self.cc[:2])
@@ -82,7 +81,7 @@ class Retry(FixedDelivery):
             unframed_receipt = {}
             unframed = await asyncio.wait_for(
                 host.ask('agentj mail workflow-retry', {'summary':'exact retry'}, batch=False,
-                         always_ask=True, require_passkey=True, grant_info=True,
+                         require_passkey=True, grant_info=True,
                          _company_proposal=policy_registry.HOST_CARD, _receipt=unframed_receipt),
                 2,
             )
@@ -96,7 +95,7 @@ class Retry(FixedDelivery):
                 with application_ingress.paired(host, session, {'t': 'fixture-workflow-retry'}):
                     framed = await asyncio.wait_for(
                         host.ask('agentj mail workflow-retry', {'summary':'exact retry'}, batch=False,
-                                 always_ask=True, require_passkey=True, grant_info=True,
+                                 require_passkey=True, grant_info=True,
                                  _company_proposal=policy_registry.HOST_CARD, _receipt=framed_receipt),
                         2,
                     )

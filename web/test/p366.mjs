@@ -146,6 +146,10 @@ try {
     await click(p, '#confirm-yes');
     await waitFor(p, `${$(row(HID.once))}?.dataset.state==='revoked'`);
     ok(H.calls.some((c) => c.t === 'hook_set' && c.id === HID.once && c.op === 'revoke') && await evaluate(p, `!!document.querySelector('#hooks-box .whlist--ended ${row(HID.once).split(' ').pop()}')`), '撤销 → hook_set revoke, the row moves to 已结束');
+    // P461 (「ordinary square does not intercept underlying controls」): the 「done」 notice sits over these rows for its 1.8 s and must
+    // let a tap through to the control under it. Asked while it is on screen, at its own centre.
+    await waitFor(p, `[...document.querySelectorAll('#toast.square.on, #notice-fifo.square.on, #toast.circle.on, #notice-fifo.circle.on')].length>0`, 3000);
+    ok(await evaluate(p, `[...document.querySelectorAll('#toast.on:not(.rect), #notice-fifo.on:not(.rect)')].every(n=>{const r=n.getBoundingClientRect(),h=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return r.width>0&&!!h&&!n.contains(h)&&getComputedStyle(n).pointerEvents==='none'})`), 'the result notice never takes the tap of what it covers');
     // ---- 复制地址
     await evaluate(p, `navigator.clipboard.writeText('p366-before')`);
     await click(p, row(HID.stripe) + ' .whcopy');

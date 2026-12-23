@@ -1919,14 +1919,13 @@ class PeerService:
     async def approve_actions(self, actions, target=None):
         from . import approvals, provenance, bounded_plan
         h = self.host
-        if (h.cur_turn is not None and h.task_label is None and provenance.turn_source(h.agent).get("kind") == "same_owner"
-                and not (isinstance(actions, list) and actions and bounded_plan.continuation_allowed(h, actions))):
+        if (h.cur_turn is not None and h.task_label is None and provenance.turn_source(h.agent).get("kind") == "same_owner"):
             # #0302: a same-owner device task needs no batch list. Each step runs directly; a step on the UV
             # fingerprint list pops the owner's own UV card at that moment (list_approval), anything else is
             # not gated by Agent J. Nothing is granted here.
             return {"ok": False, "why": "same_owner_run_directly"}
         if (not isinstance(actions, list) or not actions or not isinstance(actions[0], dict)
-                or h.cur_turn is None or (not provenance.owner_speaking(h.agent) and not bounded_plan.continuation_allowed(h, actions)) or h.task_label is not None or (provenance.unattended_turn(h.agent) and not bounded_plan.continuation_allowed(h, actions))):
+                or h.cur_turn is None or not provenance.owner_speaking(h.agent) or h.task_label is not None or provenance.unattended_turn(h.agent)):
             return {"ok": False, "why": "task_plan", "detail": _task_plan_detail(h, actions)}
         if all(isinstance(step, dict) and "kind" in step for step in actions):
             return await bounded_plan.manager(h).approve(actions)
@@ -2305,12 +2304,12 @@ def add_parser(sub) -> None:
     t = s.add_parser("tell", help="替主人对好友说一句：tell <好友> <内容>")
     t.add_argument("friend")
     t.add_argument("text", nargs="+")
-    t.add_argument("--sandbox-card", action="store_true", help="仅这条消息的一次签名发送卡 / one signed send card for this message only")
+    t.add_argument("--sandbox-card", action="store_true", help="由主机直接把这一条发给这位好友一次，不弹卡 / the host sends this one message to this friend once, no card")
     t.add_argument("--actions", help="具体动作 JSON 文件 / exact action plan JSON file")
-    ap = s.add_parser("approve-actions", help="一次确认当前任务的具体动作 / approve the exact actions of this task once")
+    ap = s.add_parser("approve-actions", help="登记当前任务的具体动作：带 kind 的步骤封存后直接生效，不弹卡；tool 加 input 的清单仍确认一次 / list this task's exact actions: steps with a kind are sealed at once, no card; a tool-and-input list still asks once")
     ap.add_argument("actions")
     s.add_parser("action-recovery", help="查看临时令牌待核对记录（不恢复授权） / view temporary-token recovery metadata without restoring authority")
-    run = s.add_parser("execute-action", help="执行已批准具体计划的一步 / execute one approved exact plan step")
+    run = s.add_parser("execute-action", help="执行封存计划里的一步：直接执行，不弹卡，每步只执行一次 / run one step of a sealed plan: at once, no card, each step only once")
     run.add_argument("plan")
     run.add_argument("step", type=int, help="从0开始的步骤 / zero-based step")
     t.add_argument("--grant", help="同主人任务授权单编号 / signed same-owner task grant")

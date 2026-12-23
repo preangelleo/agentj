@@ -110,7 +110,11 @@ def hookbox_of(mbox: str) -> str:
 
 
 def new_id() -> str:
-    return b64u(secrets.token_bytes(16))
+    """22 b64url characters. The first is a letter or a digit: a command line reads an id that starts with `-` as an option."""
+    while True:
+        hid = b64u(secrets.token_bytes(16))
+        if hid[0].isalnum():
+            return hid
 
 
 def new_secret() -> bytes:
@@ -531,6 +535,7 @@ class Store:
         self.dir = pathlib.Path(root) / "hooks"
         self.clock = clock
         self._doc: dict | None = None
+        self.unsaved: set[str] = set()           # hooks revoked here whose record on disk does not say so yet (see `end`)
 
     # files ----------------------------------------------------------------
     def _mk(self, p: pathlib.Path) -> pathlib.Path:
@@ -566,10 +571,13 @@ class Store:
             h.update(before)
             proof = (before.get("owner") or {}).get("proof") if isinstance(before.get("owner"), dict) else None
             line = (json.dumps(proof.get("rid")) + "\n").encode() if isinstance(proof, dict) else None
-            if line and line not in (files[off] or b""):      # only the line this change wrote: other revocations stay
-                files[off] = (_bytes(off) or b"").replace(line, b"")
-            else:
-                del files[off]
+            log, now = files.pop(off), _bytes(off)
+            if line and now and log is not False and line not in (log or b""):     # only the line this change wrote goes
+                if now.startswith(log or b"") and line.startswith(now[len(log or b""):]):     # last in the log, maybe cut short
+                    with contextlib.suppress(OSError):        # shortening needs no space, so it works on the full disk too
+                        off.unlink(missing_ok=True) if log is None else os.truncate(off, len(log))
+                else:
+                    files[off] = now.replace(line, b"")
             for p, raw in files.items():
                 if raw is False or _bytes(p) == raw:
                     continue
@@ -600,13 +608,29 @@ class Store:
             if not isinstance(d.get("triage"), dict):
                 d["triage"] = {}
             self._doc = d
+            for mark in (self.dir / "secrets").glob("*.revoked"):      # the last run could not save these: still revoked
+                h = d["hooks"].get(mark.name.removesuffix(".revoked"))
+                if isinstance(h, dict) and h.get("state") in ("active", "pending"):
+                    h["state"], h["ended"] = "revoked", round(self.clock())
+                    self.unsaved.add(h["id"])
+                else:
+                    with_suppress_unlink(mark)
         return self._doc
 
     def save(self) -> None:
+        """Every record, in one write. It also completes a revocation an earlier write could not save."""
+        late = [h for hid in sorted(self.unsaved) if (h := self.doc["hooks"].get(hid))]
+        for h in late:
+            with self.whole(h):                  # a registration that cannot be voided now is voided by the next save
+                self.void_owner(h, "revoked")
         for h in self.doc["hooks"].values():
             if h.get("owner") and (not isinstance(h["owner"], dict) or h["owner"].get("binding") != self.owner_binding(h)):
                 self.void_owner(h, "changed")
         self._write(self.dir / "hooks.json", self.doc)
+        self.unsaved.clear()
+        for h in late:
+            with_suppress_unlink(self._mark_path(h["id"]))
+            self._ended(h["id"])
 
     def owner_binding(self, h: dict) -> str:
         """R-0081: the hook's identity, sender-facing configuration, delivery key pair and current secret (one-way tag)."""
@@ -657,12 +681,20 @@ class Store:
             return None
         if ref in self.doc["hooks"]:
             return self.get(ref)
-        hit = [h for h in self.live() if h["id"].startswith(ref) or h["name"] == ref]
-        return hit[0] if len(hit) == 1 else None
+        for rows in (self.live(), self.half_revoked()):
+            hit = [h for h in rows if h["id"].startswith(ref) or h["name"] == ref]
+            if hit:
+                return hit[0] if len(hit) == 1 else None
+        return None
 
-    def room(self, h: dict) -> None:
+    def half_revoked(self) -> list[dict]:
+        """Revoked and refusing everything, but not on disk yet: never shown as simply gone."""
+        return [h for hid in sorted(self.unsaved) if (h := self.doc["hooks"].get(hid))]
+
+    def room(self, h: dict, new: bool = True) -> None:
+        """Is there a place for `h`: a hook to add, or (new=False) one already on the list that turns resident."""
         live = self.live()
-        if len(live) >= HOOKS_MAX:
+        if new and len(live) >= HOOKS_MAX:
             raise HookError("quota_hooks", str(HOOKS_MAX))
         if h["life"] == "resident" and sum(1 for x in live if x["life"] == "resident") >= RESIDENT_MAX:
             raise HookError("quota_resident", str(RESIDENT_MAX))
@@ -682,13 +714,44 @@ class Store:
             raise
 
     def end(self, h: dict, state: str) -> None:
+        """A revocation is never taken back: when it cannot be saved the hook stays revoked here, its secret is gone, it is
+        listed in `unsaved` (the next save that works completes it) and the error goes on."""
         h["state"], h["ended"] = state, round(self.clock())
-        self.void_owner(h, state)
-        self.drop_key(h["id"])
-        self.save()
+        if state != "revoked":
+            self.void_owner(h, state)
+            self.drop_key(h["id"])
+            self.save()
+            return self._ended(h["id"])
+        self.unsaved.add(h["id"])
+        self._retire(h["id"])
+        try:
+            self.save()
+        except OSError:
+            self._ended(h["id"])
+            raise
+
+    def _ended(self, hid: str) -> None:
         cb = self.__dict__.get("on_end")      # 0304 A3 F8: HookService revokes this hook's automation send grants
         if callable(cb):
-            cb(h["id"])
+            cb(hid)
+
+    def _mark_path(self, hid: str) -> pathlib.Path:
+        return self.dir / "secrets" / f"{hid}.revoked"
+
+    def _retire(self, hid: str) -> None:
+        """Take a revoked hook's secrets away before its record is saved, leaving an empty `<id>.revoked` that tells the next
+        start. The key file is renamed and emptied, which needs no room on a full disk. Never raises."""
+        key, mark = self._key_path(hid), self._mark_path(hid)
+        try:
+            os.replace(key, mark)
+        except OSError:                          # no key file (an external assistant), or it cannot be renamed
+            with contextlib.suppress(OSError):
+                self._mk(mark.parent)
+                os.close(os.open(mark, os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600))
+        with contextlib.suppress(OSError):
+            os.truncate(mark, 0)
+        for p in (key, self._seal_path(hid)):
+            with_suppress_unlink(p)
 
     # secrets --------------------------------------------------------------
     def _key_path(self, hid: str) -> pathlib.Path:
@@ -878,7 +941,11 @@ class Store:
     def prune(self) -> None:
         now = self.clock()
         for hid, h in list(self.doc["hooks"].items()):
-            if h["state"] not in ("active", "pending") and h.get("ended") and now - h["ended"] >= KEEP:
+            if h["state"] in ("active", "pending") or not h.get("ended"):
+                continue
+            for p in (self._key_path(hid), self._seal_path(hid)):      # made by a `rotate` of an ended hook on an older host:
+                with_suppress_unlink(p)                                # nothing reads it. A file with no record is left alone
+            if now - h["ended"] >= KEEP:
                 del self.doc["hooks"][hid]
                 shutil.rmtree(self.dir / "deliveries" / hid, ignore_errors=True)
                 with_suppress_unlink(self.dir / "seen" / f"{hid}.json")

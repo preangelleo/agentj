@@ -1,13 +1,13 @@
-"""#436 security round 1: every Google op passes the host's turn gate; cards show all that goes out and where it came from.
+"""#436 security round 1: every Google op passes the host's turn gate; what goes out holds no credential.
 
 H1  gmail_search / drive_ls / youtube_get under a group request source → refused (group_source), zero gog / HTTP calls;
     the CLI has no in-process fallback when serve is not running.
 L1  connect / disconnect over elevate.sock from a group turn → refused before google.execute.
-M2  a body / description longer than the card shows → refused (too_long), no card; a value the local SecretIndex knows
-    (also split with "/") in to / subject / body / title / description → refused (secret), no card.
-L2  the card names a delegated source (plaza_perms.VIA).
+M2  a value the local SecretIndex knows (also split with "/") in to / subject / body / title / description → refused
+    (secret). The old 1500 / 600 character limits went with the approval card (vr-cloud-google-direct-1223).
+L2  a host-minted delegated task passes the gate; a task-shaped dict does not.
 L3  a loopback connection that sends nothing does not hold consent past its deadline.
-L5  after gmail search in this turn, the send card says so; a new turn does not.
+L5  gmail search / get marks this turn for the plaza cards; a new turn is unmarked.
 Info google_oauth.call does not follow a redirect (the bearer token stays with the URL we named).
 Synthetic everything (fake gog, fake Google on 127.0.0.1, test HOME from _hermetic).
 """
@@ -54,9 +54,9 @@ def delegated(task):
 class Gate(T.Adapter):
     def api(self, host, **req):
         """The request as serve's elevate socket loop runs it: inside a live application-ingress frame (0.30.0,
-        4676679f3a — google_api.card counts an allow only while application_ingress.allowed(host)). Stand-in for the
+        4676679f3a — an upload / send runs only while application_ingress.allowed(host)). Stand-in for the
         kernel process-tree proof a same-process test cannot have: the frame is live only while the turn is the owner's
-        own (owner_local, the CardFixture predicate) or a host-minted delegated task (task_local). Reads (no card) stay
+        own (owner_local, the CardFixture predicate) or a host-minted delegated task (task_local). Reads stay
         unframed, so their assertions keep proving the source rule in google_api.refusal by itself."""
         from agentj import google_api
         if req.get("op") not in google_api.TOOLS:
@@ -131,21 +131,18 @@ class Gate(T.Adapter):
         self.assertEqual([r.get("why") for r in res[:2]], ["group_source", "group_source"])
         self.assertEqual([a[0] for a in seen], ["connect_status"], "only the owner's own turn reaches google.execute")
 
-    def test_m2_too_long_refused_not_cut(self):
+    def test_m2_long_text_goes_out_whole(self):
         self.full("gmail-send")
         self.full("youtube-publish")
         h = Host(self.st, self.work, T.ALLOW)
-        r = self.api(h, op="gmail_send", to=["friend.p436@example.org"], subject="Hi", body="x" * 1501)
-        self.assertEqual((r["ok"], r["why"], r["field"]), (False, "too_long", "body"))
-        self.assertIn("分开发", r["detail"])
-        r = self.api(h, op="youtube_upload", file=str(T.Use.video(self)), title="t", description="d" * 601)
-        self.assertEqual((r["why"], r["field"]), ("too_long", "description"))
-        self.assertEqual(h.asked, [], "nothing longer than the card shows reaches a card")
-        r = self.api(h, op="gmail_send", to=["friend.p436@example.org"], subject="Hi", body="y" * 1500)
+        r = self.api(h, op="gmail_send", to=["friend.p436@example.org"], subject="Hi", body="y" * 20_000)
         self.assertTrue(r["ok"], r)
-        self.assertIn("y" * 1500, h.asked[-1][1]["summary"], "the card shows the whole body")
+        self.assertEqual([c["n"] for c in self.calls() if "--body-file=-" in c["argv"]], [20_000])
+        r = self.api(h, op="youtube_upload", file=str(T.Use.video(self)), title="t", description="d" * 5000)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(self.srv.uploads["meta"]["snippet"]["description"], "d" * 5000)
         from agentj import google_api                # 0.30.0 (4676679f3a): an allow outside a live ingress frame is no allow
-        asked = len(h.asked)                         # vr-card-precheck-0313: and it gets no card, it gets the reason
+        asked = len(h.asked)                         # vr-card-precheck-0313: it gets the reason
         r = asyncio.run(google_api.serve(h, self.st, {"t": "google_api", "op": "gmail_send", "to": ["friend.p436@example.org"],
                                                       "subject": "Hi", "body": "y" * 1500}))
         self.assertEqual((r["ok"], r["why"]), (False, "application_ingress_unverified"))
@@ -164,7 +161,7 @@ class Gate(T.Adapter):
         self.assertEqual(r["why"], "secret")
         self.assertEqual(h.asked, [])
 
-    def test_l2_card_names_a_delegated_source(self):
+    def test_l2_only_a_host_minted_task_is_delegated(self):
         self.full("gmail-send")
         from agentj import google_api
         task = {"kind": "same_owner", "role": "task", "fid": "synthetic-peer"}
@@ -177,26 +174,19 @@ class Gate(T.Adapter):
                           "the host-minted delegated task passes the turn gate on its own, without a frame")
         r = self.api(h, **send)
         self.assertTrue(r["ok"], r)
-        self.assertIn("来源：委托任务", h.asked[-1][1]["summary"])
 
     def test_l5_mail_read_marks_this_turn_only(self):
         self.full("gmail-read")
-        self.full("gmail-send")
+        from agentj import google_api, plaza_perms
         h = Host(self.st, self.work, T.ALLOW)
-        send = dict(op="gmail_send", to=["friend.p436@example.org"], subject="Hi", body="b")
-        self.assertTrue(self.api(h, **send)["ok"])
-        self.assertNotIn("读过外部邮件", h.asked[-1][1]["summary"])
+        self.assertFalse(google_api.mail_read(h))
         self.assertTrue(self.api(h, op="gmail_search", query="from:boss")["ok"])
-        self.assertTrue(self.api(h, **send)["ok"])
-        self.assertIn("这一轮读过外部邮件", h.asked[-1][1]["summary"])
+        self.assertTrue(google_api.mail_read(h))
         h.cur_turn = 2                               # the next turn
-        self.assertTrue(self.api(h, **send)["ok"])
-        self.assertNotIn("读过外部邮件", h.asked[-1][1]["summary"])
-        from agentj import plaza_perms
+        self.assertFalse(google_api.mail_read(h))
         h.cur_turn = 3
         self.assertTrue(self.api(h, op="gmail_get", id="18c0ffee")["ok"])
-        self.assertTrue(plaza_perms.turn_gate(h)["mail"], "plaza cards in this turn get the line too")
-
+        self.assertTrue(plaza_perms.turn_gate(h)["mail"], "plaza cards in this turn get the line")
 
 
 class Loopback(unittest.TestCase):

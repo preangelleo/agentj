@@ -19,7 +19,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 HOST = HERE.parent
 sys.path.insert(0, str(HOST))
 sys.path.insert(0, str(HERE))
-from agentj import cloud, doctor, harness  # noqa: E402
+from agentj import cloud, credential_revoke, doctor, harness  # noqa: E402
 from agentj.state import State  # noqa: E402
 from fakecp import FakeCP  # noqa: E402
 
@@ -52,8 +52,9 @@ class OwnerUV:
             with conn, conn.makefile("rwb") as f:
                 for line in f:
                     req = json.loads(line)
-                    self.requests.append(req)
-                    f.write((json.dumps({"ok": self.ok} if req.get("cmd") == "uv_security"
+                    if req.get("cmd") != "status":      # only asks whether the phone can get the card at all
+                        self.requests.append(req)
+                    f.write((json.dumps({"ok": self.ok} if req.get("cmd") in ("uv_security", "revocation_sync")
                                         else {"ok": False, "error": "unknown command"}) + "\n").encode())
                     f.flush()
 
@@ -334,8 +335,12 @@ class SeatCli(unittest.TestCase):
             self.assertIn("it also takes the Agent J host out of that account", r.stdout)
 
     def test_unlink_of_a_seat_link_leaves_the_company(self):
-        """Review SS-02: `agentj unlink` of a seat link sends a signed seat-leave first, then removes cloud.json."""
-        with FakeCP() as cp:
+        """Review SS-02: `agentj unlink` of a seat link removes cloud.json, then sends a signed seat-leave."""
+        import fakecp
+        poll = "/v1/host/credential-revoke"                  # a login after an unfinished unlink asks here first
+        with mock.patch.dict(fakecp.KEYS, {"credential_revoke": {"v", "t", "channel", "ts", "seq", "epoch", "results", "rotation"}}), \
+                mock.patch.dict(fakecp.CONTEXTS, {poll: credential_revoke.POLL_CONTEXT}), \
+                mock.patch.dict(fakecp.PATH_OF, {"credential_revoke": poll}), FakeCP() as cp:
             cp.seat_tokens.add(self.code)
             self.assertEqual(self.agentj("login", "--api", cp.url, "--seat", self.code, "--name", "Leaver").returncode, 0)
             # without fresh owner verification nothing leaves and nothing is removed
@@ -344,21 +349,23 @@ class SeatCli(unittest.TestCase):
                              (1, "主人验证未完成，未解绑账号 / Fresh owner verification unavailable; account unchanged."))
             self.assertTrue(self.st.cloud_path.exists())
             self.assertEqual(cp.seat_leaves, [])
-            from agentj.approval_review import digest
-            target = digest(cloud.read_cloud(self.st))
+            from agentj import unlink_subject
+            target = unlink_subject.digest(unlink_subject.of(self.st, cloud.read_cloud(self.st)))
             with OwnerUV(self.st, ok=False) as uv:
                 self.assertEqual(self.agentj("unlink").returncode, 1)
             self.assertTrue(self.st.cloud_path.exists())
             self.assertEqual(cp.seat_leaves, [])
             with OwnerUV(self.st) as uv:
                 r = self.agentj("unlink")
-            self.assertEqual(uv.requests, [{"cmd": "uv_security", "command": "agentj unlink", "target_sha256": target}])
+            self.assertEqual(uv.requests, [{"cmd": "uv_security", "command": "agentj unlink", "target_sha256": target},
+                                           {"cmd": "revocation_sync", "host_id": "h_seat"}])
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn("已经把这台Agent J 主机移出账号 acme-co", r.stdout)
             self.assertNotIn("还要在账号后台里把这台Agent J 主机移除", r.stdout)
             self.assertFalse(self.st.cloud_path.exists())
             self.assertEqual(len(cp.seat_leaves), 1)
-            self.assertEqual(set(cp.seat_leaves[0]), {"v", "t", "channel", "ts"})
+            self.assertEqual(set(cp.seat_leaves[0]), {"v", "t", "channel", "ts", "host"})
+            self.assertEqual(cp.seat_leaves[0]["host"], "h_seat")
             self.assertEqual(cp.seat_leaves[0]["t"], "seat_leave")
             self.assertEqual(cp.rejected, [])
             # the channel is free: a new code binds at once

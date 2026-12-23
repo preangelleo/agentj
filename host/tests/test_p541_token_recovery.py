@@ -32,7 +32,7 @@ class Recovery(unittest.IsolatedAsyncioTestCase):
     stop=bounded_fixtures.Bounded.stop
     approve=bounded_fixtures.Bounded.approve
     execute=bounded_fixtures.Bounded.execute
-    execute_with_individual_uv=bounded_fixtures.Bounded.execute_with_individual_uv
+    execute_without_card=bounded_fixtures.Bounded.execute_without_card
 
     def lifecycle(self):
         return [{'kind':'token_create','credential':'secret:SYNTHETIC_AUTH','url':'https://api.cloudflare.com/client/v4/user/tokens',
@@ -66,17 +66,17 @@ class Recovery(unittest.IsolatedAsyncioTestCase):
             return 200,json.dumps({'success':True,'result':{'id':'owned-token-id',**({'status':'active'} if step['method']=='GET' else {})}}).encode()
         return 503,b'{"success":false,"errors":[{"message":"service temporarily unavailable"}]}'
 
-    async def test_failed_revoke_restart_metadata_then_fresh_uv_verify_and_revoke(self):
+    async def test_failed_revoke_restart_metadata_then_verify_and_revoke(self):
         self.manager.transport=self.transport
         plan,_=await self.approve(self.lifecycle())
-        created=await self.execute_with_individual_uv(plan,0)
+        created=await self.execute_without_card(plan,0)
         self.assertTrue(created['ok'],created)
         item=self.manager.plans[plan].token_values['temp'];record=item['recovery_record']
         row=self.manager.recovery.get(record)
         self.assertEqual(row['token_id'],'owned-token-id')
         self.assertLessEqual(row['requested_expires_at']-row['created_at'],590)
         self.assertEqual(row['expiry_confirmation'],'provider_reported')
-        failed=await self.execute_with_individual_uv(plan,1)
+        failed=await self.execute_without_card(plan,1)
         self.assertFalse(failed['ok']);self.assertIn('撤销未确认',failed['message'])
         calls=len(self.calls)
         self.restart()
@@ -89,15 +89,14 @@ class Recovery(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(view['records'][0]['record'],record)
         self.assertIn('撤销未确认',view['records'][0]['message'])
         verify={'kind':'token_recovery','record':record,'operation':'verify'}
-        verification,ask=await self.approve([verify])
+        verification,_=await self.approve([verify])
         self.assertNotEqual(verification,plan)
-        self.assertEqual(ask.envelope['plan']['expected_confirmations'],2)
-        checked=await self.execute_with_individual_uv(verification,0)
+        checked=await self.execute_without_card(verification,0)
         self.assertTrue(checked['ok'],checked)
         self.assertEqual(self.manager.recovery.get(record)['state'],'active_confirmed')
         self.fresh_task('请撤销刚核实仍有效的那一个临时令牌。')
         recovery,_=await self.approve([{'kind':'token_recovery','record':record,'operation':'revoke'}])
-        outcome=await self.execute_with_individual_uv(recovery,0)
+        outcome=await self.execute_without_card(recovery,0)
         self.assertTrue(outcome['ok'],outcome)
         self.assertIn('已取得撤销回执',outcome['result']['message'])
         self.assertEqual(self.manager.recovery.get(record)['state'],'revoked_confirmed')
@@ -110,7 +109,7 @@ class Recovery(unittest.IsolatedAsyncioTestCase):
         def unavailable(*args):raise TimeoutError('synthetic provider timeout')
         self.manager.transport=unavailable
         plan,_=await self.approve(self.lifecycle())
-        outcome=await self.execute_with_individual_uv(plan,0)
+        outcome=await self.execute_without_card(plan,0)
         self.assertFalse(outcome['ok']);self.assertIn('创建结果未知',outcome['message'])
         row=next(iter(self.manager.recovery.records.values()))
         self.assertIsNone(row['token_id']);self.assertEqual(row['state'],'creation_unknown')
@@ -129,17 +128,17 @@ class Recovery(unittest.IsolatedAsyncioTestCase):
     async def test_verification_service_failure_can_be_rechecked_only_as_new_owner_operation(self):
         self.manager.transport=self.transport
         plan,_=await self.approve(self.lifecycle())
-        self.assertTrue((await self.execute_with_individual_uv(plan,0))['ok'])
+        self.assertTrue((await self.execute_without_card(plan,0))['ok'])
         record=self.manager.plans[plan].token_values['temp']['recovery_record']
         self.restart()
         verification,_=await self.approve([{'kind':'token_recovery','record':record,'operation':'verify'}])
         self.manager.transport=lambda *args:(503,b'{"success":false}')
-        failed=await self.execute_with_individual_uv(verification,0)
+        failed=await self.execute_without_card(verification,0)
         self.assertFalse(failed['ok']);self.assertEqual(self.manager.recovery.get(record)['state'],'verification_unknown')
         self.restart()
         fresh,_=await self.approve([{'kind':'token_recovery','record':record,'operation':'verify'}])
         self.assertNotEqual(fresh,verification)
-        self.assertTrue((await self.execute_with_individual_uv(fresh,0))['ok'])
+        self.assertTrue((await self.execute_without_card(fresh,0))['ok'])
         self.assertEqual(self.manager.recovery.get(record)['state'],'active_confirmed')
 
     async def test_native_human_transcript_input_is_archived_with_host_owned_reference(self):

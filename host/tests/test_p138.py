@@ -239,12 +239,12 @@ class PhoneSandbox(unittest.IsolatedAsyncioTestCase):
     async def test_no_passkey_cannot_allow_but_can_deny(self):
         # 0313-open ruling 9: the English host text is the card's head again (fence.once_card_text, lost with the
         # 11-08 list cutover 230e3d150f). ADR-P573C (b021e26c7c, #386 ⑤): SandboxOnce is a one-button signed card
-        # (see the test above) — the product call is agent.py's always_ask=True; a paired remote without a passkey
+        # (see the test above) — the product call is agent.py's SandboxOnce ask; a paired remote without a passkey
         # signs it (no passkey_required, no fa), and its signed deny denies.
         other=Phone(self.st);s=_ready(self.host,other,cid=12)
         self.host.lang='en'
         for ok,behavior in ((False,'deny'),(True,'allow')):
-            task=asyncio.create_task(self.host.ask('SandboxOnce',{'reason':'no_bwrap'},batch=False,always_ask=True))
+            task=asyncio.create_task(self.host.ask('SandboxOnce',{'reason':'no_bwrap'},batch=False))
             a=await self.wait_ask();msg=self.host._ask_msg(a,s)
             self.assertEqual(msg['summary'],fence.once_card_text('en','no_bwrap')+'\nSandboxOnce\n{"reason": "no_bwrap"}')
             self.assertIn('Sandbox unavailable',msg['summary'])

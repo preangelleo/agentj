@@ -260,6 +260,21 @@ Host POST `/v1/host/credential-revoke`, context `agentj-credential-revoke-poll-v
 `rp:sha256(raw credential ID)`. At most 256 persistent targets; ≤1 preview query per poll, ≤32 targets.
 The next host poll acknowledges the journal epoch only after removal/session cleanup. Expired envelopes are never applied;
 a new signed snapshot safely re-delivers the permanent targets. Same-epoch changes and epoch regression fail closed.
+Both checks hold within one binding. The binding is the snapshot's signed `host` (random per bind, never bound again); it is
+stored in the journal as `binding`. A verified snapshot of another binding, which must also be the one in `cloud.json`, starts
+again from 0: the old `fingerprints` move to `local_fingerprints` and stay refused, `devices` and `cutoff` stay, and the old id
+goes to `past_bindings` and is refused from then on. The poll's `epoch` is 0 until a snapshot of the current binding was applied.
+`binding_mark` ties `binding` to the epoch and fingerprints it was written with. A journal last written by an older host has no
+`binding`, or a mark that does not fit: a snapshot that continues it adopts it; one that would go back is refused
+(`revocation_unowned`) and its `host` is kept as `unowned_seen`, so that only a binding made after that one can start from 0.
+Known limit: when an older host moved to a seat whose epoch and fingerprints are exactly those of the seat before, the mark still
+fits, and one lower epoch of the newer seat is accepted after the upgrade; every revoked fingerprint stays refused.
+A verified snapshot that is refused for its number or its binding still tightens: whoever it revokes on the current allowlist is
+removed, and every credential it names is added to `local_fingerprints`, also one that no remote here has now. When that would
+leave a later binding without its room in the journal, only those of the current allowlist are added. A snapshot is checked against the binding that was
+polled for, so one that arrives after the seat changed is applied, but never counts as the new seat's answer.
+A move that would leave too little of the 128000-byte journal for the new binding is refused (`revocation_capacity`); a journal
+over that size, as before, allows no remote at all.
 P78 gains `epoch` when supported; a host with a nonzero epoch rejects earlier grants without that epoch.
 
 Phone controls `security_begin`, `security_verify`, `security_retire` sign `{epoch,keep}` as
@@ -529,21 +544,33 @@ passkey: none → `ctl_res {ok:false, why:"passkey_needed"}`; without `fa` → `
 b64u(elevate_challenge(channel, device, n, "seat_transfer", n, sha256hex("transfer"))); then the same request with `fa`.
 Success → `ctl_res {r, action:"seat_transfer", ok:true, prompt_zh, prompt_en, token, expires_at}` to the asking session only;
 failures `why`: shape | stale | replay | no_key | bad_signature | passkey_failed | busy | unbound | not_found | billing_busy |
-rate_limited | offline | error. `{"t":"seat_transfer_cancel","r","n","ts","sig"}` (no Face ID) → `ctl_res {ok:true,
+rate_limited | offline | error; for `code:"revocation_pending"` `why` is a sentence for the person (this session only), not a code. `{"t":"seat_transfer_cancel","r","n","ts","sig"}` (no Face ID) → `ctl_res {ok:true,
 status:"cancelled"|"none"|"bound"}`. Unsigned read `{"t":"seat_xfer_state","r"}` → `{"t":"seat_xfer_state","r","state":
 "none"|"issued"|"expired"|"bound"|"moved"|"cancelled"|"revoked","expires_at":unix_s|null}`; the same message without `r`
 goes to every remote on each change, with a notice (issued / cancelled / revoked / moved / bound) and a `security` push.
+The handover is fixed when the code is issued. When a remote it carries is revoked on this host afterwards (or its passkey is),
+the host ends the code with `seat-transfer/cancel`, at once and, while the Dashboard cannot be reached, again every 30 s and after
+a restart; the notice says to issue a new one. A remote that was only replaced, or one the code does not carry, leaves it alone.
+A revocation or an unbind of a remote on the account page for this host also ends the code on the Dashboard, in the same write, because the host may
+be offline. The other way round, while such a revocation or unbind has not reached the host, the Dashboard issues no new code
+(`409 revocation_pending`): the list the host seals would still carry that remote. Nothing was issued then;
+the terminal and the asking remote's `why` say to let the service sync and try again, and to upgrade a host too old to confirm. Once the code is used, a
+revocation on the old host no longer reaches the new one: the moved / bound notice and `agentj revoke` say to repeat it there.
+New hosts and Dashboards of any version need nothing for this: they see a revoked code (`404 invalid_setup`).
 The host polls status every 30 s while issued; on `bound` with an arrival whose HMAC verifies it sends every ready remote
 (and later each one on resume) `{"t":"host_moved","relay","channel","hostPub","name","at":unix_s}`; a bound without a
 verifiable arrival sends no `host_moved` and names nobody: the notice is only 「席位转移码已被使用。如果不是你本人，请到账户页确认。」 /
-"The seat transfer code was used. If that was not you, check your account page." The relay accepted from an arrival is
+"The seat transfer code was used. If that was not you, check your account page.", plus the sentence on revoking again. The relay accepted from an arrival is
 `wss://<host>`, or `ws://` only to exactly `127.0.0.1` / `localhost`; never userinfo (same rule as dashboard
 `seat_transfer.ts`). Arrival wire form: `arrival.relay` = `<relay URL>#c=<new host channel>`
 (the Dashboard's arrival keeps exactly `x25519, relay, mac`); the mac covers channel, x25519 and the relay URL WITHOUT the
 `#c=` part. The new host applies `handover` only when the code it bound with starts with `ajh_` (a handover beside an `ajt_`
 code is ignored, host.log `seat_handover result=ignored` — the Dashboard minted that code and could forge a valid mac) and
 only after its HMAC verifies and `b` decrypts (source `transfer`, ≤ 10 remotes, public keys, names and public passkey parts
-only); seat-bind carries `arrival` only for an `ajh_` code. Terminal: `agentj seat transfer [--show] [--out FILE] [--cancel] [--status]`,
+only). Each row also carries `fps`: `<rp>:<sha256 of the credential id>` of its passkey and of every one that was replaced by it,
+also when the public passkey parts themselves do not fit. A remote with one that this new host refuses (`fingerprints` or
+`local_fingerprints` of its revocation journal) is not added at all, whatever its device key is (host.log `seat_handover
+result=revoked`); for the others they are kept as `pk_ancestors`. An older new host ignores `fps`. seat-bind carries `arrival` only for an `ajh_` code. Terminal: `agentj seat transfer [--show] [--out FILE] [--cancel] [--status]`,
 `agentj seat setup-code [--show]` (issuing needs the administrator password typed into `sudo -k` at a real terminal; the
 code is masked as `ajh_••••…` + last 4 unless `--show`; `--out` creates a NEW 0600 file — an existing file or a symlink is
 refused before anything is issued; an issued code past `expires_at` is settled `expired` and dropped when the CLI reads it;
@@ -583,9 +610,11 @@ foreign, no Auto-Submitted) is an ordinary letter: allowlist, sender authenticat
 
 ## P573 exact task approval plans
 
-An `ask` may include `task_scope`, the exact canonical JSON string the host offered. It is distinct from legacy low-risk `batch` scope. For `allow` and `deny`, append `"\ntask:" + hex(SHA-256(UTF-8(task_scope)))` to the §8 approval signature message. `allow_batch` cannot carry `task_scope`. A changed, missing or added scope invalidates the signature. The shown-summary digest also binds the complete numbered list of concrete action summaries; any listed UV action makes the whole card require UV.
+This section covers `{tool,input}` lists, which still raise one card. A list whose steps carry a `kind` is a sealed plan: no card, no `task_scope`, no signature (vr-cloud-zero-card-tail-1223); its steps run in order and a failed one ends it (`earlier_step_not_completed`), only `token_revoke` / `token_destroy` may still run. / 本节只讲 `{tool,input}` 清单，它仍弹一张卡；每步带 `kind` 的封存计划不弹卡，也没有 `task_scope` 和签名；各步按顺序执行，一步失败后面就不再执行，只有 `token_revoke`、`token_destroy` 例外。
 
-The scope is `{task,actions,target,expires,uv}`. `uv` is a required boolean calculated by the host and bound by the signature: true records a plan requiring user verification. `task` identifies the host epoch, current turn, harness and working directory. Each of 1–20 `actions` is `{tool,input_sha256,class}`; `input_sha256` hashes the canonical exact tool input and `class` contains the policy action and sorted danger categories/rules. `target` is null locally or `{sender,receiver,text_sha256,relationship}` for a bilaterally verified Same owner task. Expiry is at most 1800 seconds. A local grant permits at most 20 uses, ends with its owner turn, revocation, emergency stop or signing-device/key change, and matches the exact tool, input digest and class, never other same-class inputs.
+An `ask` may include `task_scope`, the exact canonical JSON string the host offered. It is distinct from legacy low-risk `batch` scope. For `allow` and `deny`, append `"\ntask:" + hex(SHA-256(UTF-8(task_scope)))` to the §8 approval signature message. `allow_batch` cannot carry `task_scope`. A changed, missing or added scope invalidates the signature. The shown-summary digest also binds the complete numbered list of concrete action summaries; a command on the UV list cannot be listed, so current hosts always sign `uv:false`.
+
+The scope is `{task,actions,target,expires,uv}`. `uv` is a required boolean calculated by the host and bound by the signature: true records a plan requiring user verification. `task` identifies the host epoch, current turn, harness and working directory. Each of 1–12 `actions` is `{tool,input_sha256,class}`; `input_sha256` hashes the canonical exact tool input and `class` contains the policy action and sorted danger categories/rules. `target` is null locally or `{sender,receiver,text_sha256,relationship}` for a bilaterally verified Same owner task. Expiry is at most 600 seconds. A local grant permits each listed action once, ends with its owner turn, revocation, emergency stop or signing-device/key change, and matches the exact tool, input digest and class, never other same-class inputs.
 
 `agentj friends approve-actions <file>` requests the local plan without execution. `agentj friends tell <friend> --actions <file> <text>` signs the receiver's concrete list on the initiating phone for a new task only. Input files are UTF-8 JSON arrays of strict `{tool,input}` entries, ≤24 KB; tools need policy mappings and cannot be own-card/trust-root tools. Do not store credential values in these files.
 
@@ -595,7 +624,7 @@ Local `task_grant` and peer-plan audit rows retain the signed scope, parent proo
 
 The receiver recalculates each action's current verification requirement, including its harness floor. If it requires UV but the signed plan has `uv:false`, it denies the action and asks the originator to obtain sufficient authorization; it never opens a second receiving-device card. Missing or non-boolean `uv` invalidates a plan. Audit verification binds the parent's recorded verification level to signed `uv` and rejects child actions exceeding it. 清单签名绑定主机计算的本人验证等级；接收端要求更高时直接拒绝，提示发起端重新授权，不补第二张卡。缺失或非布尔等级无效，审计同时校验父授权等级与子动作要求。
 
-任务清单与旧的低风险批量范围分开：`allow`/`deny` 的签名额外绑定 `task_scope` 的 SHA-256，`allow_batch` 不可携带。卡面列出全部具体动作，任一项须本人验证则整卡验证一次。清单只按当前任务、具体工具、完整输入哈希和权限分类匹配，不扩展到同类其它输入。本机最多 30 分钟、20 次，回合结束或撤回即失效。同主人清单还绑定发起端、接收端、任务文字哈希与双边关系代次；接收端核验配对时固定的远端审批公钥，单次消费证明，只在对应任务中放行清单内动作。普通好友、回复和群 @ 不获得该授权。审计保留签名范围、父证明与动作哈希，不记命令正文。
+任务清单与旧的低风险批量范围分开：`allow`/`deny` 的签名额外绑定 `task_scope` 的 SHA-256，`allow_batch` 不可携带。卡面列出全部具体动作；UV 清单上的命令不能列入，所以现行主机一律签 `uv:false`。清单只按当前任务、具体工具、完整输入哈希和权限分类匹配，不扩展到同类其它输入。最多 600 秒，每项一次，回合结束或撤回即失效。同主人清单还绑定发起端、接收端、任务文字哈希与双边关系代次；接收端核验配对时固定的远端审批公钥，单次消费证明，只在对应任务中放行清单内动作。普通好友、回复和群 @ 不获得该授权。审计保留签名范围、父证明与动作哈希，不记命令正文。
 
 P573 final refusal contract: explicit peer plans carry `task_plan:true` and `task_proof`. Presence of either marker requires a valid proof before ordinary routing. A missing, malformed, modified, oversized, expired or wrong-root proof is blocked before delivery/execution and returns the fixed `task_refused {mid,why:"root_reconfirm"}` receipt. Sender signatures must use the current approval root bound by bilateral pairing; another paired remote's signature returns `root_reconfirm` without sending. Reconfirm the Same owner approval root before retrying. Never downgrade a refused explicit plan into an ordinary task or ask for a second card on the receiver. A queued plan with expired scope or turn drift is denied by `Host.ask`. Legacy tasks with neither marker retain their ordinary route.
 

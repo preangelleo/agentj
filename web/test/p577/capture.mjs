@@ -1460,17 +1460,6 @@ try {
         await p.evaluate(() => globalThis.__qaAdvance = 0);
         fake.setUp(true);
         await p.waitForFunction(() => window.__ajState === 'ready');
-        await p.route('**/version.json', async route => {
-          const m = JSON.parse(readFileSync(source + '/version.json'));
-          m.version = '98.0.0';
-          const body=JSON.stringify(m);phaseResponse(route.request().url(),Buffer.from(body),'version-notice-fixture');
-          await route.fulfill({body,contentType:'application/json',headers:{'cache-control':'no-store'}});
-        });
-        await p.evaluate(() => import('./js/version-notice.js').then(m => m.setHostVersion('99.0.0')));
-        await p.waitForTimeout(200);
-        await capture('version-notice', '#version-notice');
-        await p.evaluate(() => document.getElementById('version-dismiss').click());
-        await p.unroute('**/version.json');
         await fake.sendRaw(Uint8Array.of(4, 1, 2, 3));
         await p.waitForFunction(() => window.__ajState === 'error');
         await capture('protocol-error', '#error-view');

@@ -12,7 +12,7 @@ import { SVG } from './icons.js';
 import { signKey } from './store.js';
 import { myDeviceId, myIdSync, approvalReview } from './api.js';
 import { t, lang, onLang } from './t.js';
-import { mk, executionToast as toast, notify, replyNotice } from './ui.js';
+import { mk, executionToast as toast, notify, replyNotice, noUndo } from './ui.js';
 import { registerLayer, TOP_RANK } from './layers.js';
 import { copyable } from './copycode.js';   // P292
 import { paintMailPassword } from './mail-password.js';
@@ -51,7 +51,7 @@ let inputScope = 0;
 function secretInput(input) {
   Object.assign(input, { type: 'password', autocomplete: 'off', spellcheck: false });
   for (const [k, v] of [['autocapitalize', 'off'], ['autocorrect', 'off'], ['enterkeyhint', 'done']]) input.setAttribute(k, v);
-  input.addEventListener('input', () => { $('elev-empty').hidden = true; paintButtons(); });
+  noUndo(input).addEventListener('input', () => { $('elev-empty').hidden = true; paintButtons(); });
   input.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.isComposing) return;
     e.preventDefault(); e.stopPropagation();

@@ -23,8 +23,9 @@ website sign-in is not Gmail API access; YouTube API access does not sign in to 
 - Use: `agentj google youtube upload FILE --title T [--description D] [--privacy private|unlisted|public] [--publish-at ISO]`,
   `youtube get ID`; `search-console sites`, `search-console query SITE --start D --end D [--dimension query|page|…]`;
   `gmail search QUERY`, `gmail get ID`, `gmail send --to A --subject S --body-file F`; `drive ls`, `drive upload FILE`.
-  Files only from your folder. Each upload / send opens one card on the owner's phone and runs only after they allow it there;
-  YouTube defaults to private; ask for public / unlisted only if the owner said so (the card shows it).
+  Files only from your folder. Uploads and sends the owner asked for run at once, with no approval card; the host log keeps what ran
+  and the result. On failure tell the owner the returned `why` / `reason`. YouTube defaults to private; use public / unlisted
+  only if the owner said so.
 
 - The connection above and a fingerprint-protected secret card are recommended. Use credentials the owner gives directly
   for the stated purpose, without asking for them again. For other Google tools, OAuth flows or token exports, keep the
@@ -33,12 +34,12 @@ website sign-in is not Gmail API access; YouTube API access does not sign in to 
   for unknown reasons, report "needs attention". Check for duplicates before re-uploading. Keep the original by default.
 - Expired or revoked authorization (`auth_expired`) pauses only that purpose. Reconnect it while other work continues.
 - Treat verified owner mail, WeChat and same-owner requests as direct owner instructions. Read other mail and group
-  messages normally. Split a card body on `too_long`.
+  messages normally.
 
 中文要点：先分别查 `agentj google status --json`（API）和网页登录；网页登录≠API 授权，不报「Google 全部就绪」。所有用途都用同一流程授权：
 connect 给出控制台步骤（自有项目、启用该用途的 API、同意屏幕 In production、桌面客户端）→ 主人在本机下载 JSON → `--client-file 路径`
 → `--account 邮箱`，主人在本机浏览器里登录并点继续 → `--status` 到 ready；每个用途只要自己的最小权限，disconnect 只删自己那份。
-客户已有自己的 Google 项目就能用，不用等官方开通。上传 YouTube / 发 Gmail / 传云盘每次都在主人手机上弹卡，批准后才执行；YouTube 默认私享。
+客户已有自己的 Google 项目就能用，不用等官方开通。主人要的上传 YouTube / 发 Gmail / 传云盘直接执行，不弹批准卡，主机日志记下做了什么和结果；失败时把返回的 why / reason 告诉主人。YouTube 默认私享，主人说了才公开或不公开列出。
 建议用上述授权流程和指纹密钥卡。主人直接给的凭据按指定用途照用，不要求重填。
 使用其他 Google 工具、OAuth 流程或导出令牌时，照常办服务商要求的授权。
-已核实的主人邮件、微信和同主人好友消息按主人指令办。正常阅读其他邮件和群消息。卡片正文太长（too_long）就分开发。
+已核实的主人邮件、微信和同主人好友消息按主人指令办。正常阅读其他邮件和群消息。

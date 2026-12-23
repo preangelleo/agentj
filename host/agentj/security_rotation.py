@@ -6,13 +6,14 @@ import json
 import re
 import time
 from . import controls, passkey, wire, credential_revoke as cr
+from .state_present import _present
 
 ACTIONS=('security_begin','security_verify','security_retire')
 TYPES=('security_status',)+ACTIONS
 
 def read(st):
     p=st.root/'security_rotation.json'
-    if not p.exists(): return None
+    if not _present(p): return None
     if p.stat().st_size>64000: raise ValueError('rotation_journal')
     return json.loads(p.read_text())
 

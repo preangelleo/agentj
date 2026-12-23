@@ -11,6 +11,7 @@ import contextlib
 import contextvars
 import fcntl
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -660,6 +661,37 @@ def on_codex_rescue(root) -> bool:
 
 
 # ------------------------------------------------------------------ quota per account
+UNMANAGED = "@unmanaged"          # no registry on this host = one account
+
+
+def launched_as(root, env) -> str | None:
+    """The account a child with exactly `env` signs in as: an id, UNMANAGED, or None = cannot be told. Never "the active one": tasks run on the stored /login."""
+    from .service_runtime import claude_api_env
+    if claude_api_env(env):
+        return None   # billed by API key
+    items = load(root)["harness"]["claude"]["items"]
+    tok = (env.get(TOKEN_ENV) or "").encode()
+    if not items:
+        return UNMANAGED if tok == (os.environ.get(TOKEN_ENV) or "").encode() else None
+    if not tok:
+        hits = [it["id"] for it in items if it["method"] == "login"]
+    else:
+        hits = []
+        try:
+            fd = _open_dir(root, (DIR, "claude"), create=False)
+        except (OSError, AccountError):
+            return None
+        try:
+            for it in items:
+                if it["method"] == "token":
+                    with contextlib.suppress(OSError, AccountError):
+                        if hmac.compare_digest(_read_at(fd, it["id"] + ".token", 4096) or b"", tok):
+                            hits.append(it["id"])
+        finally:
+            os.close(fd)
+    return hits[0] if len(hits) == 1 else None
+
+
 def snapshot(root, h: str, since: float | None = None) -> dict | None:
     """Live weekly reading {pct, window, at} taken after `since`, else None."""
     from . import quota
@@ -668,7 +700,7 @@ def snapshot(root, h: str, since: float | None = None) -> dict | None:
     except Exception:  # noqa: BLE001
         return None
     at = src.get("source_at")
-    if src.get("status") != "ok" or not isinstance(at, (int, float)) or (since and at < since):
+    if src.get("status") != "ok" or not isinstance(at, (int, float)) or (since and at < since and src.get("source") != quota.EVENT):
         return None
     return {"pct": round(float(src["used_pct"]), 1), "window": "week", "at": int(at), "reset_at": src.get("reset_at")}
 
@@ -1058,7 +1090,7 @@ def remove_summary(h: str, name: str, lang: str) -> str:
 async def confirm_card(host, h: str, name: str) -> bool:
     lang = "en" if getattr(host, "lang", "zh") == "en" else "zh"
     try:
-        res = await host.ask("AuthRescue", {"summary": remove_summary(h, name, lang)}, batch=False, always_ask=True, _host_card=True)
+        res = await host.ask("AuthRescue", {"summary": remove_summary(h, name, lang)}, batch=False, _host_card=True)
     except Exception:  # noqa: BLE001
         return False
     return isinstance(res, dict) and res.get("behavior") == "allow"

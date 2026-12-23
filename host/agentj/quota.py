@@ -6,6 +6,7 @@ import contextlib
 import json
 import os
 import re
+import stat
 import sys
 import time
 import threading
@@ -26,10 +27,13 @@ WEEK_WARN_PCT = 90.0                # weekly: near the bottom with no recorded r
 H5_S = 5 * 3600
 MIN_ELAPSED_DAYS = 1.0              # no pace judgement in the first day of a window
 STATE_FILE = "quota.json"
+WEEKLY_CACHE = "quota-weekly-cache.json"
 HARNESSES = ("claude", "codex", "opencode")
 NAMES = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode"}
 TAIL_BYTES = 1 << 20                # read at most the last 1 MiB of a Codex session log
 MAX_RESETS = 16
+EVENT = "rate_limit_event"
+CLAUDE_SOURCES = ("statusline", "statusline-foreign", EVENT)
 KINDS = ("h5_stop", "h5_high", "week_high", "underuse", "late_surplus", "reset_expiring", "reset_now")
 
 
@@ -42,14 +46,14 @@ def unknown(harness: str, why: str) -> dict:
     return {"harness": harness, "status": "unknown", "why": why}
 
 
-def claude_source(state_root, now: float | None = None) -> dict:
-    """Rank Claude readings by last model reply. Idle sessions redraw stale data with fresh mtimes."""
+def claude_source(state_root, now: float | None = None, session: str | None = None) -> dict:
+    """By last model reply (idle sessions redraw old data). `session_account`: another account `session` still runs on, "" = not registered."""
     now = time.time() if now is None else now
     d = Path(state_root) / "claude-statusline"
     try:
         files = [p for p in d.iterdir() if p.suffix == ".json" and not p.is_symlink() and p.is_file()]
     except OSError:
-        return unknown("claude", "no_statusline_tap")
+        files = []
     from .claude_statusline import activity, measured_at, stale
     stats = []
     for p in files:
@@ -57,7 +61,7 @@ def claude_source(state_root, now: float | None = None) -> dict:
             stats.append((p.stat(), p))
         except OSError:
             continue
-    week = h5 = skip = None
+    week = h5 = skip = other = None
     acc = _accounts(state_root)
     for st, p in sorted(stats, key=lambda x: x[0].st_mtime, reverse=True)[:20]:
         if week and h5 and st.st_mtime <= min(week[0], h5["source_at"]):
@@ -69,8 +73,11 @@ def claude_source(state_root, now: float | None = None) -> dict:
             w = data.get("week")
             at = measured_at(data.get("session_id"), st.st_mtime)
             o = owner(state_root, w["reset"], now, acc) if isinstance(w, dict) and _num(w.get("reset")) else None
+            if isinstance(w, dict) and (p.stem == session if session is not None else other is None or at > other[0]):
+                other = (at, o)
             if o is not None:
-                skip = _foreign(state_root, f"{p.stem}:{w['reset']}:{w.get('pct')}:{int(at)}", w, o, at, now, acc)
+                skip = o
+                _foreign(state_root, p.stem, w, o, at, now, acc)
                 continue
             hw = _window(data.get("h5"), "pct", "reset", at)
             if hw and (h5 is None or at > h5["source_at"]):
@@ -79,17 +86,24 @@ def claude_source(state_root, now: float | None = None) -> dict:
                 week = (at, data, w)
         except (OSError, ValueError, AttributeError):
             continue
-    c = _cache(state_root).get(f"claude:{acc['claude']['active']}") if skip is not None else None
-    if isinstance(c, dict) and _weekly_sample(c, now) and (not week or c["source_at"] > week[0]):
-        return {**c, "h5": h5} if h5 else c
+    more = {"session_account": other[1]} if other and other[1] is not None else {}
+    c = _cache(state_root).get("claude:" + str((acc.get("claude") or {}).get("active") or "@unmanaged"))
+    c = c if isinstance(c, dict) and _weekly_sample(c, now) and (skip is not None or c["source"] == EVENT) else None
+    if c:
+        h5 = _newer_h5(h5, c.get("h5"), now)
+    if c and (not week or c["source_at"] > week[0]):
+        out = {**{k: v for k, v in c.items() if k != "h5"}, **more}
+        if stale(c["source_at"], activity(), now):
+            out.update(status="stale", why="last_weekly_reading", stale=True, weekly_cached=True)
+        return {**out, "h5": h5} if h5 else out
     if week:
         at, data, w = week
         out = {"harness": "claude", "status": "ok", "source": "statusline", "used_pct": float(w["pct"]),
-               "reset_at": float(w["reset"]), "source_at": at}
+               "reset_at": float(w["reset"]), "source_at": at, **more}
         if stale(at, activity(data.get("session_id")), now):
             out.update(status="stale", why="stale_reading", stale=True)
         return {**out, "h5": h5} if h5 else out
-    out = unknown("claude", "no_statusline_tap" if not files else "no_week_window")
+    out = {**unknown("claude", "no_statusline_tap" if not files else "no_week_window"), **more}
     return {**out, "h5": h5} if h5 else out
 
 
@@ -98,6 +112,12 @@ def claude_reading(state_root, now: float | None = None) -> dict:
     now = time.time() if now is None else now
     acc = _accounts(state_root)
     return last_weekly(state_root, since_switch(claude_source(state_root, now), acc), acc, now)
+
+
+def _newer_h5(a, b, now: float) -> dict | None:
+    """The later reading; `b` only while its window is open."""
+    b = b if isinstance(b, dict) and all(_num(b.get(k)) for k in ("used_pct", "reset_at", "source_at")) and b["reset_at"] > now else None
+    return b if b and (not a or b["source_at"] > a["source_at"]) else a
 
 
 def _window(w, pct_key: str, reset_key: str, at: float) -> dict | None:
@@ -448,7 +468,7 @@ _WEEKLY_CACHE_LOCK = threading.Lock()
 
 def _weekly_sample(src, now):
     kind = src.get("harness")
-    return (kind in ("claude", "codex") and src.get("source") in (("session_log", "app_server") if kind == "codex" else ("statusline", "statusline-foreign"))
+    return (kind in ("claude", "codex") and src.get("source") in (("session_log", "app_server") if kind == "codex" else CLAUDE_SOURCES)
             and src.get("status") in ("ok", "stale") and src.get("weekly_valid") is not False
             and not ("weekly_valid" not in src and src.get("reading_valid") is False) and _num(src.get("used_pct")) and 0 <= src["used_pct"] <= 100
             and _num(src.get("source_at")) and 0 <= src["source_at"] <= now and _num(src.get("reset_at"))
@@ -456,39 +476,197 @@ def _weekly_sample(src, now):
 
 
 def _cache(state_root):
-    p = Path(state_root) / "quota-weekly-cache.json"
+    p = Path(state_root) / WEEKLY_CACHE
     with contextlib.suppress(OSError, ValueError):
         c = json.loads(p.read_text()) if not p.is_symlink() and p.stat().st_size <= 65536 else {}
         return c if isinstance(c, dict) else {}
     return {}
 
 
-def owner(state_root, reset, now, acc):
-    """R-0119: None = may be the active Claude account's weekly reset; else the id known to reset then, or ""."""
+def _known_resets(state_root, now, acc) -> dict:
     hd, c, known = acc.get("claude") or {}, _cache(state_root), {}
-    for it in hd.get("items") or []:
+    for it in hd.get("items") or [{"id": "@unmanaged"}]:
         q = c.get("claude:" + it["id"])
         r = (q if isinstance(q, dict) else it.get("last_quota") or {}).get("reset_at")
         if _num(r) and r > now:
             known[it["id"]] = r
+    return known
+
+
+def owner(state_root, reset, now, acc):
+    """R-0119: None = may be the active Claude account's weekly reset; else the id known to reset then, or ""."""
+    hd, known = acc.get("claude") or {}, _known_resets(state_root, now, acc)
     near = [i for i, r in known.items() if abs(r - reset) <= 3600]
     return None if hd.get("active") not in known or hd["active"] in near else (near + [""])[0]
 
 
-def _foreign(state_root, key, w, o, at, now, acc):
-    d = load_state(state_root)
-    f = d.get("foreign") if isinstance(d.get("foreign"), dict) else {}
-    seen = f.get("seen") if isinstance(f.get("seen"), list) else []
-    if key in seen:
-        return o
-    if o:
-        last_weekly(state_root, {"harness": "claude", "source": "statusline-foreign", "status": "ok", "used_pct": w.get("pct"),
-                                 "reset_at": w["reset"], "source_at": at}, {"claude": {**acc["claude"], "active": o}}, now)
-    d["foreign"] = {"n": int(f.get("n") or 0) + 1, "seen": (seen + [key])[-8:]}
-    save_state(state_root, d)
+_FOREIGN_LOCK = threading.Lock()
+
+
+def _foreign(state_root, session, w, o, at, now, acc):
+    """Booked, counted and logged once per value and session."""
+    value = f"{w['reset']}:{w.get('pct')}"
+    with _FOREIGN_LOCK:
+        d = load_state(state_root)
+        f = d.get("foreign") if isinstance(d.get("foreign"), dict) else {}
+        seen = f.get("seen")
+        if isinstance(seen, list):   # ≤ 0.33.1
+            seen = {k.rsplit(":", 3)[0]: k.rsplit(":", 1)[0].split(":", 1)[1] for k in seen if isinstance(k, str) and k.count(":") == 3}
+        seen = seen if isinstance(seen, dict) else {}
+        if seen.get(session) == value:
+            return
+        if o:
+            last_weekly(state_root, {"harness": "claude", "source": "statusline-foreign", "status": "ok", "used_pct": w.get("pct"),
+                                     "reset_at": w["reset"], "source_at": at}, {"claude": {**acc["claude"], "active": o}}, now)
+        seen.pop(session, None)
+        d["foreign"] = {"n": int(f.get("n") or 0) + 1, "seen": dict([*seen.items(), (session, value)][-64:])}
+        save_state(state_root, d)
     from .state import State
     State(Path(state_root)).log("quota_foreign_reading", harness="claude", result="booked" if o else "dropped")
-    return o
+
+
+TMP_AGE = DAY_S
+_SWEPT: dict = {}
+
+
+def sweep_tmp(state_root, every: float = 6 * 3600) -> None:
+    """A killed process's day-old copies."""
+    root, tick = Path(state_root), time.monotonic()
+    if tick - _SWEPT.get(str(root), float("-inf")) < every:
+        return
+    _SWEPT[str(root)] = tick
+    old = time.time() - TMP_AGE
+    for name in (STATE_FILE, WEEKLY_CACHE):
+        with contextlib.suppress(OSError):
+            for p in root.glob(name + ".*.tmp"):
+                with contextlib.suppress(OSError):
+                    st = p.lstat()
+                    if stat.S_ISREG(st.st_mode) and st.st_mtime < old:
+                        p.unlink()
+
+
+@contextlib.contextmanager
+def _cache_file_lock(state_root):
+    """Across processes: `agentj order` books too."""
+    import fcntl
+    fd = None
+    try:
+        with contextlib.suppress(OSError):
+            fd = os.open(Path(state_root) / (WEEKLY_CACHE + ".lock"), os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def _live_cache(state_root, kind, acc, now) -> dict:
+    cache = {k: v for k, v in _cache(state_root).items() if isinstance(k, str) and isinstance(v, dict) and k.partition(":")[0] == v.get("harness") and _weekly_sample(v, now)}
+    known = {kind + ":" + it["id"] for it in (acc.get(kind) or {}).get("items") or []} | {kind + ":@unmanaged"}
+    return {k: v for k, v in cache.items() if k.partition(":")[0] != kind or k in known}
+
+
+def _keep(state_root, kind, key, acc, now, week=None, h5=None) -> None:
+    """Under _WEEKLY_CACHE_LOCK; only newer windows."""
+    with contextlib.suppress(OSError), _cache_file_lock(state_root):
+        cache = _live_cache(state_root, kind, acc, now)
+        old = cache.get(key)
+        new = old
+        if week and (not old or week["source_at"] > old["source_at"]):
+            new = {k: week[k] for k in ('harness', 'source', 'status', 'used_pct', 'reset_at', 'source_at')}
+        if new is None:
+            return
+        best = _newer_h5(_newer_h5(None, (old or {}).get("h5"), now), h5, now)
+        new = {**{k: v for k, v in new.items() if k != "h5"}, **({"h5": best} if best else {})}
+        if new == old:
+            return
+        cache[key] = new
+        cache = dict(sorted(cache.items(), key=lambda kv: kv[1]['source_at'])[-64:])
+        from .state import _write_private
+        _write_private(Path(state_root) / WEEKLY_CACHE, json.dumps(cache).encode())
+
+
+def event_windows(info, now: float) -> dict:
+    """{"week"|"h5": {used_pct, reset_at}}; an invalid window is left out, a refused one is used up (P433)."""
+    from .quota_resume import _unix
+    out = {}
+    if not isinstance(info, dict):
+        return out
+    wins = info.get("unifiedWindows") if isinstance(info.get("unifiedWindows"), dict) else {}
+    for k, name, span in (("seven_day", "week", WEEK_S), ("five_hour", "h5", H5_S + 600)):
+        w = wins.get(k) if isinstance(wins.get(k), dict) else {}
+        used, reset = w.get("utilization"), _unix(w.get("resetsAt"))
+        if info.get("status") == "rejected" and info.get("rateLimitType") == k:
+            used, reset = 1.0, _unix(info.get("resetsAt"))
+        if _num(used) and 0 <= used <= 1 and reset and now < reset <= now + span:
+            out[name] = {"used_pct": round(100 * float(used), 1), "reset_at": reset}
+    return out
+
+
+def book_event(state_root, account: str | None, info, at: float | None = None, now: float | None = None) -> str | None:
+    """→ the account booked, or None. A process can carry another account's headers (R-0119): then the one with this very reset."""
+    now = time.time() if now is None else now
+    at = now if at is None else at
+    w = event_windows(info, now)
+    if not w or not _num(at) or not 0 <= at <= now:
+        return None
+    acc = _accounts(state_root)
+    ids = {it["id"] for it in (acc.get("claude") or {}).get("items") or []} or {"@unmanaged"}
+    account = account if account in ids else None
+    if "week" in w:
+        reset, known = w["week"]["reset_at"], _known_resets(state_root, now, acc)
+        if account is None or abs(known.get(account, reset) - reset) > 3600:
+            near = [i for i, r in known.items() if abs(r - reset) <= 600]
+            account = near[0] if len(near) == 1 else None
+    if account is None:
+        return None
+    base = {"harness": "claude", "source": EVENT, "status": "ok", "source_at": at}
+    with _WEEKLY_CACHE_LOCK:
+        _keep(state_root, "claude", "claude:" + account, acc, now, {**base, **w["week"]} if "week" in w else None,
+              {**w["h5"], "source": EVENT, "source_at": at} if "h5" in w else None)
+    return account
+
+
+def signed_in(st, env) -> str | None:
+    """`accounts.launched_as`; never stops the launch."""
+    with contextlib.suppress(Exception):
+        from . import accounts
+        return accounts.launched_as(getattr(st, "fence_state", st).root, env)
+    return None
+
+
+def book_output(state_root, account: str | None, text: str, at: float) -> None:
+    """The last event of a finished run; `at` = the run's start."""
+    for line in reversed(text.splitlines()):
+        if '"rate_limit_event"' in line:
+            with contextlib.suppress(ValueError):
+                ev = json.loads(line)
+                if isinstance(ev, dict) and ev.get("type") == "rate_limit_event":
+                    book_event(state_root, account, ev.get("rate_limit_info"), at)
+                    return
+
+
+async def host_event(host, account: str | None, info) -> str | None:
+    import asyncio
+    at, booked = time.time(), None
+    with contextlib.suppress(Exception):
+        root = getattr(host.st, "fence_state", host.st).root
+        booked = await asyncio.to_thread(book_event, root, account, info, at)
+        if booked:
+            await refresh_meter(host)
+    return booked
+
+
+async def refresh_meter(host) -> None:
+    import asyncio
+    state, fn = getattr(host, "meter_state", None), getattr(host, "meter_update", None)
+    if not isinstance(state, dict) or fn is None or getattr(getattr(host, "agent", None), "kind", None) != "claude":
+        return
+    from .shared import fresher_quota
+    m = await asyncio.to_thread(fresher_quota, host.st.root, {k: state.get(k) for k in ("week", "h5")})
+    new = {k: m[k] for k in ("week", "h5") if m.get(k) != state.get(k)}
+    if new:
+        fn(**new)
 
 
 def last_weekly(state_root, src, acc, now):
@@ -497,11 +675,8 @@ def last_weekly(state_root, src, acc, now):
     if kind not in ("claude", "codex"):
         return src
     key = kind + ":" + str((acc.get(kind) or {}).get("active") or "@unmanaged")
-    path = Path(state_root) / "quota-weekly-cache.json"
     with _WEEKLY_CACHE_LOCK:
-        cache = {k: v for k, v in _cache(state_root).items() if isinstance(k, str) and isinstance(v, dict) and k.partition(":")[0] == v.get("harness") and _weekly_sample(v, now)}
-        known = {kind + ":" + it["id"] for it in (acc.get(kind) or {}).get("items") or []} | {kind + ":@unmanaged"}
-        cache = {k: v for k, v in cache.items() if k.partition(":")[0] != kind or k in known}
+        cache = _live_cache(state_root, kind, acc, now)
         for account in (acc.get(kind) or {}).get("items", []):
             historical = cache.get(kind + ":" + account["id"])
             previous = account.get("last_quota") or {}
@@ -511,23 +686,21 @@ def last_weekly(state_root, src, acc, now):
         if _weekly_sample(src, now):
             old = cache.get(key)
             if not old or src['source_at'] > old['source_at']:
-                cache[key] = {k: src[k] for k in ('harness', 'source', 'status', 'used_pct', 'reset_at', 'source_at')}
-                cache = dict(sorted(cache.items(), key=lambda kv: kv[1]['source_at'])[-64:])
-                from .state import _write_private
-                with contextlib.suppress(OSError):
-                    _write_private(path, json.dumps(cache).encode())
+                _keep(state_root, kind, key, acc, now, src)
             return src
         old = cache.get(key)
         return {**old, 'status': 'stale', 'stale': True, 'weekly_cached': True, 'why': 'last_weekly_reading',
-                **({'h5': src['h5']} if isinstance(src.get('h5'), dict) else {})} if old else src
+                **{k: src[k] for k in ('h5', 'session_account') if src.get(k) is not None}} if old else src
 
 
-def report(state_root, now: float | None = None, env=None, sources=None, meter_state: dict | None = None) -> dict:
+def report(state_root, now: float | None = None, env=None, sources=None, meter_state: dict | None = None,
+           session: str | None = None) -> dict:
     now = time.time() if now is None else now
+    sweep_tmp(state_root)
     d = load_state(state_root)
     srcs = sources if sources is not None else []
     if sources is None:
-        for fn in (lambda: claude_source(state_root, now), lambda: codex_source(env, now), lambda: opencode_source(meter_state)):
+        for fn in (lambda: claude_source(state_root, now, session), lambda: codex_source(env, now), lambda: opencode_source(meter_state)):
             try:
                 srcs.append(fn())
             except Exception:  # noqa: BLE001 — a broken source is unknown, never an error
@@ -559,6 +732,7 @@ def report(state_root, now: float | None = None, env=None, sources=None, meter_s
             a["reset_credits"] = active_native.get("reset_credits", native.unknown())
         if rows:
             a["accounts"] = rows
+        explain(a)
         out.append(a)
     return {"ok": True, "at": now, "day_share_pct": round(DAY_SHARE, 2), "harnesses": out,
             "foreign_readings": (load_state(state_root).get("foreign") or {}).get("n", 0), "codex_accounts": next((a.get("accounts", []) for a in out if a["harness"] == "codex"), [])}
@@ -581,12 +755,38 @@ def since_switch(src: dict, acc: dict) -> dict:
         return src
     out = dict(src)
     h5 = out.get("h5")
-    if isinstance(h5, dict) and (not _num(h5.get("source_at")) or h5["source_at"] < t):
+    if isinstance(h5, dict) and h5.get("source") != EVENT and (not _num(h5.get("source_at")) or h5["source_at"] < t):
         out.pop("h5", None)
     at = out.get("source_at")
+    if out.get("source") == EVENT:   # booked to this very account
+        return out
     if out.get("status") in ("ok", "stale") and (not _num(at) or at < t):      # no timestamp = cannot be the new account's
-        out = {**unknown(out["harness"], "since_switch"), **({"h5": out["h5"]} if out.get("h5") else {})}
+        out = {**unknown(out["harness"], "since_switch"), **{k: out[k] for k in ("h5", "session_account") if out.get(k) is not None}}
     return out
+
+
+def explain(a: dict) -> None:
+    """`note` / `note_en`: whose old number, when read, which account the session still uses."""
+    other = a.pop("session_account", None)
+    if a.get("status") not in ("stale", "unknown"):
+        return
+    names = {r["id"]: r["name"] for r in a.get("accounts") or []}
+    mine = next((r["name"] for r in a.get("accounts") or [] if r["active"]), None)
+    if mine is None or (other is None and a.get("why") != "last_weekly_reading"):
+        return
+    if other is not None:
+        a["session_account"] = {"id": other or None, "name": names.get(other)}
+    if a["status"] == "stale":
+        when = _when(a["source_at"], "")
+        zh = f"本周已用 {a['used_pct']:.0f}%，是账号「{mine}」{when} 读到的，之后没有新读数"
+        en = f"{a['used_pct']:.0f}% of the week used, read from account 「{mine}」 at {when}; no newer reading since"
+    else:
+        zh, en = f"账号「{mine}」还没有可用读数", f"no usable reading of account 「{mine}」 yet"
+    if other is not None:
+        who = names.get(other)
+        zh += f"；当前会话仍在用{'账号「' + who + '」' if who else '另一个账号'}"
+        en += f"; the current session still uses {'account 「' + who + '」' if who else 'another account'}"
+    a["note"], a["note_en"] = zh, en
 
 
 def account_rows(acc: dict, harness: str, a: dict) -> list[dict]:
@@ -878,6 +1078,16 @@ async def handle(host, req: dict) -> dict:
                          getattr(host, "meter_state", None))
 
 
+def main_session(host) -> str | None:
+    """"" = Agent J's own process; None = unknown."""
+    a = getattr(host, "agent", None)
+    if getattr(a, "kind", None) != "claude":
+        return None
+    if (getattr(a, "cfg", None) or {}).get("session_mode") != "shared":
+        return ""
+    return (getattr(a, "session", None) or {}).get("sessionId")
+
+
 async def _handle(host, req: dict, root, prefs: dict, meter_state: dict | None = None) -> dict:
     op = req.get("op")
     if op in ("quota_resume", "quota_resume_cancel"):
@@ -890,7 +1100,7 @@ async def _handle(host, req: dict, root, prefs: dict, meter_state: dict | None =
         return {"ok": True, "items": qr.view()}
     if op == "quota":
         import asyncio
-        rep = await asyncio.to_thread(report, root, meter_state=meter_state)
+        rep = await asyncio.to_thread(report, root, meter_state=meter_state, session=main_session(host))
         rep["reminders_on"] = reminders_on(prefs)
         if host is not None and getattr(getattr(host, "agent", None), "kind", None) == "codex":
             row = next((a for a in rep["harnesses"] if a["harness"] == "codex"), {})
@@ -898,7 +1108,7 @@ async def _handle(host, req: dict, root, prefs: dict, meter_state: dict | None =
         return rep
     if op == "quota_remind":
         import asyncio
-        rep = await asyncio.to_thread(report, root, meter_state=meter_state)
+        rep = await asyncio.to_thread(report, root, meter_state=meter_state, session=main_session(host))
         rep["reminders_on"] = reminders_on(prefs)
         items = due(rep, root, mark=not req.get("peek")) if rep["reminders_on"] else []
         by = {a["harness"]: a for a in rep["harnesses"]}
@@ -978,6 +1188,7 @@ WHY = {"no_statusline_tap": ("还没读到 Claude 订阅额度。请在主机运
        "since_switch": ("查不到：切换账号后还没有新读数", "unknown: no reading since the account switch"),
        "stale_reading": ("额度读数已过期：Claude 一直在用，状态栏读数却停了（agentj doctor 检查）",
                          "usage reading expired: Claude kept working but its status-line reading stopped (check agentj doctor)"),
+       "last_weekly_reading": ("上次读到之后没有新读数", "no newer reading since"),
        "no_reset_time": ("服务商没给重置时间，算不了均分进度", "the provider gives no reset time, so no pace")}
 
 
@@ -988,6 +1199,8 @@ def render(rep: dict, lang: str = "zh") -> str:
         if a.get("status") == "partial":
             zh_t, en_t = WHY.get(a.get("why"), ("", ""))
             lines.append(f"{a['name']}: " + (f"weekly {a['used_pct']:.0f}% used · {en_t}" if en else f"本周已用 {a['used_pct']:.0f}% · {zh_t}"))
+        elif a.get("status") != "ok" and a.get("note"):
+            lines.append(f"{a['name']}: " + a["note_en" if en else "note"])
         elif a.get("status") != "ok":
             zh_t, en_t = WHY.get(a.get("why"), ("查不到", "unknown"))
             old = time.strftime(" · %m-%d %H:%M", time.localtime(a["source_at"])) if a.get("stale") else ""
@@ -1156,7 +1369,7 @@ def pick(rep: dict, now: float | None = None, task: str = "") -> dict:
                 row["reset_credit_expires_at"] = live[0]["expires_at"] if live else None
             rows.append(row)
             used, reset, at = (reading.get(k) for k in ("used_pct", "reset_at", "source_at"))
-            if reading.get("source") not in (("session_log", "app_server") if kind == "codex" else ("statusline",)) or reading.get("weekly_valid") is False or ("weekly_valid" not in reading and reading.get("reading_valid") is False) or not _num(used) or not 0 <= used <= 100:
+            if reading.get("source") not in (("session_log", "app_server") if kind == "codex" else CLAUDE_SOURCES) or reading.get("weekly_valid") is False or ("weekly_valid" not in reading and reading.get("reading_valid") is False) or not _num(used) or not 0 <= used <= 100:
                 row["why"] = "invalid_usage"
                 continue
             if not _num(at) or at > now or not _num(reset) or not now < reset <= now + WEEK_S:

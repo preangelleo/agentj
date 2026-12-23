@@ -252,7 +252,7 @@ class AllowFromAgent(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(FRIEND, self.listed())
         params=self.host.ask.await_args.args[1]
         self.assertIn(FRIEND,[r['addr'] for r in params['after']['allow']])
-        self.assertTrue(self.host.ask.await_args.kwargs['always_ask'])   # P573: a button 全放行 still asks (was Face ID)
+        self.assertEqual(self.host.ask.await_args.args[0],'agentj mail')
 
     async def test_signed_applies(self):
         self.host.ask = AsyncMock(return_value={"behavior": "allow"})
@@ -266,7 +266,7 @@ class AllowFromAgent(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.out[-1]["ok"])
         self.assertNotIn(FRIEND,self.listed())
         self.host.ask.assert_awaited_once()
-        self.assertTrue(self.host.ask.await_args.kwargs['always_ask'])   # P573: a button 全放行 still asks (was Face ID)
+        self.assertEqual(self.host.ask.await_args.args[0],'agentj mail')
 
 
 class CliExit(unittest.TestCase):

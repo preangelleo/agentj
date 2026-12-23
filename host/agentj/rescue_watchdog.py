@@ -2,7 +2,8 @@
 (`agentj-rescue.service` / launchd `net.agentj.rescue`), so the phone's 「紧急修复」 still works when serve is dead or its event
 loop is starved — the relay tunnel is serve's, and it goes down with it.
 
-Every POLL s it asks serve's control socket `status` (CTL_TIMEOUT s). TAKEOVER failures in a row → it opens the relay
+Every POLL s it asks serve's control socket `status` and listens for the answer until the next question is due (CTL_TIMEOUT),
+so a serve that only paused answers late and counts as alive. TAKEOVER failures in a row → it opens the relay
 **host** socket for this channel itself (same Ed25519 host key, cached seat certificate), accepts RESUME (§3, IK) from
 allowlisted devices only — never a pairing — and answers `ping`, signed `reset` and signed `rescue_do` (§8 control-v1: ready
 session, approval key, ts window, nonce once). HANDBACK answers in a row → `rescue on:false` + its socket closes (serve's own
@@ -32,9 +33,11 @@ from . import controls, wire
 from .noise import IK, Handshake
 
 POLL = 15.0
-CTL_TIMEOUT = 3.0
+# vr-cloud-host-loop-stall-1222: this was 3 s of listening in every 15 s, so three separate pauses of a few seconds, each
+# over again before the next question, read as "no response for 45 s". Listening the whole time, 45 s means 45 s.
+CTL_TIMEOUT = POLL
 TAKEOVER = 3
-CTL_TIMEOUT_LOADED = 10.0
+CTL_TIMEOUT_LOADED = 20.0
 LOADED_PER_CPU = 2.0     # 1-minute load average ≥ this × CPUs = overloaded
 HANDBACK = 2
 FLAP_S = 60.0
@@ -294,7 +297,9 @@ class Watchdog:
         self.loop = asyncio.get_running_loop()
         self.log("start")
         while not self.stopping.is_set():
+            asked = time.monotonic()
             res = await asyncio.to_thread(self.probe_fn)
+            listened = time.monotonic() - asked      # part of this poll's wait: three unanswered questions stay ≈ 45 s
             if res != "ok" and await asyncio.to_thread(self._stopped):
                 res = "stopped"
             if (res == "stopped") != self.passive:
@@ -313,7 +318,7 @@ class Watchdog:
                 self.log("handback")
                 await self.handback()
             with contextlib.suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(self.stopping.wait(), self.poll)
+                await asyncio.wait_for(self.stopping.wait(), max(0.0, self.poll - listened))
         await self.handback()
 
     def _cloned(self) -> bool:

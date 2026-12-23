@@ -32,8 +32,8 @@ const fake = await startFakeHost();
 const B = await launch();
 
 const BOOK = () => [
-  { id: 'c000000000000', name: '我', nicks: [], emails: [{ v: 'owner@example.com', label: '' }], phones: [], letter: 'W' },
-  { id: 'c1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6', name: '李雷', nicks: ['老李'], emails: [{ v: 'lei@example.com', label: '' }], phones: [], letter: 'L' },
+  { id: 'c000000000000', name: '我', nicks: [], emails: [{ v: 'leo@acmestudio.cn', label: '' }], phones: [], letter: 'W' },
+  { id: 'c1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6', name: '李雷', nicks: ['老李'], emails: [{ v: 'lilei@acmestudio.cn', label: '' }], phones: [], letter: 'L' },
 ];
 
 async function paired(w, lang, theme, caps = [], onApp = null) {
@@ -64,7 +64,7 @@ async function contact(w, lang, theme, tag) {
   fake.st.onApp = async (c, m, send) => {
     if (!/^ct_/.test(m.t)) return false;
     const res = (x) => send({ t: 'ct_res', r: m.r, ok: true, ...x });
-    if (m.t === 'ct_list') await res({ contacts: book, count: book.length, me: ['owner@example.com'], owner: book[0], mail: { ready: true } });
+    if (m.t === 'ct_list') await res({ contacts: book, count: book.length, me: ['leo@acmestudio.cn'], owner: book[0], mail: { ready: true } });
     else if (m.t === 'ct_save') { saved.push(m); const x = { id: 'c9' + String(book.length).padStart(30, '0'), letter: 'H', ...m.contact }; book.push(x); await res({ result: 'added', contact: x }); }
     else await res({});
     return true;
@@ -74,7 +74,7 @@ async function contact(w, lang, theme, tag) {
     await click(p, '#set-contacts-nav'); await waitFor(p, `document.querySelectorAll('#ctm-list li').length >= 2`);
     await click(p, '#ctm-add'); await waitFor(p, `!document.getElementById('ctmEdit').hidden`);
     await ev(p, `(() => { const set = (id, v) => { const i = document.getElementById(id); i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); };
-      set('ctm-e-name', ${q(lang === 'zh' ? '韩梅梅' : 'Han Meimei')}); set('ctm-e-email', 'meimei@example.com'); })()`);
+      set('ctm-e-name', ${q(lang === 'zh' ? '韩梅梅' : 'Han Meimei')}); set('ctm-e-email', 'hanmeimei@acmestudio.cn'); })()`);
     await ev(p, `document.activeElement?.blur()`);
     await save(p, tag, 'contact');
     if (AFTER) {
@@ -91,7 +91,7 @@ async function contact(w, lang, theme, tag) {
       await sleep(200); check(saved.length === 0, 'composing Ctrl+Enter does not save ' + tag);
       await key(p, 'Enter', { ctrl: w < 500, meta: w >= 500, keyCode: 13 });
       await waitFor(p, `document.getElementById('ctmEdit').hidden`, 4000);
-      check(saved.length === 1 && saved[0].contact.emails[0].v === 'meimei@example.com', 'Ctrl/Cmd+Enter saved the contact ' + tag);
+      check(saved.length === 1 && saved[0].contact.emails[0].v === 'hanmeimei@acmestudio.cn', 'Ctrl/Cmd+Enter saved the contact ' + tag);
     }
   } finally { await p.dispose?.(); }
 }
@@ -171,7 +171,7 @@ async function sudo(w, lang, theme, tag) {
     const kp = await crypto.subtle.generateKey({ name: 'X25519' }, true, ['deriveBits']);
     const epk = wire.b64u(new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey)));
     const id = hex(16);
-    await fake.send({ t: 'elev', id, kind: 'sudo', n: hex(16), epk, ttl: 120, tries: 3, cmd: 'sudo systemctl restart example-test.service',
+    await fake.send({ t: 'elev', id, kind: 'sudo', n: hex(16), epk, ttl: 120, tries: 3, cmd: 'sudo systemctl restart acme-studio-web.service',
       why: lang === 'zh' ? '升级本机测试服务器，先备份再等空闲' : 'Upgrade the local test server: back up first, wait until idle', effect: '', interpreter: false, reason: '', helper_uv: 0 });
     await waitFor(p, `document.body.dataset.elev === '1'`);
     await ev(p, `document.activeElement?.blur()`);
@@ -194,12 +194,12 @@ async function approval(w, lang, theme, tag) {
     const envelope = { v: 2, channel: fake.channel, session: String(fake.st.epoch), request_id: id, revision: 1, nonce: 'nonce-1',
       title: lang === 'zh' ? '升级本机测试服务器' : 'Upgrade the local test server',
       source: { message_id: original.id, root_message_id: original.id, session: String(fake.st.epoch), channel: 'phone', time: Date.now(), sender: lang === 'zh' ? '你' : 'You', text, verified: true, suspicious: false, history_outside_window: false, initiator: 'Agent J', task_record: '', chain: [] },
-      action: lang === 'zh' ? '重启本机的测试服务。' : 'Restart the local test service.', details: 'sudo systemctl restart example-test.service', effects: [], plan: null, expires_at: Math.floor(Date.now() / 1000) + 120 };
+      action: lang === 'zh' ? '重启本机的测试服务。' : 'Restart the local test service.', details: 'sudo systemctl restart acme-studio-web.service', effects: [], plan: null, expires_at: Math.floor(Date.now() / 1000) + 120 };
     const card = { id, tool: 'Bash', summary: envelope.details, ttl: 120, cat: [], why: '', passkey_required: true, fa_s: 'ready', fa: 'c3ludGhldGljLXJldmlldy1jcmVk', fa_ch: '', reason: envelope.action,
       pk_kind: 'sandbox', approval_v: 2, envelope, envelope_sha256: await wire.approvalEnvelopeDigest(envelope), revision: 1, review_state: 'pending' };
     card.fa_ch = wire.b64u(await elevateChallenge(fake.channel, fake.devs.at(-1).id, card.id, card.pk_kind, card.id, card.envelope_sha256));
     await fake.ask(card);
-    await waitFor(p, `document.body.dataset.sheet==='1'&&document.getElementById('source541').textContent.includes('Message ID')`);
+    await waitFor(p, `document.body.dataset.sheet==='1'&&document.getElementById('source541').textContent.includes(${q(String(original.id))})`);   // p541.triggerRef 「实际触发消息：{id}」 replaced the untranslated 「Message ID · {id}」
     await sleep(900);
     await save(p, tag, 'approval');
     await fake.send({ t: 'status', s: 'working', agent: 'claude', name: 'Agent J' });

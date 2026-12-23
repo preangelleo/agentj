@@ -2,16 +2,37 @@
 import _hermetic
 import asyncio
 import copy
+import time
 import unittest
 from unittest.mock import patch, Mock
 from test_0300_avon import Settings
+from _approval_clock import approval_clock
 from agentj import accounts, auth_rescue
 
 
 class Window(unittest.IsolatedAsyncioTestCase):
-    asyncSetUp = Settings.asyncSetUp
-    request = Settings.request
     finish = Settings.finish
+
+    async def asyncSetUp(self):
+        await Settings.asyncSetUp(self)
+        # The subject is what changed while the slot was made. The fixture's 1 s card must not run out meanwhile.
+        clock=approval_clock(auth_rescue);clock.__enter__()
+        self.addCleanup(clock.__exit__,None,None,None)
+
+    async def until(self, ready, what, limit=30):
+        end=time.monotonic()+limit
+        while not ready():
+            self.assertLess(time.monotonic(),end,what)
+            await asyncio.sleep(.005)
+
+    async def request(self):
+        task=asyncio.create_task(self.ar.start('codex','device',remote=self.session,account={'name':'Synthetic backup'}))
+        await self.until(lambda:self.h.asks or task.done(),'no card for the sign-in')
+        self.assertFalse(task.done(),str(task.result()) if task.done() else '')
+        ask=next(iter(self.h.asks.values()))
+        self.addAsyncCleanup(self.finish,task,ask)
+        self.assertTrue(ask.require_passkey)
+        return task,ask
 
     def change(self, kind):
         h=self.h
@@ -37,9 +58,7 @@ class Window(unittest.IsolatedAsyncioTestCase):
             task,a=await self.request()
             await self.h._answer(self.session,self.phone.answer(self.h._ask_msg(a,self.session),True))
             self.assertEqual(await task,{'ok':True})
-            for _ in range(200):
-                if self.ar.flow.get('stage')=='failed':break
-                await asyncio.sleep(.005)
+            await self.until(lambda:self.ar.flow.get('stage')=='failed','the sign-in did not end')
         self.assertEqual(started.call_count,0 if change else 1)
         self.assertTrue(allocated)
         self.assertTrue(all(not path.exists() for path in allocated),'only the newly allocated slot must be discarded')

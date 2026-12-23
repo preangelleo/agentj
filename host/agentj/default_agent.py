@@ -8,6 +8,7 @@ import time
 
 from . import bg, default_agent_gateway as gw, default_agent_signals as sig, scratch
 from .preference_values import get
+from .state_present import _present
 
 KEY, REGION = 'agent.default_agent', 'agent.default_agent_region'
 QUIET, PROBE, TICK = 900, 60, 20     # V7: recovered → back within PROBE + TICK + one probe call (≤ 2 min)
@@ -146,7 +147,7 @@ def provisional(host):
     st = host.st
     once = st.root / 'default-agent' / 'provisional'    # one-shot: an owner who removes the Agent later keeps that
     try:
-        if once.exists() or st.agent_config() or not on(host) or _any_harness() or not _v2():
+        if _present(once) or st.agent_config() or not on(host) or _any_harness() or not _v2():
             return None
         from . import working_root
         from .state import _write_private

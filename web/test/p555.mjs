@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // P555 phone leg (p44 `p555-phone`): REAL web client in headless Chromium, synthetic Noise host (fakehost.mjs), a CDP virtual
 // platform authenticator standing in for Face ID / fingerprint. Walks, on an iPhone and an Android page (zh) and in English:
-//   recognised  pk_state local (a key saved before the upgrade) → 「本机 Face ID：已设好」, no button, nothing asked
-//   unplaced    pk_state unknown + self-check → 「用 Face ID 确认」 → get() in the tap → pk_check → 已设好; NO pk_peer_req
+//   recognised  pk_state local (a key saved before the upgrade) → 「本机 Face ID：已登记」, no button, nothing asked
+//   unplaced    pk_state unknown + self-check → 「用 Face ID 确认」 → get() in the tap → pk_check → 已登记; NO pk_peer_req
 //   check fails → the peer request; nobody online + host:1 → 「在 Agent J 主机上批准」 with `agentj faceid approve <code>`
 //   transfer    「转移席位到另一台 Agent J 主机」 → steps + notes left-aligned, wrapped lines under their own words
 //   pickup      an opened key pickup card: the ⛶ icon borderless, inside the content box's top-right corner
 //   icons       no icon-only button on the page has a border (the owner's composer tool row aside)
-//   mac (d)     Chrome on a Mac: 「本机 Touch ID：已设好」 ⇔ the approval card's get() goes straight to the platform
+//   mac (d)     Chrome on a Mac: 「本机 Touch ID：已登记」 ⇔ the approval card's get() goes straight to the platform
 //               authenticator (P561 追加 8: transports as create() reported, else none; no hints — was ['internal'] + hints ['client-device']); the phone-QR /
 //               security-key route holds is never offered; a borrowed key asks for ['hybrid'] (董事长 10-27 13:16)
 // Shots → reports/qa/p555/shots/ (no address bar, no secrets). Usage: node web/test/p555.mjs
@@ -86,15 +86,18 @@ async function phone(ua, scheme, lang) {
 const unknown = (id) => ({ t: 'pk_state', s: 'unknown', fa: id, fa_ch: b64u(randomBytes(32)), n: b64u(randomBytes(16)) });
 const row = (p) => evaluate(p, `({ label: ${txt('#set-pk-state')}, btn: ${visible('#set-pk-setup')}, btnText: ${txt('#set-pk-setup')}, note: ${txt('#set-pk-note')} })`);
 
+// 0.28.5 (pkassist.js paintPkRow): the Agent J host having this key on record does not prove the browser still holds it, so the row
+// says 「已登记」 (p0285.pk.registered) with a 「checked here」 note, no longer 「已设好」 (p539.pk.st.local).
 async function walk({ p, id }, H, tag, os) {
-  const cue = os === 'ios' ? 'Face ID' : 'Touch ID';   // P559: two names only
+  const cue = os === 'ios' ? 'Face ID' : os === 'android' ? '指纹或面容' : 'Touch ID';   // c9a5623609 / 59fea5de07 (as p552 / p556): Android says 指纹或面容
   // 1. a key saved before the upgrade: recognised, zero taps
   await fake.send({ t: 'pk_state', s: 'local' });
   await evaluate(p, `import('./js/settings.js').then((m) => m.open())`);
   await waitFor(p, visible('#set-pk-row'));
   await evaluate(p, `document.getElementById('set-pk-row').scrollIntoView({ block: 'center' })`);
   let r = await row(p);
-  ok(r.label === await bio(p, 'p539.pk.st.local') && !r.btn, tag + ' recognised key → 「已设好」, no button');
+  ok(r.label === await bio(p, 'p0285.pk.registered') && !r.btn, tag + ' recognised key → 「已登记」, no button');
+  ok(r.note === await bio(p, 'p0285.pk.checkHere'), tag + ' and the note says how to check it here');
   if (tag.startsWith('zh')) ok(r.label.includes(cue) || os === 'en', tag + ` names ${cue}`);
   await snap(p, tag, '1-recognised');
   // 2. a key the host cannot place: one tap, no other remote
@@ -108,7 +111,7 @@ async function walk({ p, id }, H, tag, os) {
   ok(H.checks.length === 1 && H.checks[0].n && H.checks[0].fa?.id === id, tag + ' pk_check carries this key\'s assertion');
   ok((await evaluate(p, 'window.__cred')).includes('get'), tag + ' get() ran in the tap');
   ok(H.reqs.length === 0, tag + ' a passing self-check sends NO pk_peer_req');
-  ok((await row(p)).label === await bio(p, 'p539.pk.st.local'), tag + ' → 已设好');
+  ok((await row(p)).label === await bio(p, 'p0285.pk.registered'), tag + ' → 已登记');
   await snap(p, tag, '3-self-check-ok', true);
   // 3. the check fails (key gone) → a new key; nobody online → the Agent J host's terminal
   H.checkOk = false;
@@ -119,7 +122,7 @@ async function walk({ p, id }, H, tag, os) {
   ok(H.reqs.length === 1, tag + ' failed check → pk_peer_req');
   const sheet = await evaluate(p, txt('#pkp'));
   ok(sheet.includes(await tr(p, 'pkp.waitHostTitle')) && sheet.includes('agentj faceid approve 482913'), tag + ' nobody online → the Agent J host terminal way, with the code');
-  ok(!sheet.includes(await tr(p, 'pkp.waitText')), tag + ' does not claim a card went to other remotes');
+  ok(!sheet.includes(await tr(p, 'p0285.uv.waitTitle')) && !sheet.includes(await tr(p, 'p0285.uv.waitCheck')), tag + ' does not claim a card went to other remotes');
   await snap(p, tag, '4-wait-host');
   await click(p, '#pkp-cancel');
   await waitFor(p, `!${visible('#pkp')}`);
@@ -192,7 +195,7 @@ async function mac() {
     await evaluate(p, `import('./js/settings.js').then((m) => m.open())`);
     await waitFor(p, visible('#set-pk-row'));
     const label = await evaluate(p, txt('#set-pk-state'));
-    ok(label === await bio(p, 'p539.pk.st.local') && label.includes('Touch ID'), tag + ' Settings: 「本机 Touch ID：已设好」');
+    ok(label === await bio(p, 'p0285.pk.registered') && label.includes('Touch ID'), tag + ' Settings: 「本机 Touch ID：已登记」');
     await evaluate(p, `document.getElementById('set-pk-row').scrollIntoView({ block: 'center' })`);
     await snap(p, tag, '7-mac-touchid-set');
     await evaluate(p, `import('./js/settings.js').then((m) => m.close())`);

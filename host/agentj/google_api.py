@@ -1,17 +1,16 @@
 """#436: what the Agent does with a connected Google purpose — `agentj google youtube|search-console|gmail|drive …`.
 
 The fenced Agent's CLI sends one fixed-shape request over elevate.sock (`{"t": "google_api", "op": …}`); serve runs it
-with the purpose's own grant (gog bucket or google_oauth) — the token never reaches the Agent. Reads (youtube get, Search
-Console sites / query, gmail search / get, drive ls) run at once. Every upload or send (youtube upload, gmail send, drive
-upload) first raises one always-asked host card that names exactly what goes out (file, title, privacy — private unless the
-card says otherwise — recipients, subject, body); only a paired device's signed allow lets it run, each time. Files: only
+with the purpose's own grant (gog bucket or google_oauth) — the token never reaches the Agent. No approval card, uploads and
+sends included, as for `agentj mail send` (ARCHITECTURE.md, vr-cloud-google-direct-1223); each of those leaves one host.log
+line, never a text, recipient, file name or credential. YouTube defaults to private. Files: only
 inside the Agent's folder, opened without following links, never key folders / credential files (media.py rules); text
-holding a credential is refused (never mailed or published). Google's raw error bodies never leave this module.
+holding a credential, or a value the local SecretIndex knows, is refused (never mailed or published). Google's raw error
+bodies never leave this module, only its fixed reason word.
 
-Security round 1 (#436): every op — reads too — first passes the turn gate (`refusal`: a group / outside / OTG-scoped turn is
-refused on the host, as contacts_serve / local_files); there is no in-process fallback when serve is not running. A card
-shows the whole text that goes out (longer → refused, never cut) and nothing the local SecretIndex knows; it names where the
-request came from (plaza_perms.VIA) and says when this turn has read mail (`mail_read`).
+Security round 1 (#436): every op — reads too — first passes the turn gate (`refusal`: a group / friend / guest / outside
+turn is refused on the host, as contacts_serve / local_files); an upload / send also needs a live request frame
+(application_ingress). There is no in-process fallback when serve is not running.
 """
 from __future__ import annotations
 
@@ -21,9 +20,9 @@ import http.client
 import json
 import os
 import re
-import secrets
 import stat
 import sys
+import time
 import urllib.parse
 
 from . import google as g
@@ -32,17 +31,20 @@ OPS = {"youtube_upload": "youtube-publish", "youtube_get": "youtube-publish", "s
        "sc_query": "search-console-read", "gmail_search": "gmail-read", "gmail_get": "gmail-read",
        "gmail_send": "gmail-send", "drive_ls": "drive-file", "drive_upload": "drive-file"}
 TOOLS = {"youtube_upload": "agentj google youtube upload", "gmail_send": "agentj google gmail send",
-         "drive_upload": "agentj google drive upload"}          # policy_registry.HOST_TOOLS: always a card
+         "drive_upload": "agentj google drive upload"}
 PRIVACY = ("private", "unlisted", "public")
 DIMENSIONS = ("query", "page", "country", "device", "date", "searchAppearance")
 VIDEO = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
          ".mkv": "video/x-matroska", ".avi": "video/x-msvideo"}
+STATUS_WAITS = (1, 4)                       # s before the 2nd and 3rd «how far did it get?» of one lost upload answer
 VIDEO_MAX = 256 << 30                       # YouTube's own upload limit
 _EMAIL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._%+-]{0,63}@[A-Za-z0-9][A-Za-z0-9.-]{0,189}\.[A-Za-z]{2,63}")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _AT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:\d{2})")
 _VID = re.compile(r"[A-Za-z0-9_-]{6,20}")
 _MID = re.compile(r"[A-Za-z0-9]{1,64}")
+_REASON = re.compile(r"[A-Za-z][A-Za-z_]{2,47}")
+_GOG_LINE = re.compile(r"^Google API error \(\d{3} ([A-Za-z][A-Za-z_]{2,47})\)", re.M)
 FIELDS = {"youtube_upload": {"file", "title", "description", "privacy", "publish_at"}, "youtube_get": {"id"},
           "sc_sites": set(), "sc_query": {"site", "start", "end", "dimensions", "rows"}, "gmail_search": {"query", "max"},
           "gmail_get": {"id"}, "gmail_send": {"to", "cc", "subject", "body"}, "drive_ls": {"max"},
@@ -60,7 +62,7 @@ def _int(v, lo: int, hi: int) -> bool:
 
 
 def shape(req: dict) -> str | None:
-    """Fixed typed fields per op; anything else is refused before a card or a call."""
+    """Fixed typed fields per op; anything else is refused before a call."""
     op = req.get("op") if isinstance(req, dict) else None
     if op not in OPS:
         return "op: " + " | ".join(OPS)
@@ -152,30 +154,12 @@ def open_file(st, workdir, path: str, video: bool):
     return (fd, parts[-1][:255], s.st_size, mime), None
 
 
-def _file_state(fd: int) -> tuple:
-    details = os.fstat(fd)
-    return (details.st_dev, details.st_ino, details.st_size, details.st_mtime_ns, details.st_ctime_ns)
-
-
-def _same_upload_file(st, workdir, path, source, approved_state) -> bool:
-    current, _ = open_file(st, workdir, path, video=True)
-    if current is None:
-        return False
-    try:
-        return _file_state(current[0]) == _file_state(source[0]) == approved_state
-    except OSError:
-        return False
-    finally:
-        os.close(current[0])
-
-
 def _secret(index, *texts) -> bool:
     """privacy's credential shapes, and this host's own secret values (SecretIndex, also with "/" removed: #428 rule)."""
     from . import privacy
     return any(t and (privacy.credentials(t) or index.hits(t) or index.hits(t.replace("/", ""))) for t in texts)
 
 
-SHOWN = {"body": 1500, "description": 600}
 SRC = {"telegram": ("群聊或转发的消息", "a group or forwarded message"), "email": ("访客邮件", "a guest e-mail"),
        "automation": ("主人的自动化发来的数据", "data posted by the owner's automation"),
        "system": ("系统提示", "a system notice")}
@@ -183,7 +167,7 @@ SRC = {"telegram": ("群聊或转发的消息", "a group or forwarded message"),
 
 def refusal(agent, host=None, op=None, inp=None) -> dict | None:
     """Round 1 (H1 / L1): the turn gate for every Google op. A group / outside turn (not the owner, not a delegated task) or
-    a delegated task whose grant needs the originating host → refused here, before Google, a card or a file.
+    a delegated task whose grant needs the originating host → refused here, before Google or a file.
     0304 A2-②: the grant gate only for a UV step (`agentj google <op>` on the #537 list; none today)."""
     from . import provenance
     step = TOOLS.get(op) or ("agentj google " + op if isinstance(op, str) and op else "agentj google")
@@ -217,7 +201,7 @@ def _turn(host) -> tuple:
 
 
 def mail_mark(host) -> None:
-    """Round 1 (L5): this turn has read mail (gmail search / get). Mail is outside text; later cards this turn say so."""
+    """Round 1 (L5): this turn has read mail (gmail search / get). Mail is outside text; plaza cards this turn say so."""
     if host is not None:
         host.__dict__["_aj_mail_turn"] = _turn(host)
 
@@ -228,85 +212,11 @@ def mail_read(host) -> bool:
     return k is not None and k[0] is now[0] and k[1] == now[1]
 
 
-def _mb(n: int) -> str:
-    return f"{n / (1 << 20):.1f} MB"
-
-
-PRIV = {"private": ("私享 private（只有你能看）", "private (only you)"),
-        "unlisted": ("不公开列出 unlisted（有链接的人能看）", "unlisted (anyone with the link)"),
-        "public": ("公开 public（任何人都能看）", "PUBLIC (anyone)")}
-
-
-def summary(op: str, req: dict, f, zh: bool) -> str:
-    """The card text: exactly what goes out, in full (serve refused anything longer than SHOWN); values come from the
-    request, never Google."""
-    if op == "youtube_upload":
-        pv = PRIV[req.get("privacy") or "private"][0 if zh else 1]
-        rows = [("上传到你的 YouTube 频道：" if zh else "Upload to your YouTube channel: ") + f"{f[1]}（{_mb(f[2])}）",
-                ("标题：" if zh else "Title: ") + req["title"], ("可见性：" if zh else "Visibility: ") + pv]
-        if req.get("publish_at"):
-            rows.append(("定时公开：" if zh else "Goes public at: ") + req["publish_at"])
-        if req.get("description"):
-            rows.append(("简介：" if zh else "Description: ") + req["description"])
-        return "\n".join(rows)
-    if op == "gmail_send":
-        rows = [("用你的 Gmail 发邮件给：" if zh else "Send from your Gmail to: ") + "、".join(req["to"])]
-        if req.get("cc"):
-            rows.append(("抄送：" if zh else "Cc: ") + "、".join(req["cc"]))
-        rows += [("标题：" if zh else "Subject: ") + req["subject"], ("正文：" if zh else "Body: ") + req["body"]]
-        return "\n".join(rows)
-    return (("上传到你的 Google 云盘：" if zh else "Upload to your Google Drive: ") + f"{req.get('name') or f[1]}（{_mb(f[2])}）")
-
-
-async def card(host, st, tool: str, text: str, zh: bool = True) -> dict:
-    """One always-asked host card; only a paired device's signed allow (grant_info) counts. serve's turn gate (`refusal`)
-    already refused group / outside / OTG turns; the card names a delegated / unattended source (L2) and a turn that read
-    mail (L5)."""
-    from . import policy_registry, provenance
-    from .plaza_perms import MAIL, VIA
-    agent = getattr(host, "agent", None)
-    via = agent is not None and (provenance.unattended_turn(agent) or ("delegated" if provenance.delegated_turn(agent) else None)
-                                 or ("owner_channel" if provenance.owner_channel_turn(agent) else None))
-    if via in VIA:
-        text += "\n" + ("来源：" if zh else "Asked during: ") + VIA[via][1 if zh else 0]
-    if mail_read(host):
-        text += "\n" + MAIL[1 if zh else 0]
-    per_upload = tool == TOOLS["youtube_upload"]
-    front = None
-    tool_input = {"summary": text}
-    if per_upload:
-        # A questioned card may return through the shared, input-bound resume
-        # path. Each upload invocation must get a separate approval.
-        tool_input["request_nonce"] = secrets.token_hex(16)
-        # File, title and visibility appear on the card before expanding details.
-        # Any longer description or source notes remain in the signed details.
-        rows = text.split("\n", 4)
-        count = 4 if len(rows) > 3 and rows[3].startswith(("定时公开：", "Goes public at: ")) else 3
-        front = {"title": "确认 YouTube 上传", "title_en": "Confirm YouTube upload",
-                 "reason" if zh else "reason_en": "\n".join(rows[:count])}
-    from . import application_ingress
-    if not application_ingress.allowed(host):
-        st.log("google_api_card", tool=tool, result="deny", reason="application_ingress_unverified")
-        return {"ok": False, "why": "application_ingress_unverified", "detail": application_ingress.unverified_detail()}
-    ans = await host.ask(tool, tool_input, batch=False, grant_info=True, always_ask=True,
-                         _company_proposal=policy_registry.HOST_CARD, _front=front)
-    ok = isinstance(ans, dict) and ans.get("behavior") == "allow" and application_ingress.allowed(host)
-    if ok and per_upload:
-        # An ordinary ingress allow carries no paired-device proof.
-        proof = ans.get("grant_info")
-        ok = (isinstance(proof, dict) and bool(proof.get("rid") and proof.get("device") and proof.get("sign_pub"))
-              and st.sign_key(proof["device"]) == proof["sign_pub"])
-    st.log("google_api_card", tool=tool, result="allow" if ok else "deny",
-           reason=(ans or {}).get("reason") if isinstance(ans, dict) and not ok else None)
-    return {"ok": ok}
-
-
 async def serve(host, st, req: dict) -> dict:
     """elevate.sock `{"t": "google_api", …}` (serve side)."""
     bad = shape(req)
     if bad:
         return {"ok": False, "why": "shape", "detail": bad}
-    from . import application_ingress
     op = req["op"]
     no = refusal(getattr(host, "agent", None), host, op, req)
     if no:
@@ -314,51 +224,79 @@ async def serve(host, st, req: dict) -> dict:
         return no
     purpose = OPS[op]
     if not ready(st, purpose):
-        return {"ok": False, "why": "not_connected", "purpose": purpose,
-                "next": f"agentj google connect --purpose {purpose}"}
-    if op not in TOOLS:
-        res = await asyncio.to_thread(run, st, req)
-        if op in ("gmail_search", "gmail_get") and res.get("ok"):
-            mail_mark(host)
+        res = {"ok": False, "why": "not_connected", "purpose": purpose,
+               "next": f"agentj google connect --purpose {purpose}"}
+        if op in TOOLS:
+            _record(st, op, req, res)
         return res
-    long = [k for k, n in SHOWN.items() if len(req.get(k) or "") > n]
-    if long:
-        return {"ok": False, "why": "too_long", "field": long[0], "limit": SHOWN[long[0]],
-                "detail": f"太长，卡上放不下（{long[0]} 最多 {SHOWN[long[0]]} 字）：请缩短或分开发 / too long to show in full on "
-                          f"the owner's card ({long[0]}: at most {SHOWN[long[0]]} characters): shorten it or split it"}
+    if op in TOOLS:
+        return await _write(host, st, op, req)
+    res = await asyncio.to_thread(run, st, req)
+    if op in ("gmail_search", "gmail_get") and res.get("ok"):
+        mail_mark(host)
+    return res
+
+
+def _record(st, op: str, req: dict, res: dict, ran: bool = False, size: int | None = None) -> None:
+    why = res.get("why")
+    result = (("sent" if op == "gmail_send" else "uploaded") if res.get("ok") else "denied" if not ran else
+              "outcome_unknown" if why in ("upload_outcome_unknown", "interrupted") else "failed")
+    st.log("google_api", kind=op, result=result, **({} if res.get("ok") else {"why": why}),
+           **({"to": len(req["to"]) + len(req.get("cc") or [])} if op == "gmail_send" else {}),
+           **({"bytes": size} if size is not None else {}),
+           **{k: res[k] for k in ("reason", "http_status", "code") if res.get(k) is not None})
+
+
+async def _checked(host, st, op: str, req: dict) -> tuple:
+    """→ (the opened file or None, the refusal or None)."""
     from .peer_guard import SecretIndex
+    secret = {"ok": False, "why": "secret", "detail": "a credential is never mailed or published"}
     workdir = (getattr(host, "agent_cfg", None) or {}).get("dir")
     index = await asyncio.to_thread(SecretIndex.build, workdir=workdir or None, fragment_size=8)
     if _secret(index, " ".join(req.get("to") or []), " ".join(req.get("cc") or []), req.get("title"), req.get("description"),
                req.get("subject"), req.get("body"), req.get("name")):
-        return {"ok": False, "why": "secret", "detail": "a credential is never mailed or published"}
-    f = None
-    if "file" in req:
-        f, why = await asyncio.to_thread(open_file, st, workdir, req["file"], op == "youtube_upload")
-        if f is None:
-            return {"ok": False, "why": why, "detail": "only a file in the Agent's folder (no keys, no links)"}
-    try:
-        if f is not None and not req.get("name") and _secret(index, f[1]):    # N-L1: Drive's default name is the basename
-            return {"ok": False, "why": "secret", "detail": "a credential is never mailed or published"}
-        approved_file = None
-        if op == "youtube_upload":
-            if not application_ingress.allowed(host):
-                return {"ok": False, "why": "application_ingress_unverified"}
-            approved_file = _file_state(f[0])
-        zh = str(getattr(host, "lang", "zh")).startswith("zh")
-        answer = await card(host, st, TOOLS[op], summary(op, req, f, zh), zh)
-        if not answer["ok"]:
-            return {"ok": False, "why": "denied", "detail": "the owner did not allow it on a paired device", **answer}
-        def execute():
-            if approved_file is not None and not _same_upload_file(st, workdir, req["file"], f, approved_file):
-                return {"ok": False, "why": "file_changed", "detail": "The file changed before upload. Request a new approval."}
-            return run(st, req, f)
+        return None, secret
+    if "file" not in req:
+        return None, None
+    f, why = await asyncio.to_thread(open_file, st, workdir, req["file"], op == "youtube_upload")
+    if f is None:
+        return None, {"ok": False, "why": why, "detail": "only a file in the Agent's folder (no keys, no links)"}
+    return f, secret if not req.get("name") and _secret(index, f[1]) else None     # N-L1
 
-        try:
-            return await application_ingress.run(host, execute)
-        except application_ingress.Expired:
-            return {'ok': False, 'why': 'application_ingress_unverified'}
+
+def _unframed() -> dict:
+    from . import application_ingress
+    return {"ok": False, "why": "application_ingress_unverified", "detail": application_ingress.unverified_detail()}
+
+
+async def _admitted(host, op: str, req: dict) -> dict | None:
+    """None = go. No card: `Host.ask` answers from the live request (application_ingress.ordinary), and refuses after Stop everything."""
+    from . import application_ingress
+    if not application_ingress.allowed(host):
+        return _unframed()
+    ans = await host.ask(TOOLS[op], {k: v for k, v in req.items() if k not in ("t", "op")}, batch=False)
+    ans = ans if isinstance(ans, dict) else {}
+    if ans.get("behavior") == "allow":
+        return None
+    return {"ok": False, "why": ans.get("reason") or "denied",
+            "detail": ans.get("message") or "主机没有放行，什么都没发出 / the host did not let this run; nothing went out"}
+
+
+async def _write(host, st, op: str, req: dict) -> dict:
+    from . import application_ingress
+    f, res, ran = None, None, False
+    try:
+        f, res = await _checked(host, st, op, req)
+        res = res or await _admitted(host, op, req)
+        if res is None:
+            ran = True
+            try:
+                res = await application_ingress.run(host, run, st, req, f)
+            except application_ingress.Expired:
+                ran, res = False, _unframed()
+        return res
     finally:
+        _record(st, op, req, res or {"ok": False, "why": "interrupted"}, ran, f[2] if f is not None else None)
         if f is not None:
             with contextlib.suppress(OSError):
                 os.close(f[0])
@@ -381,7 +319,23 @@ def _gog(st, purpose: str, argv: list[str], **kw) -> dict:
     if code == 4:
         return _paused(st, purpose, "auth_expired")
     from .google_oauth import disabled
-    return {"ok": False, "why": "api_disabled" if disabled(body) else "failed", "code": code}
+    word = {-1: "not_started", -2: "timeout"}.get(code) or _word(body)
+    return {"ok": False, "why": "api_disabled" if disabled(body) else "failed", "code": code, **({"reason": word} if word else {})}
+
+
+def _word(doc) -> str | None:
+    """Google's fixed reason word, never its free text. gog 0.43.0 has it only inside its `Google API error (403 word): …` line."""
+    err = doc.get("error") if isinstance(doc, dict) else None
+    line = err.get("message") if isinstance(err, dict) else err
+    if isinstance(line, str):
+        said = _GOG_LINE.search(line)
+        if said or line is err and _REASON.fullmatch(line):
+            return said[1] if said else line
+    if not isinstance(err, dict):
+        return None
+    rows = err.get("errors")
+    row = rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else {}
+    return next((w for w in (row.get("reason"), err.get("status")) if isinstance(w, str) and _REASON.fullmatch(w)), None)
 
 
 def run(st, req: dict, f=None) -> dict:
@@ -395,16 +349,16 @@ def run(st, req: dict, f=None) -> dict:
         argv = ["gmail", "send", "--to=" + ",".join(req["to"]), *(["--cc=" + ",".join(req["cc"])] if req.get("cc") else []),
                 "--subject=" + req["subject"], "--body-file=-"]
         res = _gog(st, purpose, argv, data=req["body"].encode())
-        st.log("google_api", kind=op, result="sent" if res["ok"] else "failed", to=len(req["to"]) + len(req.get("cc") or []))
-        return {"ok": True, "id": (res["result"] or {}).get("id")} if res["ok"] else res
+        body = res.get("result") or {}
+        return {"ok": True, "id": body.get("messageId") or body.get("id")} if res["ok"] else res
     if op == "drive_ls":
         return _gog(st, purpose, ["drive", "ls", f"--max={req.get('max') or 20}"], allow="drive.ls", flags=("--gmail-no-send",))
     if op == "drive_upload":
         os.lseek(f[0], 0, os.SEEK_SET)
         res = _gog(st, purpose, ["drive", "upload", "/dev/stdin", "--name=" + (req.get("name") or f[1])], allow="drive.upload",
                    stdin=f[0], flags=("--gmail-no-send",), timeout=3600)
-        st.log("google_api", kind=op, result="uploaded" if res["ok"] else "failed", bytes=f[2])
         body = res.get("result") or {}
+        body = body.get("file") or body
         return {"ok": True, "id": body.get("id"), "name": body.get("name")} if res["ok"] else res
     from . import google_oauth as go
     if op == "youtube_upload":
@@ -442,7 +396,9 @@ def _fail(st, purpose, status, rh, doc) -> dict:
     if status is None:
         return _paused(st, purpose, rh)
     from .google_oauth import disabled
-    return {"ok": False, "why": "api_disabled" if status == 403 and disabled(doc) else "failed", "http_status": status}
+    word = "unreachable" if status == -1 else _word(doc)
+    return {"ok": False, "why": "api_disabled" if status == 403 and disabled(doc) else "failed", "http_status": status,
+            **({"reason": word} if word else {})}
 
 
 def _youtube_upload(st, req: dict, f) -> dict:
@@ -461,7 +417,7 @@ def _youtube_upload(st, req: dict, f) -> dict:
     loc = rh.get("location") or ""
     if not loc.startswith(go.API + "/upload/"):
         return {"ok": False, "why": "failed"}
-    done = 0
+    done, refused = 0, {}
     for _try in range(3):
         tok, why = go.access(st, "youtube-publish")
         if tok is None:
@@ -478,13 +434,20 @@ def _youtube_upload(st, req: dict, f) -> dict:
         if code in (-1, 308, 500, 502, 503, 504):
             # The last data PUT may have committed. A completed upload returns
             # its original result. Only explicit incomplete status permits more bytes.
-            try:
-                code, headers, raw = go.call("PUT", loc, data=b"", headers={
-                    **auth, "Content-Range": f"bytes */{size}", "Content-Length": "0",
-                })
-            except http.client.IncompleteRead:
-                break
-            if code not in (200, 201, 308):
+            # The question itself moves no bytes, so a passing fault in its answer is asked about again.
+            for wait in (*STATUS_WAITS, None):
+                try:
+                    code, headers, raw = go.call("PUT", loc, data=b"", headers={
+                        **auth, "Content-Range": f"bytes */{size}", "Content-Length": "0",
+                    })
+                except http.client.IncompleteRead:
+                    code, headers, raw = -1, {}, b""
+                if wait is None or code not in (500, 502, 503, 504):
+                    break
+                time.sleep(wait)
+            if code not in (200, 201, 308):   # refused: the bytes may still have arrived
+                word = _word(go._json(raw)) if code > 0 else None
+                refused = {"http_status": code, **({"reason": word} if word else {})} if code > 0 else {}
                 break
         if code in (200, 201):
             video = go._json(raw)
@@ -494,20 +457,17 @@ def _youtube_upload(st, req: dict, f) -> dict:
             status = video.get("status")
             if not isinstance(status, dict):
                 status = {}
-            st.log("google_api", kind="youtube_upload", result="uploaded", bytes=size)
             return {"ok": True, "id": vid, "privacy": status.get("privacyStatus"),
                     "upload": status.get("uploadStatus"), "next": "agentj google youtube get " + vid}
         if code != 308:
-            st.log("google_api", kind="youtube_upload", result="failed", http_status=code)
-            return {"ok": False, "why": "failed", "http_status": code}
+            return _fail(st, "youtube-publish", code, headers, go._json(raw))
         byte_range = headers.get("range")
         match = re.fullmatch(r"bytes=0-(\d{1,12})", byte_range or "")
         offset = int(match.group(1)) + 1 if match else 0
         if (byte_range and not match) or not done <= offset < size:
             break
         done = offset
-    st.log("google_api", kind="youtube_upload", result="outcome_unknown")
-    return {"ok": False, "why": "upload_outcome_unknown",
+    return {"ok": False, "why": "upload_outcome_unknown", **refused,
             "detail": "Check the original upload in YouTube Studio before requesting another upload."}
 
 
@@ -537,7 +497,7 @@ def add_args(p) -> None:
     p.add_argument("--title", help="youtube upload：标题 / title")
     p.add_argument("--description", help="youtube upload：简介 / description")
     p.add_argument("--privacy", choices=["private", "unlisted", "public"],
-                   help="youtube upload：默认 private；卡片上写明 / default private; shown on the owner's card")
+                   help="youtube upload：默认 private / default private")
     p.add_argument("--publish-at", metavar="ISO", help="youtube upload：定时公开（需 private）/ scheduled publish (private only)")
     p.add_argument("--start", metavar="YYYY-MM-DD", help="search-console query")
     p.add_argument("--end", metavar="YYYY-MM-DD", help="search-console query")

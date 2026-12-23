@@ -46,14 +46,17 @@ try{
      paintChrome(true);await new Promise(f=>setTimeout(f,120));document.documentElement.style.setProperty('--c-idle','#629887');paintChrome(true);
      await new Promise(f=>setTimeout(f,120));const t=document.getElementById('satband').getBoundingClientRect();
      const band=${isIos}?getComputedStyle(document.documentElement,'::before'):getComputedStyle(document.getElementById('satband'));return {meta:[...document.querySelectorAll('meta[name=theme-color]')].map(m=>m.content),top:band.backgroundColor,
-      body:getComputedStyle(document.body).backgroundColor,root:getComputedStyle(document.documentElement).backgroundColor,h:${isIos}?parseFloat(band.height):t.height,
+      body:getComputedStyle(document.body).backgroundColor,bottom:(()=>{const e=document.createElement('i');e.style.cssText='position:fixed;background:var(--ios-bottom)';document.body.append(e);const c=getComputedStyle(e).backgroundColor;e.remove();return c;})(),root:getComputedStyle(document.documentElement).backgroundColor,h:${isIos}?parseFloat(band.height):t.height,
       apple:document.querySelector('meta[name=apple-mobile-web-app-status-bar-style]').content};})()`);
     const f=join(out,`${name}-${scheme}-${state}.png`);writeFileSync(f,await shoot(p));
     if(isIos){
-     assert.ok(r.meta.every(v=>v==='#2c2b26'),`${name}/${scheme}/${state} static theme metadata`);
-     assert.deepEqual(rgb(r.top),[44,43,38]);for(const k of ['root'])assert.deepEqual(rgb(r[k]),standalone?[44,43,38]:rgb(r.body),`${name}/${scheme}/${state} ${k}`);
+     assert.ok(r.meta.every(v=>v==='#141414'),`${name}/${scheme}/${state} static theme metadata`);
+     // P593 r4 / R-0001 (app.css, ios-chrome.js): the iOS status area is Sooty #141414, not P459m's Noir. In a Home Screen app the
+     // root is Sooty and body paints the page as an image layer over a transparent colour; a Safari tab's root follows body (P470).
+     assert.deepEqual(rgb(r.top),sooty);if(standalone)assert.match(r.body,/^rgba\(0, 0, 0, 0\)$|\/ 0\)$/,`${name}/${scheme}/${state} body leaves the root to iOS`);
+     for(const k of ['root'])assert.deepEqual(rgb(r[k]),standalone?sooty:rgb(r.body),`${name}/${scheme}/${state} ${k}`);
      assert.equal(r.apple,'default');assert.ok(r.h>=top,`${name} top strip ${r.h}`);
-     if(top>0)assert.deepEqual(px(f,5,0),[44,43,38],`${name}/${scheme}/${state} top pixel`);else {
+     if(top>0)assert.deepEqual(px(f,5,0),sooty,`${name}/${scheme}/${state} top pixel`);else {
       // With no safe area the waiting aura is legitimately visible; prove that a zero-height status layer paints nothing.
       assert.equal(r.h,0);
       await evaluate(p,`(()=>{const e=document.createElement('style');e.id='p476-no-status-layer';e.textContent='html[data-ios="1"]::before{display:none!important}';document.head.append(e)})()`);
@@ -61,8 +64,9 @@ try{
       await evaluate(p,`document.getElementById('p476-no-status-layer').remove()`);
       const row=file=>execFileSync('magick',[file,'-crop','390x1+0+0','-depth','8','rgb:-']);
       assert.deepEqual(row(f),row(ref),`${name}/${scheme}/${state} zero-inset root layer paints no pixel`);
-     }pagePixel(px(f,5,843),rgb(r.body),`${name}/${scheme}/${state} bottom pixel`);
-    }else {assert.deepEqual(r.meta,['#141414']);assert.deepEqual(rgb(r.top),sooty);assert.deepEqual(px(f,5,843),sooty);}
+     }// the home-bar strip is the layer under it (ios-chrome.js --ios-bottom: the water, or the page), never the Sooty status colour
+     assert.notDeepEqual(rgb(r.bottom),sooty);pagePixel(px(f,5,843),rgb(r.bottom),`${name}/${scheme}/${state} bottom pixel`);
+    }else {assert.deepEqual(r.meta,['#141414','#141414'],'both theme-color metas (light / dark, index.html R-0001)');assert.deepEqual(rgb(r.top),sooty);assert.deepEqual(px(f,5,843),sooty);}
     results.push({name,scheme,state,...r});
    }
   }

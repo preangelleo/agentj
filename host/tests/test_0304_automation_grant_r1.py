@@ -395,8 +395,8 @@ class Issuance(Base):                                      # F13
         await self.grant()
         kw = seen[-1]
         self.assertIs(kw["batch"], False)
-        self.assertTrue(kw["always_ask"] and kw["require_passkey"] and kw["grant_info"])
-        for k in ("allow_offer", "task_actions", "_bounded_context", "risk_scope"):
+        self.assertTrue(kw["require_passkey"] and kw["grant_info"])
+        for k in ("allow_offer", "task_actions", "risk_scope"):
             self.assertNotIn(k, kw)
         from agentj import uv_list
         self.assertTrue(uv_list.required(AG.TOOL, {"summary": "x"}))

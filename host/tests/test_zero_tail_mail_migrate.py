@@ -16,7 +16,7 @@ class Migration(Delivery):
         c = data['grants']['story']['core']
         for key in ('mail_account', 'never_expires', 'limit_policy'):
             c.pop(key)
-        signed = await self.sign(wm.TOOL, {'summary': wm.shown(c)}, always_ask=True, require_passkey=True, grant_info=True)
+        signed = await self.sign(wm.TOOL, {'summary': wm.shown(c)}, require_passkey=True, grant_info=True)
         data['grants']['story']['proof'] = {k: v for k, v in signed['grant_info'].items() if k != 'sign_pub'}
         data.pop('cards', None)  # The legacy grant predates the renewal-card cooldown.
         self.service.save(data)

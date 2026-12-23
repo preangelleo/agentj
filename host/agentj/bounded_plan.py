@@ -8,6 +8,7 @@ import sqlite3
 from pathlib import Path
 import shlex
 import stat
+import sys
 
 MAX_FILES = 1024
 MAX_BYTES = 64 * 1024 * 1024
@@ -172,7 +173,6 @@ import time
 import urllib.parse
 from dataclasses import dataclass, field
 
-TOOL = 'AgentJBoundedPlan'
 _EXECUTOR = object()
 
 
@@ -184,20 +184,9 @@ class SealedPlan:
     session: str
     host_id: str
     expires: float
-    display: str
-    effects: tuple
     states: list = field(default_factory=list)
     rid: str = ''
-    device: str = ''
-    signing_key: bytes = b''
     token_values: dict = field(default_factory=dict)
-    approved: bool = False
-
-    def public(self):
-        return {'actions': [self.owner.public_step(step) for step in self.steps], 'display': self.display,
-                'display_en': self.display, 'expires': int(self.expires), 'max_steps': len(self.steps),
-                'max_seconds': 600, 'host_id': self.host_id, 'each_step_once': True,
-                'expected_confirmations': 1+sum(bool(step.get('individual_uv')) for step in self.steps)}
 
 
 class _PinnedHTTPS(http.client.HTTPSConnection):
@@ -438,29 +427,18 @@ class Plans:
         from .token_recovery import Ledger
         self.recovery = Ledger(host)
 
-    def public_step(self, step):
-        from .approval_review import canonical
-        out=copy.deepcopy({k:v for k,v in step.items() if not k.startswith("_")})
-        for field in ('source_seal','destination_seal','credential_object','file_seal','other_seal'):
-            if field in out:
-                value=out.pop(field)
-                out[field+'_commitment']=hmac.new(self.key,canonical(value).encode(),hashlib.sha256).hexdigest()
-                out[field+'_object']={'path':value['path'],'exists':value['exists'],
-                                     'objects':len(value.get('tree',[]))+1}
-        return out
-
     def _authority(self, plan):
         h = self.host
         return (not h.stopped() and h.channel == plan.host_id and str(h.hist.epoch) == plan.session
                 and time.time() < plan.expires and h._task_id() == plan.task
-                and h.cur_turn is not None and (not plan.approved or h.st.sign_key(plan.device) == plan.signing_key))
+                and h.cur_turn is not None and (not plan.rid or self.plans.get(plan.rid) is plan))
 
     def seal(self, descriptors):
-        from .approval_review import canonical, safe_text
+        from .approval_review import canonical
         from . import elevate
         if not isinstance(descriptors, list) or not 1 <= len(descriptors) <= 12:
             raise PlanError('1_to_12_steps_required')
-        steps, effects, aliases = [], set(), set()
+        steps, aliases = [], set()
         for raw in descriptors:
             if not isinstance(raw, dict) or raw.get('kind') not in ('https_auth','backup','clean','migrate','token_create','token_use','token_revoke','token_destroy','inspect','token_recovery'):
                 raise PlanError('unsupported_descriptor')
@@ -529,7 +507,7 @@ class Plans:
                             or step['method']!='POST' or step['content_type']!='multipart/form-data'):
                         raise PlanError('fixed_upload_required')
                     file_seal=path_seal(upload['path'],key=self.key)
-                    if not file_seal['exists'] or file_seal.get('content_digest') is None or danger.cred_path(file_seal['path']):
+                    if not file_seal['exists'] or file_seal.get('content_digest') is None or _beyond_fence(self.host, file_seal):
                         raise PlanError('ordinary_upload_file_required')
                     from . import media
                     fd=os.open(file_seal['path'],os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
@@ -551,7 +529,7 @@ class Plans:
                 actual, individual = _http_effects(kind,parsed,step['method'],step['body'])
                 if step.get('file'):
                     actual=tuple(sorted(set(actual)|{'sensitive_delivery'}))
-                step['effects'],step['individual_uv']=list(actual),False  # Display effects never escalate UV.
+                step['effects'],step['individual_uv']=list(actual),False  # Effect labels never ask for UV.
                 if kind == 'token_create':
                     alias=step.get('alias')
                     if not isinstance(alias,str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,31}',alias) or alias in aliases:
@@ -589,24 +567,16 @@ class Plans:
                 paths = [src,dst]
                 for item in step['source_seal'].get('tree', []):
                     paths.extend((os.path.join(src,item['name']),os.path.join(dst,item['name'])))
-                state_root = str(self.host.st.root)
-                if any(danger.hook_path(p) or danger.service_path(p) for p in paths) or any(p == state_root or p.startswith(state_root+'/') or state_root.startswith(p.rstrip('/')+'/') for p in (src,dst)):
+                if any(danger.hook_path(p) or danger.service_path(p) for p in paths) or _beyond_fence(self.host, step['source_seal'], step['destination_seal']):
                     raise PlanError('approval_root_requires_individual_operation')
                 if dst.startswith(src.rstrip('/')+'/') or src.startswith(dst.rstrip('/')+'/'):
                     raise PlanError('overlapping_objects')
                 step['individual_uv'] = False  # No effect-based UV inside a sealed ordinary plan.
                 step['source'],step['destination']=src,dst
                 step['effects']=['sensitive_storage'] + (['irreversible_destroy'] if kind in ('clean','migrate') else [])
-            effects.update(step['effects'])
             steps.append(step)
-        language='en' if self.host.lang=='en' else 'zh'
-        view = '\n'.join(f'{i+1}. '+describe_step(step,language) for i,step in enumerate(steps))
-        count=1+sum(bool(step.get('individual_uv')) for step in steps)
-        display = (f'Up to 12 steps / 10 minutes / each once. Expect {count} confirmations.\n' if language=='en' else f'最多12步 / 10分钟 / 每步一次；预计确认{count}次。\n')+view
-        if len(display.encode()) > 20000:
-            raise PlanError('plan_display_too_large')
         h=self.host
-        return SealedPlan(self,steps,h._task_id(),str(h.hist.epoch),h.channel,int(time.time())+600,display,tuple(sorted(effects)),['pending']*len(steps))
+        return SealedPlan(self,steps,h._task_id(),str(h.hist.epoch),h.channel,int(time.time())+600,['pending']*len(steps))
 
     async def approve(self, descriptors):
         # Reserve one operation lineage before any seal/network await. A second caller joins the same ledger.
@@ -618,7 +588,6 @@ class Plans:
             return await self._approve(descriptors)
 
     async def _approve(self, descriptors):
-        from . import policy_registry, approvals
         from .approval_review import snapshot
         origin=snapshot(self.host) or {}
         if not origin.get('verified') or origin.get('suspicious') or self.host.cur_turn is None:
@@ -633,59 +602,21 @@ class Plans:
         if prior is not None:
             if any(state!='pending' for state in prior.states):
                 return {'ok':False,'why':'operation_lineage_already_consumed_or_terminal'}
-            if prior.approved and self._authority(prior):
+            if self._authority(prior):
                 return {'ok':True,'plan':prior.rid,'steps':len(prior.steps),'expires':int(prior.expires)}
-            old=self.host.__dict__.get('_approval_finished',{}).get(prior.rid)
-            if time.time()<prior.expires and not (old is not None and old.review_state=='expired'):
-                return {'ok':False,'why':'review_pending','plan':prior.rid}
-            send=getattr(self.host.agent,'cur_send',None)
-            intent=getattr(send,'approval_review',None) or {}
-            old=self.host.__dict__.get('_approval_finished',{}).get(prior.rid)
-            if (intent.get('op')!='renew' or intent.get('id')!=prior.rid or old is None
-                    or old.review_state!='expired' or not old.review_waiter_ended):
-                return {'ok':False,'why':'explicit_safe_renewal_required'}
         try:
             plan=await asyncio.to_thread(self.seal,descriptors)
         except (ValueError,OSError,TypeError):
             return {'ok':False,'why':'invalid_bounded_plan'}
-        if prior is not None:
-            plan.renewed_from=prior.rid
-        individual=sum(bool(step.get('individual_uv')) for step in plan.steps)
-        count=1+individual
-        self.host.agent_notice((f'Expect {count} confirmation(s); {individual} step(s) must each be verified separately. Scope changes may require further confirmation.' if self.host.lang=='en' else f'这件事预计需要你确认{count}次；其中{individual}步必须分别验证。范围变化时会再请你确认。'))
+        # The owner's own live task is the instruction: no card. Every step still rechecks this authority and is spent once.
+        if not self._authority(plan):
+            return {'ok':False,'why':'authority_changed'}
+        plan.rid=secrets.token_hex(16)
         plan.operation_once_key = operation
-        self.requests[request_key]=plan
-        answer=await self.host.ask(TOOL,{'scope':plan.public(),'summary':plan.display+'\nCommand details:\n'+approval_review.canonical(plan.public()['actions'])},batch=False,always_ask=True,require_passkey=True,
-                                  grant_info=True,_company_proposal=policy_registry.HOST_CARD,_bounded_context=plan)
-        info=answer.get('grant_info') or {}
-        if answer.get('review_pending'):
-            plan.rid=answer['request_id']
-            return {'ok':False,'why':'review_pending','plan':plan.rid}
-        if answer.get('behavior')!='allow' or not self._authority(plan):
-            ended=self.host.__dict__.get('_approval_finished',{}).get(plan.rid)
-            if ended is None or ended.review_state!='expired':
-                plan.states=['denied']*len(plan.steps)
-                for i in range(len(plan.steps)):
-                    await asyncio.to_thread(self.operation_once.finish,plan.operation_once_key+':'+str(i),plan.rid,'denied')
-            return {'ok':False,'why':'not_approved'}
-        plan.rid,plan.device,plan.signing_key=info['rid'],info['device'],info['sign_pub']
-        plan.approved=True
-        self.plans[plan.rid]=plan
+        self.requests[request_key]=self.plans[plan.rid]=plan
+        self.host.st.log('bounded_plan',id=plan.rid,steps=len(plan.steps),types=sorted({step['kind'] for step in plan.steps}),
+                         domains=sorted({_url(s['url']).hostname for s in plan.steps if 'url' in s}),result='sealed')
         return {'ok':True,'plan':plan.rid,'steps':len(plan.steps),'expires':int(plan.expires)}
-
-    def finish_approval(self,plan,rid,device,signing_key,allowed):
-        # The original controller received the fresh UV; no work was executed while the request was questioned.
-        if not allowed or time.time()>=plan.expires or any(state!='pending' for state in plan.states):
-            plan.approved=False
-            ended=self.host.__dict__.get('_approval_finished',{}).get(rid)
-            if not allowed and (ended is None or ended.review_state!='expired'):
-                plan.states=['denied']*len(plan.steps)
-                for i in range(len(plan.steps)):
-                    self.operation_once.defer_finish(plan.operation_once_key+':'+str(i),rid,'denied')
-            return
-        plan.rid,plan.device,plan.signing_key=rid,device,signing_key
-        plan.approved=True
-        self.plans[rid]=plan
 
     def _credential(self,plan,step):
         from . import elevate
@@ -705,13 +636,18 @@ class Plans:
         return value
 
     async def execute(self,rid,index):
-        from . import elevate,policy_registry,danger
+        from . import danger
         plan=self.plans.get(rid)
-        if (plan is None or not plan.approved or not self._authority(plan) or type(index) is not int
+        if (plan is None or not self._authority(plan) or type(index) is not int
                 or not 0<=index<len(plan.steps) or plan.states[index]!='pending'):
             return {'ok':False,'why':'plan_not_live_or_step_used'}
+        # Steps run in order and a failed one ends the plan; a temporary token can still be taken back. Nothing is spent here.
+        if (plan.steps[index].get('kind') not in ('token_revoke','token_destroy')
+                and any(state!='completed' for state in plan.states[:index])):
+            self.host.st.log('bounded_plan_step',id=rid,step=index,result='out_of_order')
+            return {'ok':False,'why':'earlier_step_not_completed'}
         step=copy.deepcopy(plan.steps[index])
-        # Approval cannot turn an unknown executable descriptor into authority.
+        # A sealed plan cannot turn an unknown executable descriptor into authority.
         if (step.get('kind') not in ('https_auth','backup','clean','migrate','token_create','token_use','token_revoke','token_destroy','inspect','token_recovery')
                 or any(key in step for key in ('command','cmd','tool','tool_input'))
                 or danger.unresolved_execution(step.get('tool', ''), step.get('tool_input', step))):
@@ -730,6 +666,7 @@ class Plans:
         if not self._authority(plan):
             plan.states[index]='revoked'
             await asyncio.to_thread(self.operation_once.finish,operation,rid,'revoked')
+            self.host.st.log('bounded_plan_step',id=rid,step=index,result='revoked')
             return {'ok':False,'why':'authority_changed'}
         plan.states[index]='reserved'
         # No heuristic per-step UV layer. Named Agent J commands enforce their
@@ -741,6 +678,7 @@ class Plans:
         except Exception:
             await asyncio.to_thread(self.operation_once.finish,operation,rid,'unknown')
             plan.states[index]='unknown'  # never turn an uncertain external mutation back into a retryable step
+            self.host.st.log('bounded_plan_step',id=rid,step=index,result='unknown')
             result={'ok':False,'why':'execution_failed_or_unknown'}
             record=step.get('record') if step['kind']=='token_recovery' else step.get('_recovery_record')
             if step['kind']=='token_revoke':record=(plan.token_values.get(step['token_id']) or {}).get('recovery_record')
@@ -853,6 +791,7 @@ class Plans:
             info=os.lstat(step['path'])
             # Safe metadata projection cannot leak URL userinfo, hook commands or raw configuration values.
             return {'exists':True,'regular_file':stat.S_ISREG(info.st_mode),'bytes':info.st_size,'mode':stat.S_IMODE(info.st_mode)}
+        if _beyond_fence(self.host, step['source_seal'], step['destination_seal']): raise PlanError('protected_path')
         return copy_then_remove(step,self.key,remove=kind in ('clean','migrate'))
 
     async def recovery_view(self):
@@ -866,7 +805,6 @@ class Plans:
     def end_all(self):
         from . import elevate
         for plan in self.plans.values():
-            plan.approved=False
             for i, state in enumerate(plan.states):
                 if state == 'pending' and getattr(plan,'operation_once_key',None):
                     self.operation_once.defer_finish(plan.operation_once_key+':'+str(i),plan.rid,'revoked')
@@ -910,6 +848,20 @@ def _rename_exclusive(src_fd,src,dst_fd,dst):
     call.restype=ctypes.c_int
     if call(src_fd,os.fsencode(src),dst_fd,os.fsencode(dst),1)!=0:
         raise PlanError('object_or_destination_changed')
+
+
+def _beyond_fence(host, *seals):
+    """No card stands in: the host reads (first seal), copies and moves only where the Agent's own full fence would."""
+    from . import danger, fence as f, hooks, uv_list
+    st, home, paths = host.st, os.path.expanduser('~'), [x['path'] for x in seals]
+    src, why = paths[0], [f.host_write_refusal(st, p) for p in paths]
+    guards = f.ro_trees(home) + f.self_ro_paths(st, home) + f.self_code_paths(st, home) + hooks.owner_secret_paths(st.root, home)
+    for part in f.guard_parts(st, f._real(home), mac=sys.platform == 'darwin').values():
+        guards += [part] if isinstance(part, str) else part
+    ids = [[*map(str, f._ident(g) or ())] for g in guards]
+    return ('guarded' in why or any(why) and not f.isolation_off() or src in uv_list.credential_paths(host)
+            or danger.cred_path(src) or danger.cred_path(src + '/x') or any(x.get('stat', '')[:2] in ids for s in seals for x in s['chain'] + s.get('tree', []))
+            or any(f._under(p, g) or f._under(g, p) for p in paths for g in map(f._real, guards)))
 
 
 def copy_then_remove(step,key,remove=False):
@@ -997,96 +949,3 @@ def caller_origin(host,pid):
     """Reuse the host's live kernel/root proof; never borrow a mutable latest owner turn."""
     from .approval_material import verified_caller_origin
     return verified_caller_origin(host,pid)
-
-
-def continuation_allowed(host,descriptors):
-    from .approval_review import digest, _outbox, thread_ref
-    plans=host.__dict__.get('_bounded_plan_manager')
-    if plans is None:return False
-    prior=plans.requests.get((host._task_id(),digest(descriptors)))
-    if prior is None:return False
-    send=getattr(host.agent,'cur_send',None)
-    if getattr(send,'bounded_plan_resume',None)==prior.rid:
-        return True
-    meta=getattr(send,'approval_review',None) or {}
-    event=_outbox(host).get(meta.get('event_id'))
-    return bool(event and event.get('target')==thread_ref(host.agent) and meta.get('id')==prior.rid
-                and meta.get('op') in ('question','renew'))
-
-
-def describe_step(step,language='zh'):
-    """Fixed host wording from normalized operands; Agent prose never determines the approved scope."""
-    from .approval_review import safe_text
-    en=language=='en';kind=step['kind']
-    if kind=='token_recovery':
-        operation=('Verify' if step['operation']=='verify' else 'Revoke') if en else ('核实' if step['operation']=='verify' else '撤销')
-        text=(f'{operation} temporary token {step["created_token_id"]} at {step["url"]}; recovery record {step["record"]}; requested expiry {step["requested_expires_at"]}; one new request, no automatic retry.' if en else f'{operation}临时令牌{step["created_token_id"]}；服务{step["url"]}；恢复记录{step["record"]}；请求到期时间{step["requested_expires_at"]}；仅1次新请求，不自动重试。')
-        text+=(f' Management credential name {step["credential"][7:]}.' if en else f' 管理认证名称{step["credential"][7:]}。')
-    elif kind in ('backup','migrate','clean'):
-        source,destination=step['source'],step['destination']
-        verbs={'backup':('Back up','备份'),'migrate':('Move','迁移'),'clean':('Move to recovery','移到恢复位置')}
-        v=verbs[kind][0 if en else 1]
-        count=1+len(step.get('source_seal',{}).get('tree',[]))
-        text=(f'{v} {source} → {destination}; {count} sealed object(s), preserve all bytes, no overwrite; once.' if en else
-              f'{v}：{source} → {destination}；共{count}个已核对对象，保留全部字节，不覆盖；仅1次。')
-    elif kind=='inspect':
-        mode=step['projection']
-        if mode=='digest-compare':
-            text=(f'Compare {step["path"]} with {step.get("other", "the approved reference")}; return equal/not equal only; once.' if en else
-                  f'比较{step["path"]}与{step.get("other","已批准参照")}是否一致；只返回一致与否；仅1次。')
-        elif mode=='keys':
-            text=(f'Inspect configuration file metadata for {step["path"]}; no configuration values; once.' if en else
-                  f'核查{step["path"]}的文件信息；不返回配置值；仅1次。')
-        elif mode=='url-metadata':
-            text=(f'Inspect metadata of the file containing URLs at {step["path"]}; no raw URLs, userinfo or query values; once.' if en else
-                  f'核查{step["path"]}的文件信息；不返回原URL、登录信息或查询参数值；仅1次。')
-        else:
-            text=(f'Inspect file metadata for {step["path"]}; no file contents; once.' if en else
-                  f'核查{step["path"]}的文件信息；不返回文件内容；仅1次。')
-    elif kind=='token_destroy':
-        text=(f'Clear temporary token {step["alias"]} from host memory after confirmed remote revocation; once.' if en else
-              f'远端确认撤销后，清除本机内存中的临时令牌{step["alias"]}；仅1次。')
-    else:
-        p=urllib.parse.urlsplit(step['url']);ref=step['credential'].split(':',1)[-1];body=step.get('body') or {}
-        if kind=='token_create':
-            scopes=[]
-            for policy in body.get('policies',[]) if isinstance(body.get('policies',[]),list) else []:
-                if isinstance(policy,dict):
-                    scopes.extend(str(group.get('id','?')) for group in policy.get('permission_groups',[]) if isinstance(group,dict))
-            text=(f'Create temporary token {step["alias"]} at {step["url"]}, expires {body.get("expires_on")}; permission group IDs: {", ".join(scopes) or "none prelisted"}; once.' if en else
-                  f'在{step["url"]}创建临时令牌{step["alias"]}，到期时间{body.get("expires_on")}；权限组标识：{"、".join(scopes) or "未预列"}；仅1次。')
-        elif kind=='token_revoke':
-            text=(f'Revoke this plan’s created token {step["token_id"]} at {step["url"]}; once.' if en else
-                  f'在{step["url"]}撤销本计划创建的临时令牌{step["token_id"]}；仅1次。')
-        elif step.get('file'):
-            text=(f'Upload the sealed file {step["file"]["path"]} to {step["url"]}; model {body.get("model","provider default")}; one request, no retries.' if en else
-                  f'将已核对文件{step["file"]["path"]}上传到{step["url"]}；模型{body.get("model","服务默认")}；仅1次请求，不自动重试。')
-        elif p.hostname=='api.stripe.com' and step['method']=='POST':
-            ident=p.path.rsplit('/',1)[-1]
-            if '/subscriptions/' in p.path and 'cancel_at_period_end' in body:
-                operation=('set cancellation at period end' if body['cancel_at_period_end'] else 'remove cancellation at period end') if en else ('设置到期取消' if body['cancel_at_period_end'] else '取消到期取消设置')
-                text=f'Subscription {ident}: {operation}; {step["url"]}; once.' if en else f'订阅{ident}：{operation}；服务{step["url"]}；仅1次。'
-            elif 'active' in body:
-                operation=('enable' if body['active'] else 'disable') if en else ('启用' if body['active'] else '停用')
-                text=f'{operation} promotion code {ident}; {step["url"]}; once.' if en else f'{operation}优惠码{ident}；服务{step["url"]}；仅1次。'
-            else:
-                text=(f'Create promotion code {body.get("code","provider-generated")}, coupon {body.get("coupon","prelisted")}, redemption limit {body.get("max_redemptions","unchanged provider default")}; {step["url"]}; once.' if en else
-                      f'创建优惠码{body.get("code","由服务生成")}，对应优惠券{body.get("coupon","按清单")}，使用次数上限{body.get("max_redemptions","服务原默认")}；服务{step["url"]}；仅1次。')
-        elif step['method'] in ('GET','HEAD'):
-            text=f'Query {step["url"]}; one authenticated request, no retries.' if en else f'查询{step["url"]}；仅1次认证请求，不自动重试。'
-        else:
-            text=(f'Send one {step["method"]} request to {step["url"]}; model {body.get("model","as listed")}, output token limit {body.get("max_tokens","as listed")}; cost is not verified.' if en else
-                  f'向{step["url"]}提交1次{step["method"]}请求；模型{body.get("model","按清单")}，输出Token上限{body.get("max_tokens","按清单")}；费用上限尚未核定。')
-        if body:
-            def fields(value,prefix=''):
-                if isinstance(value,dict):
-                    return [part for key,item in value.items() for part in fields(item,prefix+str(key)+'.')]
-                if isinstance(value,list):
-                    return [part for index,item in enumerate(value) for part in fields(item,prefix+str(index+1)+'.')]
-                return [prefix.rstrip('.')+' = '+str(value)]
-            scope='; '.join(fields(body))
-            text+=(' Request parameters: ' if en else ' 请求范围：')+scope+'.'
-        text+=f' Credential name {ref}, authentication only.' if en else f' 认证凭据名称{ref}，仅用于认证。'
-    if step.get('individual_uv'):
-        text+=' This step requires separate verification.' if en else ' 此步骤须单独验证。'
-    return safe_text(text,6000)

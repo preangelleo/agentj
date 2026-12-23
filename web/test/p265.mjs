@@ -55,10 +55,11 @@ try{
     results.push({lang,id,focus,result:'pass'});
    }
    // From an ordinary reference/reader layer, a global page action must reveal its destination.
+   // #36: a confirmation gives the focus back to the field it came from (here #p265-edit), so leave whichever field has it, not only the message box.
    for(const letter of ['F','E','O','P','V','K']){
     await evaluate(p,`Promise.all([import('./js/five-pages.js').then(m=>m.go('chat')),import('./js/settings.js').then(m=>m.close())])`);
     for(let i=0;i<5;i++)await key(p,'Escape');
-    await evaluate(p,`document.getElementById('input').blur()`);await key(p,'?',{code:'Slash',shift:true,text:'?'});
+    await evaluate(p,`document.activeElement?.blur()`);await key(p,'?',{code:'Slash',shift:true,text:'?'});
     assert.equal(await evaluate(p,`document.getElementById('keys').hidden`),false);
     await p.send('Input.dispatchKeyEvent',{type:'keyDown',key:'ﬂ',code:'Key'+letter,modifiers:9,text:'ﬂ',windowsVirtualKeyCode:letter.charCodeAt(0)});
     await p.send('Input.dispatchKeyEvent',{type:'keyUp',key:'ﬂ',code:'Key'+letter,modifiers:9,windowsVirtualKeyCode:letter.charCodeAt(0)});
@@ -69,7 +70,7 @@ try{
    }
    await evaluate(p,`Promise.all([import('./js/five-pages.js').then(m=>m.go('chat')),import('./js/settings.js').then(m=>m.close())])`);
    for(let i=0;i<5;i++)await key(p,'Escape');
-   await evaluate(p,`document.getElementById('input').blur()`);await key(p,'f');await waitFor(p,`!document.getElementById('rd').hidden`);
+   await evaluate(p,`document.activeElement?.blur()`);await key(p,'f');await waitFor(p,`!document.getElementById('rd').hidden`);
    await p.send('Input.dispatchKeyEvent',{type:'keyDown',key:'ﬂ',code:'KeyF',modifiers:9,text:'ﬂ',windowsVirtualKeyCode:70});
    await p.send('Input.dispatchKeyEvent',{type:'keyUp',key:'ﬂ',code:'KeyF',modifiers:9,windowsVirtualKeyCode:70});
    await sleep(200);
@@ -78,7 +79,7 @@ try{
    // Reader close installs a 350 ms ghost-click guard; Upgrade must still invoke its configured callback once.
    await evaluate(p,`Promise.all([import('./js/five-pages.js').then(m=>m.go('chat')),import('./js/settings.js').then(m=>m.close())])`);
    for(let i=0;i<5;i++)await key(p,'Escape');
-   await evaluate(p,`document.getElementById('input').blur()`);await key(p,'f');await waitFor(p,`!document.getElementById('rd').hidden`);
+   await evaluate(p,`document.activeElement?.blur()`);await key(p,'f');await waitFor(p,`!document.getElementById('rd').hidden`);
    await p.send('Input.dispatchKeyEvent',{type:'keyDown',key:'ﬂ',code:'KeyU',modifiers:9,text:'ﬂ',windowsVirtualKeyCode:85});
    await p.send('Input.dispatchKeyEvent',{type:'keyUp',key:'ﬂ',code:'KeyU',modifiers:9,windowsVirtualKeyCode:85});
    await sleep(200);   // P290 merge: P302's one back path closes the reader through history (asynchronous), as above
@@ -113,7 +114,7 @@ try{
    assert.equal(await evaluate(p,`document.getElementById('keys').hidden`),false,'stop locked take and open help in the same function press');
    await evaluate(p,`Promise.all([import('./js/five-pages.js').then(m=>m.go('chat')),import('./js/settings.js').then(m=>m.close())])`);
    for(let i=0;i<5;i++)await key(p,'Escape');
-   await evaluate(p,`document.getElementById('input').blur()`);await key(p,'?');
+   await evaluate(p,`document.activeElement?.blur()`);await key(p,'?');
    assert.equal(await evaluate(p,`document.getElementById('keys').hidden`),false,'legacy ? opens local offline table');
    const groups=await evaluate(p,`Array.from(document.querySelectorAll('#keys section')).map(e=>e.dataset.group)`);assert.deepEqual(groups.filter(g=>g!=='cards'),['functional','single','gestures']);assert.ok(groups.indexOf('cards')<=1,'P417: P412 #176 cards group sits right after functional: '+groups);
    assert.equal(await evaluate(p,`document.querySelector('#keys a').href`),'https://agentj.app/hotkeys');

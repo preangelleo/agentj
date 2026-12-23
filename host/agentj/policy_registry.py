@@ -45,7 +45,7 @@ def _table():
         (Policy("none", "none", channel=False), ("file.read",)),
         (Policy("reversible", "hold", main_confirmation="none"), ("file.write",)),
         (HOLD, ("file.trash", "settings.write", "memory.restore", "mail.send", "calendar.write", "publish")),
-        (UV, ("file.delete", "payment", "device.pair", "device.revoke", "plan.bounded")),
+        (UV, ("file.delete", "payment", "device.pair", "device.revoke")),
         (Policy("irreversible", "uv", main_confirmation="hold"), ("secrets.read", "secrets.write", "admin",
                                                                   "computer.control")),
         (COMPANY_READ, ("company.read",)),
@@ -84,8 +84,6 @@ def decision(layer, action):
 # their existing individual signed-card/UV executors; a table lookup never grants
 # execution or replaces signature, nonce, target, TTL or final-executor checks.
 HOST_TOOLS = MappingProxyType({
-    "AgentJBoundedPlan": "plan.bounded",
-    "FriendsTellOnce": "publish",
     "pair_device": "device.pair", "SandboxOnce": "admin", "AuthRescue": "secrets.read",
     "DoomLoop": "settings.write", "task": "agent.dispatch", "AskUserQuestion": "settings.write",
     "AgentJHook": "settings.write", "AgentJTerminal": "admin",
@@ -96,14 +94,14 @@ HOST_TOOLS = MappingProxyType({
     "agentj mail": "mail.send", "agentj mail send": "mail.send",
     "agentj mail notes": "mail.send", "agentj mail reply": "mail.send",
     "agentj calendar": "calendar.write",
-    # #436 (google_api): each send / upload with a connected Google purpose — one always-asked signed card
+    # #436 (google_api): each send / upload with a connected Google purpose — an ordinary request, no card
     "agentj google gmail send": "mail.send", "agentj google youtube upload": "publish",
     "agentj google drive upload": "publish",
     "agentj data": "payment", "agentj report script": "payment",
     "agentj config": "settings.write", "agentj goal": "settings.write",
     "agentj goal grant": "settings.write", "agentj quota switch": "settings.write",
     "agentj automation resume": "settings.write", "agentj plaza": "admin",
-    "agentj tasks create": "settings.write",
+    "agentj learn": "settings.write",
     "agentj local record": "settings.write",
     "agentj local relink": "settings.write",
     "agentj relay": "admin",

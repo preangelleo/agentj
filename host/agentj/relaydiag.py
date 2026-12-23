@@ -17,6 +17,13 @@ TEXT = {   # why → (中文, English); "timeout" is split by phase below
                      "the relay's auth answer did not arrive in time (also happens when the Agent J host's process or disk stalls)"),
     "timeout_revocations": ("同步账户撤销记录超时，稍后重试", "account revocation sync timed out; retrying"),
     "revocation_sync": ("账户撤销记录暂时无法验证，稍后重试", "account revocation state could not be verified; retrying"),
+    "revocation_unowned": ("吊销记录是旧版本留下的，无法确认属于现在这个席位，所以不接受更低的序号。请主人在账户页解绑这个席位，"
+                           "再用新的席位码登录并重新配对手机；当初用 8 位码加入账号的主机请先联系客服。不要删状态目录",
+                           "the revocation record was left by an older version and cannot be shown to belong to this seat, so a lower number is "
+                           "refused. Unbind this seat on the account page, then log in with a new seat code and pair the phones again; if this host joined "
+                           "with an 8-character code, contact support first. Do not delete the state directory"),
+    "revocation_capacity": ("吊销记录已满，不能再换到新的席位；请联系客服，不要删状态目录",
+                            "the revocation record is full, so this host cannot move to a new seat; contact support, do not delete the state directory"),
     "timeout_seat": ("读取本机席位证书超时（磁盘卡住？）", "reading the Agent J host's seat certificate timed out (disk stalled?)"),
     "tls": ("TLS / 证书校验失败（抓包软件、代理或系统证书有问题）", "TLS / certificate check failed (an intercepting proxy or system certificates)"),
     "refused": ("中继地址拒绝连接", "the relay address refused the connection"),
@@ -77,7 +84,7 @@ def classify(e: BaseException, phase: str) -> dict:
     elif isinstance(e, ValueError) and str(e) in ("relay refused auth", "bad challenge"):   # our own two messages (serve._auth)
         why = "auth_refused" if str(e) == "relay refused auth" else "bad_challenge"
     elif phase == "revocations" and isinstance(e, ValueError):
-        why = "revocation_sync"
+        why = str(e) if str(e) in ("revocation_unowned", "revocation_capacity") else "revocation_sync"
     elif isinstance(e, OSError):
         why = "network"
     else:

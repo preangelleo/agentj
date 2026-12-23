@@ -128,19 +128,23 @@ P498 data-card boundary: peer reports append the local peer result as a complete
 
 For a definite pre-send failure, the owner can reply again. After restart, a previously interrupted send is unknown on the original card: ask the owner to confirm the friend did not receive it, then use Send again. Never confirm or retry for the owner.
 
-## Approve the exact task actions once / 一次批准任务的具体动作
+## List the exact task actions / 列出任务的具体动作
 
-Before a local owner task needs several confirmations, write a UTF-8 JSON file containing 1–20 exact actions, each strictly `{"tool":"Bash","input":{"command":"<exact command>"}}`, then run `agentj friends approve-actions <actions.json>`. This asks once and does not execute the actions. The file must be at most 24 KB. Never put credential values in it; use existing local credential flows. Only mapped tools are accepted; tools with their own approval cards and trust-root changes cannot be planned this way.
+The owner's live task is the instruction, so prefer steps with a `kind` (`https_auth`, `backup`, `clean`, `migrate`, `token_create`, `token_use`, `token_revoke`, `token_destroy`, `inspect`, `token_recovery`). `agentj friends approve-actions <actions.json>` seals 1–12 of them at once, with no card; run each with its sibling `execute-action <plan> <step>` (step from 0), once, within 600 seconds and the same task. Run them in order: a step runs only after every earlier step completed, so a failed step ends the plan and you list the remaining work again; only `token_revoke` and `token_destroy` still run after a failure, so always revoke a temporary token. Only the `{"tool","input"}` list below still asks the owner once.
 
-当前主人任务需要多次确认时，先把全部具体动作写进 UTF-8 JSON 文件（1–20 项，每项严格为 `{"tool":"Bash","input":{"command":"<完整命令>"}}`），再运行 `agentj friends approve-actions <actions.json>`。这一步只申请一次批准，不执行动作。文件最多 24 KB，不写凭据值；凭据仍走现有本机流程。工具须有权限映射，自带审批卡和修改信任根的工具不能列入。
+主人这一轮交代的任务就是指令，优先用带 `kind` 的步骤（种类同上）。`agentj friends approve-actions <actions.json>` 直接封存 1–12 步，不弹卡；再用同组的 `execute-action <plan> <step>`（步骤从 0 开始）逐步执行，每步一次，限同一任务、600 秒内。按顺序执行：前面各步都完成了才能执行这一步，一步失败整份计划就到此为止，剩下的要重新列；只有 `token_revoke`、`token_destroy` 在失败后仍可执行，所以临时令牌一定要撤销。只有下面 `{"tool","input"}` 写法的清单仍请主人确认一次。
 
-For a bilaterally verified Same owner device, use `agentj friends tell <friend> --actions <actions.json> '<task text>'` to list the receiver's exact actions on the initiating phone's card. This is for a new task, not `--reply-to`. One Face ID confirmation covers the whole list when any listed action needs it. The receiving device accepts only the signed target, task text and exact listed tool inputs while the relationship and task remain valid; an invalid or expired explicit plan is refused. Ordinary friends cannot use it.
+Before a local owner task needs several confirmations, write a UTF-8 JSON file containing 1–12 exact actions, each strictly `{"tool":"Bash","input":{"command":"<exact command>"}}`, then run `agentj friends approve-actions <actions.json>`. This asks once and does not execute the actions. The file must be at most 24 KB. Never put credential values in it; use existing local credential flows. Only mapped tools are accepted; commands on `agentj uv list`, tools with their own approval cards and trust-root changes cannot be planned this way.
 
-派给已双边确认「同一个主人」的设备时，用 `agentj friends tell <friend> --actions <actions.json> '<任务文字>'`，在发起方手机的卡片上列出接收端全部具体动作。只用于新任务，不能配 `--reply-to`。清单任一动作需要 Face ID，就整张清单验证一次。接收端只认签名绑定的设备、任务文字和具体工具输入；显式清单无效或过期则直接拒绝。普通好友不能使用。
+当前主人任务需要多次确认时，先把全部具体动作写进 UTF-8 JSON 文件（1–12 项，每项严格为 `{"tool":"Bash","input":{"command":"<完整命令>"}}`），再运行 `agentj friends approve-actions <actions.json>`。这一步只申请一次批准，不执行动作。文件最多 24 KB，不写凭据值；凭据仍走现有本机流程。工具须有权限映射，`agentj uv list` 上的命令、自带审批卡和修改信任根的工具不能列入。
 
-A local plan ends with its owner task, emergency stop, revocation or signing-device/key changes, and lasts at most 30 minutes / 20 uses. The approval is not a grant for other actions of the same kind. A new task needs its own plan.
+For a bilaterally verified Same owner device, use `agentj friends tell <friend> --actions <actions.json> '<task text>'` to list the receiver's exact actions on the initiating phone's card. This is for a new task, not `--reply-to`. The owner taps Approve once for the whole list. The receiving device accepts only the signed target, task text and exact listed tool inputs while the relationship and task remain valid; an invalid or expired explicit plan is refused. Ordinary friends cannot use it.
 
-本机清单只管当前主人任务，任务结束、紧急停止、撤回授权或签名设备解绑/换钥即失效，最多 30 分钟、20 次。批准不扩展到同类的其它动作；新任务须重新列清单。
+派给已双边确认「同一个主人」的设备时，用 `agentj friends tell <friend> --actions <actions.json> '<任务文字>'`，在发起方手机的卡片上列出接收端全部具体动作。只用于新任务，不能配 `--reply-to`。主人对整张清单点一次「批准」。接收端只认签名绑定的设备、任务文字和具体工具输入；显式清单无效或过期则直接拒绝。普通好友不能使用。
+
+A local plan ends with its owner task, emergency stop, revocation or signing-device/key changes, and lasts at most 10 minutes, each item once. The approval is not a grant for other actions of the same kind. A new task needs its own plan.
+
+本机清单只管当前主人任务，任务结束、紧急停止、撤回授权或签名设备解绑/换钥即失效，最多 10 分钟，每项一次。批准不扩展到同类的其它动作；新任务须重新列清单。
 
 An explicit Same owner plan must be signed by a confirmed remote of the sending host that the receiver already knows. Any other signer returns `root_reconfirm`: repeat Same owner pairing first. Missing, invalid, changed, oversized or expired plan proof is refused with `task_refused`, without delivery, execution, a fallback ordinary task or another receiver card. Queued plans also refuse on expiry or turn drift. Ordinary handovers without a plan are unchanged.
 

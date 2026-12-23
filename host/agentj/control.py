@@ -16,6 +16,7 @@ import time
 from . import cloud
 from .poll_backoff import response_delay, retry_after
 from .reporter import in_daemon_thread
+from .state_present import _present
 
 HELLO = 'agentj-control-hello-v1'
 EXCHANGE = 'agentj-control-exchange-v1'
@@ -57,7 +58,7 @@ class Control:
         self.handover_pending = False
         self.safety_recovery = asyncio.Lock()
         marker = self.host.st.root / 'control_safety.json'
-        if marker.exists():
+        if _present(marker):
             try:
                 saved = json.loads(marker.read_text())
                 link = cloud.read_cloud(self.host.st)

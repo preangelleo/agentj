@@ -436,6 +436,17 @@ class Serve(unittest.TestCase):
         self.assertEqual(self.ctl(s)["why"], "bad_signature")
         self.assertEqual(self.cp.xfers, [])
 
+    def test_a_revocation_the_account_page_still_has_open_is_explained_on_the_phone(self):
+        auth = p57.Authenticator()
+        _, sk, did, s = self.remote("iPhone", auth)
+        _, _, _, other = self.remote("lost")
+        with mock.patch.object(xfer.cloud, "post_json", return_value=(409, {"error": "revocation_pending"})):
+            res = self.issue(s, sk, did, auth)
+        self.assertEqual((res["ok"], res["code"]), (False, "revocation_pending"))
+        self.assertIn("还没同步到这台 Agent J 主机", res["why"], "the page shows this text as it is")
+        self.assertEqual(self.to(other), [], "the phone that is about to go does not hear of it")
+        self.assertEqual(xfer.view(self.st)["state"], "none")
+
     def test_watcher_host_moved_only_after_a_verified_arrival(self):
         auth = p57.Authenticator()
         _, sk, did, s = self.remote("iPhone", auth)
@@ -451,6 +462,7 @@ class Serve(unittest.TestCase):
         self.assertEqual(xfer.view(self.st)["state"], "bound")
         said = json.dumps(self.to(s, "hist_turn")[-1], ensure_ascii=False)
         self.assertIn("席位转移码已被使用", said)
+        self.assertIn("要到新主机上再吊销一次", said, "a revocation here no longer reaches the new host")
         self.assertNotIn("Office Box", said, "an unverified Dashboard name is never repeated (review minor 3)")
         self.assertNotIn("Office Box", xfer.path(self.st).read_text())
         # a fresh transfer, this time with the right arrival
@@ -460,6 +472,7 @@ class Serve(unittest.TestCase):
         self.run_(self.host.seat_xfer.tick())
         got = self.to(s, "host_moved")
         self.assertEqual(len(got), 1)
+        self.assertIn("要到新主机上再吊销一次", json.dumps(self.to(s, "hist_turn")[-1], ensure_ascii=False))
         self.assertIsInstance(got[0]["at"], int)
         self.assertLessEqual(abs(got[0]["at"] - time.time()), 60)
         moved = {"t": "host_moved", "relay": "wss://relay2.example.test", "channel": cloud.channel_of(new),
@@ -470,6 +483,142 @@ class Serve(unittest.TestCase):
         later = self.connect(kp2, did2)                    # a remote that was away hears it when it connects
         self.run_(self.host.seat_xfer.on_ready(later))
         self.assertEqual(self.to(later, "host_moved"), [moved])
+
+    # ------------------------------------------------------------ a remote revoked while its code waits (vr-cloud-rebind-revocation-1222)
+    def code(self):
+        xfer.issue(self.st, "")
+        return self.cp.xfer_live[cloud.channel_of(self.st)]
+
+    def test_revoking_a_remote_ends_the_code_that_still_carries_it(self):
+        _, _, _, s = self.remote("iPhone")
+        _, _, lost, _ = self.remote("lost")
+        live = self.code()
+
+        async def go():
+            watch = asyncio.create_task(self.host.seat_xfer.run())       # its first look finds the code good; the next is 30 s away
+            await asyncio.sleep(0.3)
+            self.assertEqual((live["status"], xfer.view(self.st)["state"]), ("issued", "issued"))
+            await self.host.revoke(lost)
+            end = time.monotonic() + 10
+            while xfer.read(self.st).get("told") != "cancelled" and time.monotonic() < end:
+                await asyncio.sleep(0.02)
+            watch.cancel()
+        self.run_(go())
+        self.assertEqual((live["status"], xfer.view(self.st)["state"]), ("revoked", "cancelled"))
+        self.assertNotIn("token", xfer.read(self.st))
+        self.assertIn("请重新签发一个", json.dumps(self.to(s, "hist_turn"), ensure_ascii=False))
+        again = self.code()                                              # and the owner can go on with a new one
+        self.run_(self.host.seat_xfer.tick())
+        self.assertEqual((again["status"], xfer.view(self.st)["state"]), ("issued", "issued"))
+        self.assertEqual([r["name"] for r in xfer.verify_handover(xfer.read(self.st)["token"], again["handover"])], ["iPhone"])
+
+    def test_offline_the_code_is_ended_as_soon_as_the_server_can_be_reached(self):
+        self.remote("iPhone")
+        _, _, lost, _ = self.remote("lost")
+        live = self.code()
+        self.st.remove_device(lost)
+        with mock.patch.object(xfer.cloud, "post_json", side_effect=cloud.CloudError("network")):
+            self.run_(self.host.seat_xfer.tick())
+        self.assertEqual((live["status"], xfer.view(self.st)["state"]), ("issued", "issued"), "not forgotten")
+        self.host.seat_xfer = xfer.Desk(self.host)         # also after a restart
+        self.run_(self.host.seat_xfer.tick())
+        self.assertEqual((live["status"], xfer.view(self.st)["state"]), ("revoked", "cancelled"))
+
+    def test_what_does_and_does_not_end_the_code(self):
+        def removed(did, why):
+            self.st.remove_device(did, why)
+
+        def journal(pk):
+            from agentj import credential_revoke as cr
+            self.st.write_private(self.st.root / "credential_revocations.json",
+                                  json.dumps({"epoch": 1, "fingerprints": [cr.target(pk)], "devices": []}).encode())
+
+        def older():                                                      # a code an older host issued: it does not say what it carries
+            d = xfer.read(self.st)
+            d.pop("remotes")
+            xfer.write(self.st, d)
+        for name, act, ends in (
+                ("nothing happened", lambda w: None, False),
+                ("a new remote was paired", lambda w: self.remote("new", online=False), False),
+                ("a remote that is not in the code was revoked", lambda w: removed(self.remote("new", online=False)[2], "revoked"), False),
+                ("the same browser paired again", lambda w: removed(w["b"], "replaced"), False),
+                ("the owner renamed one", lambda w: self.st.pair_device(w["kp"].pub, "other name"), False),
+                ("one was revoked", lambda w: removed(w["b"], "revoked"), True),
+                ("the same browser paired again, and that one was revoked",
+                 lambda w: (removed(w["b"], "replaced"), removed(self.remote("new", online=False)[2], "revoked")), True),
+                ("one is on the list of revoked devices, and the ledger of removals does not say so",
+                 lambda w: self.st.write_private(self.st.root / "credential_revocations.json",
+                                                 json.dumps({"epoch": 1, "fingerprints": [], "devices": [w["b"]]}).encode()), True),
+                ("one is gone and the ledger of removals is lost", lambda w: (removed(w["b"], "revoked"), self.st.removed_path.unlink()), True),
+                ("the passkey of one was revoked", lambda w: journal(w["pk"]), True),
+                ("the same phone paired again, and then its passkey was revoked", lambda w: (removed(w["a"], "replaced"), journal(w["pk"])), True),
+                ("an older host's code, nothing happened", lambda w: older(), False),
+                ("an older host's code, one was revoked", lambda w: (older(), removed(w["b"], "revoked")), True)):
+            with self.subTest(name):
+                self.st.write_private(self.st.devices_path, b"{}")
+                for f in (self.st.removed_path, self.st.root / "credential_revocations.json"):
+                    f.unlink(missing_ok=True)
+                auth = p57.Authenticator()
+                kp, _, a, _ = self.remote("A", auth, online=False)
+                _, _, b, _ = self.remote("B", online=False)
+                live = self.code()
+                act({"a": a, "b": b, "kp": kp, "pk": self.st.devices()[a]["pk"]})
+                self.run_(self.host.seat_xfer.tick())
+                self.assertEqual((live["status"], xfer.view(self.st)["state"]), ("revoked", "cancelled") if ends else ("issued", "issued"))
+
+    def test_a_move_that_is_done_is_still_told_when_the_old_host_then_drops_its_remotes(self):
+        """The new host used the code, and the dashboard unbinds this one: all its remotes go. That must not read as a cancelled code."""
+        _, _, did, s = self.remote("iPhone")
+        self.code()["status"] = "bound"
+        new = State(pathlib.Path(self.tmp.name) / "new")
+        new.init(relay="wss://relay2.example.test")
+        self.cp.xfer_answer = {"status": "bound", "expires_at": 1, "agent_name": "Office", "arrival": xfer.arrival(new, xfer.read(self.st)["token"])}
+        self.st.remove_device(did)
+        self.run_(self.host.seat_xfer.tick())
+        self.assertEqual(xfer.view(self.st)["state"], "moved")
+
+    def test_without_serve_the_admin_page_ends_the_code_too(self):
+        from agentj import admin
+        _, _, did, _ = self.remote("lost", online=False)
+        live = self.code()
+        page = admin.Admin.__new__(admin.Admin)
+        page.st = self.st
+        with mock.patch.object(admin.names, "ctl_call", return_value=None):
+            self.assertEqual(page.revoke(did)[0], 200)
+        self.assertEqual((live["status"], xfer.view(self.st)["state"]), ("revoked", "cancelled"))
+        _, _, _, s = self.remote("iPhone")                                # serve starts later: the owner hears of it then, once
+
+        async def start():
+            for _ in range(2):
+                watch = asyncio.create_task(self.host.seat_xfer.run())
+                await asyncio.sleep(0.5)
+                watch.cancel()
+        self.run_(start())
+        self.assertEqual(json.dumps(self.to(s, "hist_turn"), ensure_ascii=False).count("请重新签发一个"), 1)
+
+    def test_a_reset_or_a_removal_is_done_even_when_the_code_cannot_be_ended(self):
+        from agentj import admin, cli
+        with mock.patch.object(xfer, "drop_stale", side_effect=OSError(28, "no space")), mock.patch.object(admin.names, "ctl_call", return_value=None):
+            did = self.remote("lost", online=False)[2]
+            page = admin.Admin.__new__(admin.Admin)
+            page.st = self.st
+            self.assertEqual(page.revoke(did)[0], 200)
+            self.remote("other", online=False)
+            with mock.patch.object(cli, "State", return_value=self.st), mock.patch("builtins.input", return_value="RESET"), \
+                    mock.patch.object(cli.gate, "reset") as reset, contextlib.redirect_stdout(io.StringIO()):
+                cli.cmd_passphrase(argparse.Namespace(mode="reset", phone=False))
+        self.assertEqual((self.st.devices(), reset.call_count), ({}, 1))
+
+    def test_a_stale_code_is_not_handed_out_again(self):
+        _, _, did, _ = self.remote("lost", online=False)
+        self.code()
+        old = xfer.read(self.st)["token"]
+        self.st.remove_device(did)
+        with mock.patch.object(xfer, "admin_check", return_value=True), mock.patch("agentj.state.State", return_value=self.st), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            xfer.cmd(argparse.Namespace(seat_cmd="setup-code", status=False, cancel=False, show=True, out=None, json=False))
+        self.assertNotIn(old, out.getvalue())
+        self.assertIn(xfer.read(self.st)["token"], out.getvalue())
 
     def test_terminal_notice_is_announced_once(self):
         _, _, _, s = self.remote("iPhone")

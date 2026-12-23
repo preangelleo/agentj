@@ -11,7 +11,7 @@ const OUT='reports/qa/p251';mkdirSync(OUT,{recursive:true});
 const manifest=JSON.parse(readFileSync('web/public/version.json'));
 const next='99.0.0a1';
 const web=await startWebServer({port:0}),fake=await startFakeHost();
-const results=[];
+const results=[];let died=false;
 async function paired(browser,w=393,scheme='light'){
  fake.reset();fake.st.caps=['contacts','tgfwd'];fake.st.tgfwd=true;
  fake.st.onApp=async(c,m,send)=>{if(m.t!=='ct_list')return false;await send({t:'ct_res',r:m.r,ok:true,contacts:[],count:0,me:['owner@example.com'],mail:{ready:true}});return true;};
@@ -21,7 +21,11 @@ async function paired(browser,w=393,scheme='light'){
   window.Audio=undefined;
   for(const k of ['play','pause','load'])HTMLMediaElement.prototype[k]=function(){return k==='play'?Promise.resolve():undefined;};
  });
+ // libgcrypt's X25519 generateKey throws OperationError about once in 256 calls (Linux WebKit only); the page rightly stops there.
+ // Only that error is retried, the key is still WebKit's own (same as p500 / p470).
+ if(browser.browserType().name()==='webkit')await context.addInitScript(()=>{const S=SubtleCrypto.prototype,make=S.generateKey;S.generateKey=async function(...a){for(let i=0;;i++)try{return await make.apply(this,a);}catch(e){if(e?.name!=='OperationError'||i>=20)throw e;}};});
  const p=await context.newPage();
+ p.on('crash',()=>{died=true;});
  p.errors=[];p.on('pageerror',e=>p.errors.push(String(e)));
  console.log('pair goto');
  await p.goto(fake.newPairing(web.url.replace('127.0.0.1','localhost')+'?lang=zh'));console.log('page loaded');await p.waitForFunction(()=>window.__ajState==='awaiting-approval');
@@ -38,9 +42,13 @@ async function geom(p){return p.evaluate(()=>{
  return {card:rect(document.getElementById('rm')),buttons:buttons.map(n=>({id:n.id,...rect(n),icon:(()=>{const svg=[...n.querySelectorAll('svg')].find(g=>getComputedStyle(g).display!=='none');return {...rect(svg),cssw:parseFloat(getComputedStyle(svg).width),cssh:parseFloat(getComputedStyle(svg).height)};})()})),group:rect(document.getElementById('rmIcons')),more:!!document.getElementById('rmMoreBtn')};
 });}
 try{
- for(const [engine,type]of [['Chromium',chromium],['WebKit',webkit]].filter(([e])=>!process.env.P251_ENGINE||e===process.env.P251_ENGINE)){
-  console.log('START',engine);
+ // Linux WebKit's compositor thread (libWPEWebKit) segfaults now and then on a loaded machine and takes the page or the browser with it.
+ // Only such a process death starts that engine again, from its first case and at most three times; a failed assertion never does.
+ const runs=[['Chromium',chromium],['WebKit',webkit]].filter(([e])=>!process.env.P251_ENGINE||e===process.env.P251_ENGINE);let restarts=0;
+ for(const [engine,type]of runs){
+  console.log('START',engine);died=false;
   const browser=await type.launch(engine==='Chromium'?{executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox','--disable-background-networking','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream']}:{ });
+  browser.on('disconnected',()=>{died=true;});
   try{
    for(const w of [280,320,360,393,768,1440])for(const scheme of ['light','dark']){
     console.log(engine,w,scheme);
@@ -83,20 +91,22 @@ try{
      await p.evaluate(()=>{document.getElementById('zero-recovery').remove();for(const [b,h]of window.oldActions)b.hidden=h;delete window.oldActions;});
      await p.waitForTimeout(100);
      const chatColor=await p.evaluate(()=>document.querySelector('meta[name="theme-color"]').content);
-     await p.locator('#setBtn').click();await p.waitForTimeout(150);
+     await p.locator('#setBtn').click();await p.waitForFunction(()=>!document.getElementById('settings').hidden);await p.waitForTimeout(150);
      const chrome=()=>p.evaluate(()=>({meta:document.querySelector('meta[name="theme-color"]').content,bg:getComputedStyle(document.getElementById('settings')).backgroundColor}));
      // P422: the system bars are Sooty #141414 on every page (settings included); the settings page itself stays #2c2b26
      const c=await chrome();assert.equal(c.meta,'#141414');assert.equal(c.bg,'rgb(44, 43, 38)');
-     await p.locator('#keysBtn').click();await p.waitForTimeout(150);assert.equal((await chrome()).meta,'#141414');
+     await p.locator('#keysBtn').click();await p.waitForFunction(()=>!document.getElementById('keys').hidden);await p.waitForTimeout(150);assert.equal((await chrome()).meta,'#141414');
      assert.ok(await p.locator('#keysCols').textContent().then(t=>t.includes('Alt')&&t.includes('升级 Agent J 主机')));
      await p.screenshot({path:`${OUT}/settings-${engine}-${w}-${scheme}.png`});
-     await p.keyboard.press('Escape');await p.keyboard.press('Escape');await p.waitForTimeout(150);
+     await p.keyboard.press('Escape');await p.keyboard.press('Escape');await p.waitForFunction(()=>document.getElementById('settings').hidden);await p.waitForTimeout(150);
      assert.equal(await p.evaluate(()=>document.getElementById('settings').hidden),true);
      assert.equal(await p.evaluate(()=>document.querySelector('meta[name="theme-color"]').content),chatColor);
      const scroll=await p.evaluate(()=>{const n=document.createElement('div');n.id='scroll-check';n.tabIndex=0;n.style.cssText='position:fixed;top:100px;left:0;width:100px;height:100px;overflow:auto;z-index:999';n.innerHTML='<div style="height:1000px;width:1000px">scroll</div>';document.body.append(n);n.scrollTop=50;return {width:getComputedStyle(n).scrollbarWidth,display:getComputedStyle(n,'::-webkit-scrollbar').display,top:n.scrollTop};});
      assert.equal(scroll.width,'none');assert.ok(scroll.top>0);if(engine==='Chromium')assert.equal(scroll.display,'none');
-     await p.locator('#scroll-check').focus();await p.keyboard.press('PageDown');await p.waitForTimeout(250);assert.ok(await p.locator('#scroll-check').evaluate(n=>n.scrollTop)>50);
-     {const beforeWheel=await p.locator('#scroll-check').evaluate(n=>n.scrollTop);await p.mouse.move(50,150);await p.mouse.wheel(0,100);await p.waitForTimeout(250);assert.ok(await p.locator('#scroll-check').evaluate(n=>n.scrollTop)>beforeWheel,'wheel moves the hidden-bar scroller');}
+     await p.locator('#scroll-check').focus();await p.keyboard.press('PageDown');await p.waitForFunction(()=>document.getElementById('scroll-check').scrollTop>50);
+     // the page-down animation has ended (same offset for 300 ms), so the wheel check below measures the wheel alone
+     await p.waitForFunction(()=>{const n=document.getElementById('scroll-check'),t=performance.now();if(window.scTop!==n.scrollTop){window.scTop=n.scrollTop;window.scAt=t;}return t-window.scAt>=300;});
+     {const beforeWheel=await p.locator('#scroll-check').evaluate(n=>n.scrollTop);await p.mouse.move(50,150);await p.mouse.wheel(0,100);await p.waitForFunction(t=>document.getElementById('scroll-check').scrollTop>t,beforeWheel);}
      assert.deepEqual(p.errors,[]);results.push({engine,w,scheme,geometry:g,pass:true});
     }catch(e){console.error('P251 case failed',e);throw e;}finally{console.log('close context');await context.close();}
    }
@@ -108,7 +118,7 @@ try{
     await context.route('**/version.js',r=>r.fulfill({contentType:'text/javascript',body:'export default '+JSON.stringify({...manifest,version:serveNew?next:manifest.version})}));
     await p.clock.setFixedTime(new Date());await p.locator('#input').fill('保留这份草稿');
     await p.evaluate(v=>import('./js/version-notice.js').then(m=>m.setHostVersion(v)),next);
-    await p.waitForTimeout(1200);assert.equal(reloads,0);assert.equal(await p.locator('#version-notice').isVisible(),false);
+    await p.waitForTimeout(1200);assert.equal(reloads,0);assert.equal(await p.locator('#version-notice,.gdlg:not([hidden])').filter({visible:true}).count(),0,'no dialog asks about the new page');
     // Pending reply selection blocks even after ten seconds.
     await p.locator('#replyBtn').click();await p.clock.setFixedTime(new Date(Date.now()+20000));
     await p.waitForTimeout(1200);assert.equal(reloads,0);
@@ -124,20 +134,26 @@ try{
     await p.clock.setFixedTime(new Date(Date.now()+60000));
     await p.waitForFunction(v=>document.getElementById('toast')?.textContent.includes(v),next,{timeout:15000});
     assert.equal(reloads,1);await p.waitForFunction(()=>document.getElementById('input')?.value==='保留这份草稿，再加一句');
-    assert.equal(await p.locator('#version-notice').isVisible(),false);
+    assert.equal(await p.locator('#version-notice,.gdlg:not([hidden])').filter({visible:true}).count(),0,'no dialog asks about the new page');
     await p.screenshot({path:`${OUT}/updated-${engine}.png`});
     results.push({engine,silentReload:true,draftRestored:true,pendingReplyBlocks:true,pass:true});
    }finally{await context.close();}
    console.log(engine,'silent reload PASS');
    // Shortcut routes through the same signed /update path; explicit reload stays available.
    const s=await paired(browser);try{
-    await s.p.keyboard.press('Alt+Shift+U');await s.p.waitForTimeout(500);assert.equal(fake.st.slashes.at(-1)?.cmd,'update');
+    await s.p.keyboard.press('Alt+Shift+U');for(const end=Date.now()+15000;!fake.st.slashes.length&&Date.now()<end;)await s.p.waitForTimeout(50);assert.equal(fake.st.slashes.at(-1)?.cmd,'update');
     const sig=fake.st.slashes.at(-1).sig;assert.ok(typeof sig==='string'&&sig.length>80);
     let nav=0;s.p.on('framenavigated',f=>{if(f===s.p.mainFrame())nav++;});
-    await s.p.keyboard.press('Alt+Shift+R');await s.p.waitForTimeout(1500);assert.equal(nav,1);
+    await s.p.keyboard.press('Alt+Shift+R');for(const end=Date.now()+15000;!nav&&Date.now()<end;)await s.p.waitForTimeout(50);await s.p.waitForTimeout(1500);assert.equal(nav,1);
     results.push({engine,shortcuts:true,pass:true});
    }finally{await s.context.close();}
+  }catch(e){
+   for(const end=Date.now()+2000;!died&&Date.now()<end;)await new Promise(r=>setTimeout(r,50));   // the death notice may land just after the error
+   if(engine!=='WebKit'||!died||e?.name==='AssertionError'||restarts>=3)throw e;
+   restarts++;console.log(`WebKit process died (${String(e.message).split('\n')[0]}): whole engine again, ${restarts}/3`);
+   for(let i=results.length;i--;)if(results[i].engine===engine)results.splice(i,1);
+   runs.push([engine,type]);
   }finally{await browser.close();}
  }
- writeFileSync(`${OUT}/browser.json`,JSON.stringify({physical:false,results,complete:true},null,2)+'\n');console.log('P251 browsers PASS',results.length);
+ writeFileSync(`${OUT}/browser.json`,JSON.stringify({physical:false,results,restarts,complete:true},null,2)+'\n');assert.equal(results.length,runs.length===restarts+2?28:14);console.log('P251 browsers PASS',results.length,'engine restarts',restarts);
 }finally{await fake.stop();await web.stop();}

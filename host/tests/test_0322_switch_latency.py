@@ -1,7 +1,10 @@
 """0.31.22 · vr-0322-switch-pending-1216: host latency regression tests for acct_use.
 
+"Without blocking" is checked as such, not in milliseconds: the slow step cannot finish until the phone has its reply
+(`Held`), so a reply that waited for it is caught on any computer, and a slow computer alone is not a failure.
+
 Verifies:
-1. Claude acct_use with defer_verify=True returns immediately without blocking on
+1. Claude acct_use with defer_verify=True returns without waiting for
    `claude auth status --json`, while background verification still runs and posts
    the live-check notice (both owned and owner-terminal sessions).
 2. Codex acct_use reuses cached reset_credits (matched by account id + fp even after
@@ -16,6 +19,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -37,6 +41,21 @@ def _jwt(sub: str) -> str:
     return f"{hdr}.{pay}.sig"
 
 
+class Held:
+    """A slow step that only runs on once `reply()` was called; `waited_for` says the reply came after it instead."""
+    def __init__(self, real, limit=20):
+        self.real, self.limit, self.replied, self.waited_for, self.calls = real, limit, threading.Event(), False, 0
+
+    def __call__(self, *a, **k):
+        self.calls += 1
+        if not self.replied.wait(self.limit):
+            self.waited_for = True
+        return self.real(*a, **k)
+
+    def reply(self):
+        self.replied.set()
+
+
 class SwitchLatencyTests(p462.Base, unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         super().setUp()
@@ -49,31 +68,25 @@ class SwitchLatencyTests(p462.Base, unittest.IsolatedAsyncioTestCase):
 
     async def test_claude_defer_verify_returns_fast_and_verifies_in_background(self):
         self.host.agent = p462._Owned("claude")
-        real_status = claude_live.auth_status
-
-        def slow_status(env, ctx=None):
-            time.sleep(0.35)
-            return real_status(env, ctx)
-
-        with mock.patch.object(claude_live, "auth_status", side_effect=slow_status):
-            t0 = time.perf_counter()
+        status = Held(claude_live.auth_status)
+        with mock.patch.object(claude_live, "auth_status", status):
             res = await accounts.phone(
                 self.host,
                 tha._Sess(),
                 "acct_use",
                 {"harness": "claude", "id": self.backup["id"], "defer_verify": True},
             )
-            fast_ms = (time.perf_counter() - t0) * 1000
+            self.assertFalse(status.waited_for, "defer_verify must not block on auth_status")
+            self.assertEqual(self.host.notices, [], "no verdict before the check ran")
+            status.reply()
 
-        self.assertTrue(res["ok"], res)
-        self.assertEqual(res["view"]["claude"]["active"], self.backup["id"])
-        self.assertEqual(res["restart"], "next_turn")
-        self.assertEqual(self.host.agent.restarts, ["auth_rescue"])
-        self.assertLess(fast_ms, 200.0, f"defer_verify should not block on auth_status ({fast_ms:.1f}ms)")
-        self.assertEqual(len(self.host.tasks), 1, "background verify task scheduled")
-
-        with mock.patch.object(claude_live, "auth_status", side_effect=real_status):
+            self.assertTrue(res["ok"], res)
+            self.assertEqual(res["view"]["claude"]["active"], self.backup["id"])
+            self.assertEqual(res["restart"], "next_turn")
+            self.assertEqual(self.host.agent.restarts, ["auth_rescue"])
+            self.assertEqual(len(self.host.tasks), 1, "background verify task scheduled")
             await self.drain()
+        self.assertEqual(status.calls, 1, "the check did run, in the background")
         self.assertIn("主对话自己的环境里核对", self.host.notices[-1])
         self.assert_no_token_anywhere(res)
 
@@ -81,19 +94,22 @@ class SwitchLatencyTests(p462.Base, unittest.IsolatedAsyncioTestCase):
         term = self.terminal(CLAUDE_CODE_OAUTH_TOKEN=GOOD)
         self.host.agent = p462._Shared(term.pid)
 
-        t0 = time.perf_counter()
-        res = await accounts.phone(
-            self.host,
-            tha._Sess(),
-            "acct_use",
-            {"harness": "claude", "id": self.backup["id"], "defer_verify": True},
-        )
-        fast_ms = (time.perf_counter() - t0) * 1000
+        check = Held(claude_live.check)
+        with mock.patch.object(claude_live, "check", check):
+            res = await accounts.phone(
+                self.host,
+                tha._Sess(),
+                "acct_use",
+                {"harness": "claude", "id": self.backup["id"], "defer_verify": True},
+            )
+            self.assertFalse(check.waited_for, "defer_verify must not block on the live check")
+            self.assertEqual(self.host.recovery, [], "no recovery notice before the check ran")
+            check.reply()
 
-        self.assertTrue(res["ok"], res)
-        self.assertLess(fast_ms, 200.0)
-        self.assertEqual(len(self.host.tasks), 1)
-        await self.drain()
+            self.assertTrue(res["ok"], res)
+            self.assertEqual(len(self.host.tasks), 1)
+            await self.drain()
+        self.assertEqual(check.calls, 1, "the check did run, in the background")
         self.assertTrue(self.host.__dict__.get("_claude_live_pending"))
         self.assertEqual(len(self.host.recovery), 1)
         self.assertIn("重启 Agent", self.host.recovery[0])
@@ -120,22 +136,20 @@ class SwitchLatencyTests(p462.Base, unittest.IsolatedAsyncioTestCase):
                 codex_reset_credits._CACHE[(str(self.root), iid1, str(codex_dir), fp1, 1)] = (now, cached_box)
                 codex_reset_credits._CACHE[(str(self.root), iid2, str(slot2), fp2, 1)] = (now, cached_box)
 
-            def fail_if_probed(*args, **kwargs):
-                raise AssertionError("codex_reset_credits.probe must not run synchronously on acct_use")
+            fail_if_probed = mock.Mock(side_effect=AssertionError(
+                "codex_reset_credits.probe must not run synchronously on acct_use"))
 
-            with mock.patch.object(codex_reset_credits, "probe", side_effect=fail_if_probed):
-                t0 = time.perf_counter()
+            with mock.patch.object(codex_reset_credits, "probe", fail_if_probed):
                 res = await accounts.phone(
                     self.host,
                     tha._Sess(),
                     "acct_use",
                     {"harness": "codex", "id": iid2, "defer_verify": True},
                 )
-                elapsed_ms = (time.perf_counter() - t0) * 1000
+            fail_if_probed.assert_not_called()
 
         self.assertTrue(res["ok"], res)
         self.assertEqual(res["view"]["codex"]["active"], iid2)
-        self.assertLess(elapsed_ms, 200.0, f"codex switch took {elapsed_ms:.1f}ms")
         items = {i["id"]: i for i in res["view"]["codex"]["items"]}
         self.assertEqual(items[iid2]["reset_credits"]["status"], "ok")
 
@@ -176,7 +190,6 @@ class SwitchLatencyTests(p462.Base, unittest.IsolatedAsyncioTestCase):
                 codex_reset_credits._CACHE[(str(self.root), iid2, str(slot2), fp2, 1)] = (stale_at, stale_box2)
 
             def slow_probe(home, now_arg=None, env=None, timeout=codex_reset_credits.TIMEOUT):
-                time.sleep(0.25)
                 return {
                     "reset_credits": {
                         "status": "ok",
@@ -186,19 +199,20 @@ class SwitchLatencyTests(p462.Base, unittest.IsolatedAsyncioTestCase):
                     }
                 }
 
-            with mock.patch.object(codex_reset_credits, "probe", side_effect=slow_probe):
-                t0 = time.perf_counter()
+            probe = Held(slow_probe)
+            with mock.patch.object(codex_reset_credits, "probe", probe):
                 res = await accounts.phone(
                     self.host,
                     s,
                     "acct_use",
                     {"harness": "codex", "id": iid2, "defer_verify": True},
                 )
-                fast_ms = (time.perf_counter() - t0) * 1000
+                self.assertFalse(probe.waited_for, "switch reply must not block on probe")
+                self.assertEqual(sent, [], "nothing refreshed before the probe ran")
+                probe.reply()
 
                 self.assertTrue(res["ok"], res)
                 self.assertEqual(res["view"]["codex"]["active"], iid2)
-                self.assertLess(fast_ms, 200.0, f"switch reply must not block on probe ({fast_ms:.1f}ms)")
                 items_fast = {i["id"]: i for i in res["view"]["codex"]["items"]}
                 # Stale cached reset_credits preserved immediately — never degrades to unavailable
                 self.assertEqual(items_fast[iid1]["reset_credits"]["status"], "ok")

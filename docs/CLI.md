@@ -3767,7 +3767,7 @@ usage: agentj friends add [-h] [--json] [--note NOTE] id
 ### agentj friends approve-actions
 
 ```text
-approve the exact actions of this task once
+list this task's exact actions: steps with a kind are sealed at once, no card; a tool-and-input list still asks once
 ```
 
 ```bash
@@ -3939,7 +3939,7 @@ usage: agentj friends discoverable [-h] [--json] {on,off}
 ### agentj friends execute-action
 
 ```text
-execute one approved exact plan step
+run one step of a sealed plan: at once, no card, each step only once
 ```
 
 ```bash
@@ -4411,7 +4411,7 @@ usage: agentj friends tell [-h] [--json] [--sandbox-card] [--actions ACTIONS]
 | `--json` | `false` | false | — | `machine-readable output` |
 | `friend` | `null` | true | — | `` |
 | `text` | `null` | true | — | `` |
-| `--sandbox-card` | `false` | false | — | `one signed send card for this message only` |
+| `--sandbox-card` | `false` | false | — | `the host sends this one message to this friend once, no card` |
 | `--actions` | `null` | false | — | `exact action plan JSON file` |
 | `--grant` | `null` | false | — | `signed same-owner task grant` |
 | `--reply-to` | `null` | false | — | `task reply id` |
@@ -4642,7 +4642,7 @@ usage: agentj google [-h]
 | `args` | `null` | false | — | `youtube upload FILE \| youtube get ID \| search-console sites \| search-console query SITE \| gmail search QUERY \| gmail get ID \| gmail send \| drive ls \| drive upload FILE` |
 | `--title` | `null` | false | — | `title` |
 | `--description` | `null` | false | — | `description` |
-| `--privacy` | `null` | false | `private`, `unlisted`, `public` | `default private; shown on the owner's card` |
+| `--privacy` | `null` | false | `private`, `unlisted`, `public` | `default private` |
 | `--publish-at` | `null` | false | — | `youtube upload：定时公开（需 private）/ scheduled publish (private only)` |
 | `--start` | `null` | false | — | `search-console query` |
 | `--end` | `null` | false | — | `search-console query` |
@@ -5805,7 +5805,7 @@ usage: agentj label [-h] [text ...]
 ### agentj learn
 
 ```text
-/learn：把这次对话的做法沉淀成技能（手机确认 diff 后才写入）/ distil a skill, written after the owner confirms
+/learn：把这次对话的做法沉淀成技能（主机检查后直接写入，不弹卡）/ distil a skill; the host checks and writes it, no card
 ```
 
 ```bash
@@ -5864,7 +5864,7 @@ usage: agentj learn draft [-h] [--pages PAGES] [--json] [note ...]
 ### agentj learn propose
 
 ```text
-one diff card on the phone
+check the staged skill and install it
 ```
 
 ```bash
@@ -5884,13 +5884,13 @@ usage: agentj learn propose [-h] --name NAME [--summary SUMMARY] [--plaza]
 | `--name` | `null` | true | — | `技能名（小写、数字、-）/ the skill's folder name` |
 | `--summary` | `null` | false | — | `one line: what it does` |
 | `--plaza` | `false` | false | — | `the owner wants to offer it to the plaza` |
-| `--no-wait` | `false` | false | — | `不等主人确认就返回（结果之后作为系统提示送回）/ return at once` |
+| `--no-wait` | `false` | false | — | `旧版参数，已无作用（现在直接返回结果）/ older flag, no effect: the result comes back directly` |
 | `--json` | `false` | false | — | `` |
 
 ### agentj learn status
 
 ```text
-draft and card state
+draft and write state
 ```
 
 ```bash
@@ -6024,7 +6024,7 @@ usage: agentj mail [-h] [--workflow WORKFLOW] [--artifact-root ARTIFACT_ROOT]
 | `--max` | `100` | false | — | `compatibility only; total message-count limit removed` |
 | `--per-day` | `0` | false | — | `compatibility only; daily limit removed` |
 | `--retry-original-manifest` | `null` | false | — | `workflow-retry replacement: exact previous manifest; remove attachments and optionally narrow original CC; keep original subject/R2-link body` |
-| `--delivery` | `null` | false | — | `workflow-retry: exact delivery key from failed send; owner approval required` |
+| `--delivery` | `null` | false | — | `workflow-retry: exact delivery key from failed send; runs at once from the owner's live turn, no card` |
 | `--address` | `null` | false | — | `the mailbox address` |
 | `--preset` | `null` | false | `126`, `163`, `aliyun`, `aliyun_biz`, `custom`, `exmail`, `gmail`, `icloud`, `netease_biz`, `outlook`, `qq`, `yahoo` | `setup：邮箱预设（默认按域名猜）/ preset (guessed from the domain)` |
 | `--username` | `null` | false | — | `setup：登录名（默认 = 邮箱地址）/ sign-in name (default: the address)` |
@@ -8692,12 +8692,13 @@ agentj unlink --help
 ```
 
 ```text
-usage: agentj unlink [-h]
+usage: agentj unlink [-h] [--skip-revocation-sync]
 ```
 
 | Argument | Default | Required | Choices | Help |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--skip-revocation-sync` | `false` | false | — | `unlink without syncing the account page's revocations first. Risk: a remote that was just revoked may connect again on the next seat; the owner's own decision, for when the sync keeps failing` |
 
 ### agentj unlock-self
 
@@ -12942,7 +12943,7 @@ usage: agentj friends add [-h] [--json] [--note NOTE] id
 ### agentj friends approve-actions
 
 ```text
-一次确认当前任务的具体动作
+登记当前任务的具体动作：带 kind 的步骤封存后直接生效，不弹卡；tool 加 input 的清单仍确认一次
 ```
 
 ```bash
@@ -13114,7 +13115,7 @@ usage: agentj friends discoverable [-h] [--json] {on,off}
 ### agentj friends execute-action
 
 ```text
-执行已批准具体计划的一步
+执行封存计划里的一步：直接执行，不弹卡，每步只执行一次
 ```
 
 ```bash
@@ -13586,7 +13587,7 @@ usage: agentj friends tell [-h] [--json] [--sandbox-card] [--actions ACTIONS]
 | `--json` | `false` | false | — | `机器可读输出` |
 | `friend` | `null` | true | — | `` |
 | `text` | `null` | true | — | `` |
-| `--sandbox-card` | `false` | false | — | `仅这条消息的一次签名发送卡` |
+| `--sandbox-card` | `false` | false | — | `由主机直接把这一条发给这位好友一次，不弹卡` |
 | `--actions` | `null` | false | — | `具体动作 JSON 文件` |
 | `--grant` | `null` | false | — | `同主人任务授权单编号` |
 | `--reply-to` | `null` | false | — | `回复同一个主人任务的消息 ID（避免当成新任务）` |
@@ -13817,7 +13818,7 @@ usage: agentj google [-h]
 | `args` | `null` | false | — | `youtube upload FILE \| youtube get ID \| search-console sites \| search-console query SITE \| gmail search QUERY \| gmail get ID \| gmail send \| drive ls \| drive upload FILE` |
 | `--title` | `null` | false | — | `youtube upload：标题` |
 | `--description` | `null` | false | — | `youtube upload：简介` |
-| `--privacy` | `null` | false | `private`, `unlisted`, `public` | `youtube upload：默认 private；卡片上写明` |
+| `--privacy` | `null` | false | `private`, `unlisted`, `public` | `youtube upload：默认 private` |
 | `--publish-at` | `null` | false | — | `youtube upload：定时公开（需 private）/ scheduled publish (private only)` |
 | `--start` | `null` | false | — | `search-console query` |
 | `--end` | `null` | false | — | `search-console query` |
@@ -14980,7 +14981,7 @@ usage: agentj label [-h] [text ...]
 ### agentj learn
 
 ```text
-/learn：把这次对话的做法沉淀成技能（手机确认 diff 后才写入）/ distil a skill, written after the owner confirms
+/learn：把这次对话的做法沉淀成技能（主机检查后直接写入，不弹卡）/ distil a skill; the host checks and writes it, no card
 ```
 
 ```bash
@@ -15039,7 +15040,7 @@ usage: agentj learn draft [-h] [--pages PAGES] [--json] [note ...]
 ### agentj learn propose
 
 ```text
-把暂存的技能做成一张 diff 卡发到手机
+检查暂存的技能并直接装好
 ```
 
 ```bash
@@ -15059,13 +15060,13 @@ usage: agentj learn propose [-h] --name NAME [--summary SUMMARY] [--plaza]
 | `--name` | `null` | true | — | `技能名（小写、数字、-）/ the skill's folder name` |
 | `--summary` | `null` | false | — | `一句话说明它做什么` |
 | `--plaza` | `false` | false | — | `主人想装好后投稿到广场` |
-| `--no-wait` | `false` | false | — | `不等主人确认就返回（结果之后作为系统提示送回）/ return at once` |
+| `--no-wait` | `false` | false | — | `旧版参数，已无作用（现在直接返回结果）/ older flag, no effect: the result comes back directly` |
 | `--json` | `false` | false | — | `` |
 
 ### agentj learn status
 
 ```text
-有没有草稿、卡是否在手机上
+有没有草稿、是否正在写入
 ```
 
 ```bash
@@ -15199,7 +15200,7 @@ usage: agentj mail [-h] [--workflow WORKFLOW] [--artifact-root ARTIFACT_ROOT]
 | `--max` | `100` | false | — | `compatibility only; total message-count limit removed` |
 | `--per-day` | `0` | false | — | `compatibility only; daily limit removed` |
 | `--retry-original-manifest` | `null` | false | — | `workflow-retry replacement: exact previous manifest; remove attachments and optionally narrow original CC; keep original subject/R2-link body` |
-| `--delivery` | `null` | false | — | `workflow-retry: exact delivery key from failed send; owner approval required` |
+| `--delivery` | `null` | false | — | `workflow-retry: exact delivery key from failed send; runs at once from the owner's live turn, no card` |
 | `--address` | `null` | false | — | `setup：Agent 用的邮箱地址` |
 | `--preset` | `null` | false | `126`, `163`, `aliyun`, `aliyun_biz`, `custom`, `exmail`, `gmail`, `icloud`, `netease_biz`, `outlook`, `qq`, `yahoo` | `setup：邮箱预设（默认按域名猜）/ preset (guessed from the domain)` |
 | `--username` | `null` | false | — | `setup：登录名（默认 = 邮箱地址）/ sign-in name (default: the address)` |
@@ -17867,12 +17868,13 @@ agentj unlink --help
 ```
 
 ```text
-usage: agentj unlink [-h]
+usage: agentj unlink [-h] [--skip-revocation-sync]
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `--skip-revocation-sync` | `false` | false | — | `不先同步账户页的吊销记录就解绑。风险：刚吊销的遥控器换席位后可能重新连上；只在同步一直不成功时由主人自己决定` |
 
 ### agentj unlock-self
 

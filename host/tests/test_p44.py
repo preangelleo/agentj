@@ -34,7 +34,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 HOST = HERE.parent
 sys.path.insert(0, str(HOST))
 sys.path.insert(0, str(HERE))
-from agentj import __version__, cloud, main_identity, preferences, reporter, serve, update, upgrade_diag  # noqa: E402
+from agentj import __version__, cloud, ctl_auth, main_identity, preferences, reporter, serve, update, upgrade_diag  # noqa: E402
 from agentj.state import State  # noqa: E402
 from fakecp import FakeCP  # noqa: E402
 
@@ -233,8 +233,11 @@ class UpgradeAuthCall(_Env):
 # ------------------------------------------------------------------ C3 CLI (refusals only: a real install is never reached)
 class Cli(_Env):
     def _cli(self, *args, stdin_text=None, extra=None):
+        # These cases are a person's own shell. Run from an Agent session, its markers (CLAUDECODE …) would select the Agent
+        # branch (upgrade_friend.guard asks the host first: host_unverified); test_r0060_friend_upgrade covers that one.
+        base = {k: v for k, v in os.environ.items() if k not in ctl_auth.AGENT_ENV}
         return subprocess.run([sys.executable, "-m", "agentj.cli", *args], cwd=HOST, input=stdin_text,
-                              env={**os.environ, **self.env, **(extra or {})}, capture_output=True, text=True, timeout=60)
+                              env={**base, **self.env, **(extra or {})}, capture_output=True, text=True, timeout=60)
 
     def test_from_email_without_terminal(self):
         res = self._cli("update", "apply", "--from-email", "-", stdin_text=MAIL_EN)

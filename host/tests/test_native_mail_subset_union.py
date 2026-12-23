@@ -20,7 +20,7 @@ class Union(SubsetDelivery):
         self.ask.reset_mock()
         async def sign_retry(tool,inp,**kw):
             self.assertEqual(tool,'agentj mail workflow-retry')
-            return await self.sign(wm.TOOL,inp,**kw)
+            return await self.sign(wm.TOOL,inp,require_passkey=True,grant_info=True)
         self.ask.side_effect=sign_retry
         return key,new,retry
 

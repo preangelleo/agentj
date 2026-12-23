@@ -36,7 +36,8 @@ test('app.css: the fill lines are the 7e45af4f1 lines, byte for byte, and nothin
 });
 
 test('批准 keeps its resting colours under the finger; the Noir pair is the sudo card\'s only (P458 #223)', () => {
-  assert.match(controls, /\n#elev-allow:is\(:hover,:active,:focus\)\{background:var\(--c-noir\);color:#faf9f5\}/);
+  // 0322 r2 (styles/10-action.css) owns the sudo card's hover / press pair; controls.css decides focus only
+  assert.match(controls, /\n#elev #elev-allow:focus\{background:var\(--c-noir\);color:#faf9f5\}/);
   for (const f of [css, controls]) assert.doesNotMatch(f, /\.apprallow[^{,]*:(hover|active|focus)|:is\([^)]*\.apprallow[^)]*\):is\(:hover/);
 });
 

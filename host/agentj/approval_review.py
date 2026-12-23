@@ -376,15 +376,7 @@ def bind(host, ask, origin=None, typed=None):
         for key in ('reason', 'reason_en'):
             if isinstance(front.get(key), str) and front[key].strip():
                 env[key] = shown(front[key], 600)
-    trusted = getattr(ask, 'bounded_plan', None)
-    if trusted is not None:
-        from .bounded_plan import SealedPlan, manager
-        if not isinstance(trusted, SealedPlan) or trusted.owner is not manager(host):
-            raise ValueError('host plan ownership')
-        env['plan'] = trusted.public()
-        env['effects'] = list(trusted.effects)
-        env['action'] = '按此具体清单执行有界任务；逐步单次，上限和额外UV要求如下。'
-    if env['plan'] and trusted is None:
+    if env['plan']:
         env['plan']['display'] = f'仅清单内 {len(env["plan"]["actions"])} 个具体动作 · 最多 10 分钟 · 每步一次' + '\n' + '\n'.join(f'{i+1}. {line}' for i,line in enumerate(env['plan'].get('display_steps', [])))
         env['plan']['display_en'] = f'{len(env["plan"]["actions"])} exact steps · 10 minutes maximum · each once' + '\n' + '\n'.join(f'{i+1}. {line}' for i,line in enumerate(env['plan'].get('display_steps', [])))
     ask.envelope = env
@@ -393,7 +385,7 @@ def bind(host, ask, origin=None, typed=None):
     ask.envelope_digest = digest(env)
     if not hasattr(ask, "digest"):
         ask.digest = ask.envelope_digest
-    ask.review_v2_only = bool(ask.task_scope or trusted is not None or getattr(ask, 'review_event', None))
+    ask.review_v2_only = bool(ask.task_scope or getattr(ask, 'review_event', None))
 
 
 def context(ask):

@@ -1287,18 +1287,18 @@
     "styles/05-composition-layout.css": "48a0f2d6bb2e599a19ab5904606212932ccaaae29f1dacd67a68e8eb92e790ae",
     "styles/19-hero.css": "0e945eb51f97b7e117d24d9af66b7ad7ceffa79428321770972e46f9a1d8fa3b",
     "styles/20-composition-rhythm.css": "eef8954791dbdfd0a29e02de76a7ff35c08f091f3d45b208496f52c1558eb56d",
-    "public/index.html": "0517fd28c2a2fad320f4804f049038da128f41bcf4505ed7caa8039d20eee1e8",
-    "public/js/elevate.js": "7214de4a459472f87be8f8f61eb03d84b58e0d3157b4c69b1c49965ad65583e2",
-    "public/js/relay.js": "8a012f3a2d73398a4c6ab542826a76a8d93c6f92c287c8238b12b6e8453c8f3e",
+    "public/index.html": "de171bb4bd9111b16d847540420ff42259b6bfa862e79c6103f2cd0c0aea4aa2",
+    "public/js/elevate.js": "2e603bb27dd275f8edac94c4b82586e97a07241f21df86b62a146ba3ec2f732d",
+    "public/js/relay.js": "8155a3293f3b609cd0cabbac2d566356f546fbfcd48e2ef7f84208963a8963a0",
     "public/js/bots.js": "29752fd99e8be638ae0827a93a63bb8e35d9121223a65922cb9eb41edbe9b11a",
     "public/js/controls.js": "49eca00ab74a2d486c8f0f23998d42ffa598a5a65e57e858061cc70790020734",
-    "public/js/friends.js": "1d9e9a5786f7767a2146df381bd6bf675af25d14e28cfcaaf6fc9e8cc205de72",
-    "public/js/version-notice.js": "d0aeaca668dfef979c09ec05a25d3cc5196511825dba68cfe579ebbc54ba1b95",
-    "public/js/ui.js": "7fc9cb3e74bd513c6b95d6fb7f6f13047140f48555b1aff7a3fcf1e7797ad919",
+    "public/js/friends.js": "5891bd45e04442aaabc652ace0114f060ae06c25299468517aa35a7118e59dc0",
+    "public/js/version-notice.js": "bce3440c70ec9e6da8ae12db9fca9643b183647873dde5a2f4f3d60866cebc75",
+    "public/js/ui.js": "ea3a208036f41674d3cc04bfc8638c0cfda37d74a5bac637ba0013a7bd7f83e2",
     "public/js/copycode.js": "532771d02b97e947c3f464b597c0ea4f0b67abf225fef246390bc24fa38695c5",
     "public/js/bang.js": "7d6af4c80e22f5d3957a97baddd5a20b0f3d677e56be57313d742c6351d39d6a",
     "public/js/md.js": "9c7ce065030599918ddc2eafbac5211cec01c5753dcf96e517878c0fbd119401",
-    "public/js/cardplace.js": "10daba47eeb5a09bd66f6db2280488760407c9da79e197c5b80889504fcc762a",
-    "public/app.css": "3b0d4843c9c3ed1201f921e9742981d77328ad664240d484da773ddb971a4470"
+    "public/js/cardplace.js": "5b0da3fb7528b42b1040e4164e2ecdbf03fd8f708b31744d6fd7ca3614ede3bd",
+    "public/app.css": "c5abebd8b2590bf03abb38b0a2bdb155a8fc1a041b3c6a1dae4bbb22f8fcca8e"
   }
 }

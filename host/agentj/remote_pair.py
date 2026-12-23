@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives import serialization
 from .text import pick
+from .state_present import _present
 from . import cloud, gate, notices, wire, approvals, activity, controls, tasks
 
 CONTEXT = 'agentj-remote-pair-v1'
@@ -100,7 +101,7 @@ def consume(st,q,now=None):
     # Durable before any grant: process restart cannot resurrect a signed request.
     path=st.root/'remote_pair_nonces.json'
     with st.config_lock():
-        if path.exists():
+        if _present(path):
             try:
                 if path.stat().st_size>128000: return False
                 old=json.loads(path.read_text())

@@ -14,13 +14,14 @@ import unittest
 from unittest import mock
 from agentj import provenance
 from agentj.core import dispatcher, orders, order_host, askbridge
+from _testtmp import TEST_TMP   # TMPDIR may be unset or too long for AF_UNIX paths
 
 BRIEF = {'goal':'offline','scope':{'write':['result.txt']},'verify':['offline'],'timebox':1,'report':'head'}
 HEAD = '完成：1/1\nready：是\n需要上级：无\nblocked-by: -\n\nVERDICT: ok — synthetic'
 
 class Authority(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.tmp = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']); self.addCleanup(self.tmp.cleanup)
+        self.tmp = tempfile.TemporaryDirectory(dir=TEST_TMP); self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name); self.project = self.root/'project'; self.project.mkdir()
         self.sid = 'session53'
         self.ag = NS(kind='core',cfg={'dir':str(self.project),'fence':True},native_source=provenance.phone())

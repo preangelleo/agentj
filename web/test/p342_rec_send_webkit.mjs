@@ -51,7 +51,7 @@ try {
     await page.waitForFunction(() => window.__ajState === 'awaiting-approval'); await fake.approve(); await page.waitForFunction(() => window.__ajState === 'ready');
     await page.evaluate(() => document.getElementById('phone-env-dismiss')?.click());
     const lock = async () => { const b = await page.locator('#mic').boundingBox(); const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
-      await page.touchscreen.tap(x, y); await page.waitForTimeout(80); await page.touchscreen.tap(x, y);
+      await page.touchscreen.tap(x, y);   // P272: one tap locks
       await page.waitForFunction(() => document.getElementById('mic').classList.contains('lock') && /^\d+:\d\d$/.test(document.getElementById('pttTime').textContent), null, {timeout: 5000}); };
     await lock(); await page.waitForTimeout(1200);
     const g = await page.evaluate(() => ({r: ['pttCancel', 'pttEnd', 'pttSend'].map((i) => { const x = document.getElementById(i).getBoundingClientRect(); return {l: x.left, r: x.right, t: x.top, w: x.width}; }),

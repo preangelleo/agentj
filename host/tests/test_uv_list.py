@@ -127,7 +127,7 @@ class ListApproval(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(uv_list.required('agentj config',{'changes':{'language':'en'}}))
     async def test_old_caller_uv_flag_cannot_upgrade_native_tool(self):
         listed(self,'Bash')  # 0.30.7 ADR-0307-offlist: card mechanics; off-list Bash no longer cards, so list it
-        task=asyncio.create_task(self.h.ask('Bash',{'command':'ls'},require_passkey=True,always_ask=True))
+        task=asyncio.create_task(self.h.ask('Bash',{'command':'ls'},require_passkey=True))
         for _ in range(100):
             if self.h.asks:break
             await asyncio.sleep(.002)
@@ -169,14 +169,15 @@ class ListApproval(unittest.IsolatedAsyncioTestCase):
         rules=[{'permission':'*','pattern':'*','action':'allow'}]
         self.assertEqual(session_rules(rules),rules)
     async def test_unlink_binds_exact_account_target(self):
-        from agentj import list_approval
+        from agentj import list_approval, unlink_subject
         before={'tenant':{'slug':'synthetic-a'}}
         with mock.patch('agentj.cloud.read_cloud',return_value=before), mock.patch.object(self.h,'ask',new=mock.AsyncMock()) as ask:
             result=await list_approval.security(self.h,{'command':'agentj unlink','target_sha256':'0'*64})
             self.assertFalse(result['ok']);ask.assert_not_awaited()
         ask=mock.AsyncMock(return_value={'behavior':'allow','grant_info':{'uv':True,'device':self.ph.did,'sign_pub':self.st.sign_key(self.ph.did)}})
         with mock.patch('agentj.cloud.read_cloud',side_effect=[before,{'tenant':{'slug':'synthetic-b'}}]),mock.patch.object(self.h,'ask',new=ask):
-            result=await list_approval.security(self.h,{'command':'agentj unlink','target_sha256':approval_review.digest(before)})
+            result=await list_approval.security(self.h,{'command':'agentj unlink','target_sha256':unlink_subject.digest(unlink_subject.of(self.st,before))})
+        self.assertEqual(result.get('changed'),['account']);ask.assert_awaited_once()
         self.assertFalse(result['ok'])
     async def test_sandbox_failure_requires_signed_tap(self):
         task,a=await self.open('SandboxOnce',{'reason':'no_bwrap'})
@@ -207,8 +208,10 @@ class ListApproval(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await task)['behavior'],'allow')
         self.assertTrue(auth_settings_uv.reuse(self.h,self.s,'login'))
     async def test_bounded_executor_rejects_unsealed_model_input(self):
-        result=await self.h.ask('AgentJBoundedPlan',{'summary':'model claims sealed'})
-        self.assertEqual(result['behavior'],'deny')
+        from agentj import bounded_plan
+        result=await bounded_plan.manager(self.h).execute('model claims sealed',0)
+        self.assertEqual(result,{'ok':False,'why':'plan_not_live_or_step_used'})
+        self.assertFalse(self.h.asks)
 
     async def test_native_host_alias_is_not_autoallowed(self):
         # 0.30.7 ADR-0307-offlist: a native request may only card as AskUserQuestion; a host-tool alias is an ordinary

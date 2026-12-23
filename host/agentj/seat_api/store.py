@@ -14,6 +14,7 @@ import secrets
 import sqlite3
 from ..bots.store import BotError, canonical, ident, slug, config as bot_config
 from ..provider_profiles import atomic, secure_read
+from ..state_present import _present
 from . import e2e
 
 DEFAULTS={'minute':10,'day':100,'tokens':100000}
@@ -32,7 +33,7 @@ class Store:
         self.workflow_root=workflow_root if workflow_root is not None else bots.root/'workflows'
         self.db.execute('PRAGMA secure_delete=ON')
         p=bots.root/'api-pepper'
-        if not p.exists():atomic(p,secrets.token_bytes(32))
+        if not _present(p):atomic(p,secrets.token_bytes(32))
         self.pepper=secure_read(p)
         self.db.executescript('''
         CREATE TABLE IF NOT EXISTS api_state(singleton INTEGER PRIMARY KEY CHECK(singleton=1), enabled INTEGER NOT NULL);

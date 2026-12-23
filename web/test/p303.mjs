@@ -1,5 +1,5 @@
 // P303: the quota rules + usage dialog in the real client against fakehost.mjs, own Chromium (never :9222).
-// Four meters (the owner's screenshot: day 1 8 %; fast: day 2 40 %; tight: 85 %; empty: 95 % + 5 h 92 %; and one with no
+// Six meters (normal: day 1 5 %; early: the owner's screenshot, day 1 8 % after 0.4 day; fast: day 2 40 %; tight: 85 %; empty: 95 % + 5 h 92 %; and one with no
 // reset time) × light / dark × 390 phone / 1280 desktop → reports/qa/p303/*.png + checks.json.
 import assert from 'node:assert/strict';
 import {mkdirSync, writeFileSync} from 'node:fs';
@@ -11,7 +11,10 @@ const root = fileURLToPath(new URL('../../../', import.meta.url)), out = root + 
 mkdirSync(out, {recursive: true});
 const D = 86400, now = () => Math.floor(Date.now() / 1000);
 const CASES = [
-  {name: 'normal', week: {pct: 8, in: 0.4}, h5: {pct: 11, in: 1.2}, ctx: 38, glow: ['', ''], day: 1},
+  // the pace is the share of the window really elapsed (js/quotapace.js allowedPct, p303.test.mjs), no longer a whole day's
+  // allowance from the first minute: 0.4 day = 5.7 %, so 5 % is quiet and the old case's 8 % is ahead of it
+  {name: 'normal', week: {pct: 5, in: 0.4}, h5: {pct: 11, in: 1.2}, ctx: 38, glow: ['', ''], day: 1},
+  {name: 'early', week: {pct: 8, in: 0.4}, h5: {pct: 11, in: 1.2}, ctx: 38, glow: ['fast', ''], day: 1},
   {name: 'fast', week: {pct: 40, in: 1.5}, h5: {pct: 30, in: 2}, ctx: 52, glow: ['fast', ''], day: 2},
   {name: 'tight', week: {pct: 85, in: 6.3}, h5: {pct: 82, in: 3}, ctx: 81, glow: ['tight', 'tight'], day: 7},
   {name: 'empty', week: {pct: 95, in: 4.2}, h5: {pct: 92, in: 4}, ctx: 93, glow: ['empty', 'empty'], day: 5},
@@ -47,12 +50,14 @@ try {
       await evaluate(p, `document.getElementById('mWeek').click()`);
       await waitFor(p, `!document.getElementById('usageDlg').hidden`);
       await sleep(350);
-      const d = await evaluate(p, `(()=>{const sq=document.querySelector('#usageDlg .sq'),om=document.getElementById('om');
+      const d = await evaluate(p, `(()=>{const sq=document.querySelector('#usageDlg .sq'),rm=document.getElementById('rm');
         const li=[...document.querySelectorAll('#usageList li')];
-        return {sq:sq.getBoundingClientRect().width,om:om.getBoundingClientRect().width,h:sq.getBoundingClientRect().height,vh:innerHeight,
+        return {sq:sq.getBoundingClientRect().width,rm:rm.getBoundingClientRect().width,h:sq.getBoundingClientRect().height,vh:innerHeight,
           rows:li.map(l=>({k:l.firstChild.textContent,glow:l.dataset.glow||'',cyc:l.classList.contains('cyc'),
             fill:l.querySelector('.ub i')?getComputedStyle(l.querySelector('.ub i')).backgroundColor:'',sub:l.querySelector('.usub')?.textContent||''}))};})()`);
-      assert.ok(Math.abs(d.sq - d.om) < 1.5, `${tag} dialog width ${d.sq} = input card ${d.om}`);
+      // 0284 shared popup geometry (app.css: 「Left at the chat column's width: … the usage dialog」): the reading column, not the
+      // narrower input card P303 first used.
+      assert.ok(Math.abs(d.sq - d.rm) < 1.5, `${tag} dialog width ${d.sq} = reply column ${d.rm}`);
       assert.ok(d.h < d.vh, `${tag} height by content`);
       const wk = d.rows[0], cyc = d.rows.find((r) => r.cyc);
       assert.equal(wk.glow, c.glow[0]);

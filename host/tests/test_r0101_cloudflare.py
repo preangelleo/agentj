@@ -412,7 +412,7 @@ class Wrapper(Base):
         sent = []
         o = io.BytesIO()
         with mock.patch.object(secret_run, "_call", lambda p, r, *a: sent.append(r) or ("ok", {"status": "completed", "exit_code": 0})), \
-                mock.patch.object(sys, "stdout", mock.Mock(buffer=o)), \
+                mock.patch.object(sys, "stdout", io.TextIOWrapper(o)), \
                 contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             cli.main(["cf", "zones", "list", "--fresh", "--migrate-legacy"])
         self.assertEqual(sent[0]["argv"][2:], ["zones", "list", "--fresh", "--migrate-legacy"])

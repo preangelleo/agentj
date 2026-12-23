@@ -9,6 +9,7 @@ import pathlib
 import stat
 import sys
 import tempfile
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -175,23 +176,32 @@ class Wiring(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(d.inst['done'])
         self.assertEqual(self.installs, [])
 
+    async def until(self, ready, what, limit=30):
+        end = time.monotonic() + limit
+        while not ready():
+            self.assertLess(time.monotonic(), end, what)
+            await asyncio.sleep(0.01)
+
     async def test_stuck_install_one_report_card_through_watch(self):
         self.h = h = Host(self.st)
         self.fail_install = True
         d = await self.take_over(h)
-        for _ in range(3):
-            a = agent(h, '好了')
-            self.assertIsNone(await da.route(a, a.cur_send))
-        self.assertEqual(d.tr.stuck(), 'repeated')
-        for _ in range(30):
-            await asyncio.sleep(0.01)
+        # _watch reads the verdict on its own tick and marks it reported; a later read here would find None.
+        verdicts, stuck = [], d.tr.stuck
+        with mock.patch.object(d.tr, 'stuck', side_effect=lambda: verdicts.append(stuck()) or verdicts[-1]):
+            for _ in range(3):
+                a = agent(h, '好了')
+                self.assertIsNone(await da.route(a, a.cur_send))
+            await self.until(lambda: len(h.cards) > 1, 'no report card')
+            seen = len(verdicts)
+            await self.until(lambda: len(verdicts) >= seen + 20, '_watch stopped')      # 20 more ticks: no second card
+        self.assertEqual({v for v in verdicts if v}, {'repeated'})
         self.assertEqual(len(h.cards), 2)                               # offer + exactly one report card
         self.assertIn('同一步失败 3 次', h.cards[1][0]['q'])
         with mock.patch.object(dai, 'switch', mock.AsyncMock(return_value='manual')), \
                 mock.patch.dict(dai.OPS, {'switch': mock.AsyncMock(return_value='manual')}):
             h.report.set_result(('answer', [[2]]))                     # 先这样
-            for _ in range(30):
-                await asyncio.sleep(0.01)
+            await self.until(lambda: any('没有切换' in n for n in h.notices), 'no notice after 先这样')
         self.assertTrue(d.inst['later'])
         self.assertTrue(any('免费模型' in n and '没有切换' in n for n in h.notices), h.notices)
         self.assertEqual(len(h.cards), 2)

@@ -587,7 +587,7 @@ class Phone(McpBase):
         self.assertIn(NAME, card["purpose"])
         args, kwargs = self.host.ask.await_args
         self.assertEqual(args[0], "AuthRescue")
-        self.assertTrue(kwargs["always_ask"] and kwargs["require_passkey"])
+        self.assertTrue(kwargs["require_passkey"])
         self.assertIs(kwargs["_settings_session"], self.remote)
         self.assertIn(NAME, args[1]["summary"])
         self.assertIn(f"mcp-{NAME}.example.net", args[1]["summary"])           # r1 F2: the host on the passkey card

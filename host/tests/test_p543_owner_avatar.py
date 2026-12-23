@@ -14,6 +14,7 @@
 import _hermetic  # noqa: F401,I001
 import asyncio
 import json
+import os
 import pathlib
 import sys
 import tempfile
@@ -23,7 +24,7 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from agentj import channel_card, owner_avatar, peer_session, wechat  # noqa: E402
+from agentj import channel_card, owner_avatar, peer_guard, peer_session, wechat  # noqa: E402
 
 from test_p336_approval_level import Base  # noqa: E402
 
@@ -242,6 +243,16 @@ class CodexFull(unittest.TestCase):
 
 class Approvals(Base):
     """serve.ask(avatar=…): the main floor and cards; never a main-conversation pass."""
+
+    def setUp(self):
+        # A card hides every value of a credential-named variable (peer_guard.SecretIndex.build). A cloud session exports
+        # CLAUDE_SESSION_INGRESS_TOKEN_FILE=/…/.claude/…: its path pieces also hid the `~/.claude/settings.json` asserted
+        # below. The fixture host has no credentials of its own, so it starts without the session's.
+        keep = {k: v for k, v in os.environ.items() if k.startswith("AGENTJ") or not peer_guard.SECRET_NAME.search(k)}
+        env = mock.patch.dict(os.environ, keep, clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        super().setUp()
 
     def test_full_level_covers_the_avatar_like_the_main_conversation_and_card_names_it(self):
         # P559 (chairman 10-27): 「全放行」 is the owner's own level — an avatar's step passes like the main one

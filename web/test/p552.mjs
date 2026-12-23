@@ -3,7 +3,7 @@
 //   ① host.approval.unsigned (the remote that signed 「全放行」 / 「设了目标就不弹窗」 is unpaired or re-keyed) → the row says
 //     「未生效：<why>」 + 「用本机重新确认」; no key here → the host's no_passkey → 「在本机设置」 (P547); with a key → Face ID →
 //     in force again, the line goes. The host's `approval_resign` (a new key on this remote) → a toast with the same button.
-//   ③ three options: 安全 / 中等 / 全放行 (P556 name; a released `full` shows as 全放行), the background line.
+//   ③ three options: 安全 / 默认 / 全放行 (P556 name; a released `full` shows as 全放行), the background line.
 // The real web client against fakehost.mjs, own headless Chromium (never :9222); 390 × 844 and 1440 × 900, zh / en, light / dark.
 //   → reports/qa/p552/after/<shot>-<w>-<scheme>-<lang>.png
 import assert from 'node:assert/strict';
@@ -72,9 +72,13 @@ try {
       check(await ev(p, `[...document.querySelectorAll('#set-level-row [data-set-level]')].map(b=>b.dataset.setLevel).join()`) === 'safe,standard,harness', 'three options ' + name);
       check(await ev(p, `document.querySelector('[data-set-level="harness"]').textContent`) === L('全放行', 'Full access'), 'one name ' + name);
       check(await pressed(p) === 'harness', 'in force → 全放行 pressed ' + name);
-      check((await text(p, 'set-level-note')).startsWith(L('全放行：Agent J 不再弹审批卡', 'Full access: Agent J shows no approval cards')), 'merged note ' + name);
-      check((await text(p, 'set-level-note')).includes(L('AI 编程工具可以直接改文件、跑命令、联网', 'the AI coding tool can change files, run commands and go online')), 'note says the AI coding tool acts on its own (P556) ' + name);
-      check((await text(p, 'set-level-note')).includes(L(android ? '仍要指纹或面容' : '仍要 Touch ID', 'still need ' + unlock)), 'note keeps the Face ID kinds (P556) ' + name);
+      // 0.33.0, CONSTITUTION 「隧道服务提供商原则」 3 and 4: Agent J answers the coding tool's permission asks itself at every level and stops
+      // no payment / deletion / going online, so the old words (「不再弹审批卡」, 「只有花钱、删除你的数据…仍要 Touch ID」) would be false. What
+      // still asks is Agent J's own steps: sending a key asks for the owner's verification, a new device for a paired one.
+      const note = await text(p, 'set-level-note');
+      check(note.startsWith(L('全放行下，Agent J 自家命令也尽量不弹卡，全部记进记录', "Under Full access, Agent J's own commands skip their cards where they can, and everything is logged")), 'merged note ' + name + ' :: ' + note);
+      check(note.includes(L('Agent J 不拦工具调用：AI 编程工具要问权限时，由 Agent J 代答放行并记进记录', "Agent J doesn't stop tool calls: when your AI coding tool asks for permission, Agent J answers yes and logs it")), 'note says who answers the AI coding tool ' + name);
+      check(note.includes(L('送密钥等仍要你验证，新设备配对仍需在已配对设备批准', "Sending a key and similar steps still ask you to verify, and a new device's pairing still needs approval on a paired device")), 'note keeps what still needs the owner ' + name);
       check(!(await shown(p, 'set-level-unsigned')) && !(await shown(p, 'set-gnc-unsigned')), 'nothing lapsed → no line ' + name);
       writeFileSync(OUT + `1-menu-${name}.png`, await shoot(p, ''));
       await p.dispose();
@@ -83,11 +87,12 @@ try {
     {
       const p = await paired(w, h, scheme, lang, (st) => { st.approvalUnsigned = true; st.approvalUnsignedList = structuredClone(LAPSED); st.prefs.approval = { level: 'full', goal_nocard: true }; });
       await openSafety(p);
-      check(await pressed(p) === 'standard', 'not in force → 中等 pressed ' + name);
+      check(await pressed(p) === 'standard', 'not in force → 默认 pressed ' + name);
       check(await shown(p, 'set-level-unsigned') && await shown(p, 'set-gnc-unsigned'), 'both rows say not in force ' + name);
       const why = await text(p, 'set-level-unsigned-why');
       check(why.startsWith(L('未生效：', 'Not in force:')) && why.includes('Mac M1') && why.includes(L('已经解绑', 'no longer paired')), 'why (unpaired) ' + name + ' :: ' + why);
       { const wr = await text(p, 'set-gnc-unsigned-why'); check(wr.includes(L('重新设置了' + (android ? unlock : ' Touch ID / 指纹'), 'set up ' + (android ? unlock : 'Touch ID / fingerprint') + ' again')), 'why (rekeyed) ' + name + ' :: ' + wr); }
+      check(why.includes(L('现在按「默认」处理', 'Default applies for now')), 'why names the level that applies now ' + name + ' :: ' + why);
       check(await text(p, 'set-level-resign') === L('用本机重新确认', 'Confirm again on this device'), 'resign button ' + name);
       const bad = await ev(p, LAYOUT);
       check(!bad.length, 'layout ' + name + ' ' + bad.join(' · '));

@@ -108,12 +108,12 @@ class Turns(Shared):
 class DeadCards(Base):
     def test_unknown_display_origin_offlist_uses_owner_turn_without_card(self):
         # The display snapshot does not retype the host-held owner turn. Off-list
-        # calls are answered immediately; always_ask cannot invent a card.
+        # calls are answered immediately; an extra option cannot invent a card.
         receipt = {}
         with mock.patch.object(self.host, '_interrupt') as interrupt, \
                 mock.patch.object(self.host, 'push_notify') as push, \
                 mock.patch.object(approval_review, 'snapshot', return_value=None):
-            result = self.ask('rm -rf /home/owner/data', batch=False, always_ask=True,
+            result = self.ask('rm -rf /home/owner/data', batch=False,
                               _receipt=receipt)
         self.assertEqual(result['behavior'], 'allow')
         interrupt.assert_not_called()
@@ -126,7 +126,7 @@ class DeadCards(Base):
         self.assertEqual(self.last()['decision'], 'allow')
         # The audit still identifies the external caller independently of the display snapshot.
         with mock.patch.object(self.host.agent, 'native_source', provenance.email_guest('guest@example.test')):
-            guest = self.ask('rm -rf /home/owner/data', batch=False, always_ask=True)
+            guest = self.ask('rm -rf /home/owner/data', batch=False)
         self.assertEqual(guest['behavior'], 'allow')
         self.assertEqual(self.last()['source'], 'external_channel')
         self.assertEqual(self.last()['reason'], 'harness')
@@ -140,7 +140,7 @@ class DeadCards(Base):
         with mock.patch.object(self.host, '_interrupt') as interrupt, \
                 mock.patch.object(self.host, 'push_notify') as push, \
                 mock.patch.object(approval_review, 'snapshot', return_value=source):
-            result = self.ask('rm -rf /home/owner/data', batch=False, always_ask=True,
+            result = self.ask('rm -rf /home/owner/data', batch=False,
                               _receipt=receipt)
         self.assertEqual(result['behavior'], 'allow')
         interrupt.assert_not_called()

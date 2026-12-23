@@ -193,7 +193,7 @@ class OwnerLocalIngress(unittest.IsolatedAsyncioTestCase):
         with mock.patch('agentj.uv_list.required', lambda *a, **k: True), \
                 mock.patch('agentj.uv_list.host_environment', lambda h: {}):
             from agentj import policy_registry
-            tool = next(t for t in policy_registry.HOST_TOOLS if t not in ('AskUserQuestion', 'SandboxOnce', 'AuthRescue', 'AgentJBoundedPlan'))
+            tool = next(t for t in policy_registry.HOST_TOOLS if t not in ('AskUserQuestion', 'SandboxOnce', 'AuthRescue'))
             self.assertEqual(AI.ordinary(host, tool, {})['reason'], 'not_ordinary_application')
 
 
@@ -267,11 +267,10 @@ class MainThreadAdvisory(unittest.TestCase):
 
 class SameOwnerApproveActions(unittest.IsolatedAsyncioTestCase):
     async def test_same_owner_gets_run_directly_not_task_plan(self):
-        from agentj import peer_service, provenance, bounded_plan
+        from agentj import peer_service, provenance
         svc = peer_service.PeerService.__new__(peer_service.PeerService)
         svc.host = NS(cur_turn=3, task_label=None, agent=NS(), lang='zh')
-        with mock.patch.object(provenance, 'turn_source', lambda a: {'kind': 'same_owner', 'role': 'peer'}), \
-                mock.patch.object(bounded_plan, 'continuation_allowed', lambda h, x: False):
+        with mock.patch.object(provenance, 'turn_source', lambda a: {'kind': 'same_owner', 'role': 'peer'}):
             res = await svc.approve_actions([{'tool': 'Bash', 'input': {'command': 'cp a b'}}])
         self.assertEqual(res, {'ok': False, 'why': 'same_owner_run_directly'})
         self.assertIn('指纹', peer_service.WHY_ZH['same_owner_run_directly'])

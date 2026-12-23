@@ -129,7 +129,9 @@ try {
           assert.equal(g.boxActs, 0, 'no button left inside the words block');
           assert.ok(g.goInRow && g.goVisible, '去设置 sits in the card\'s own button row');
           assert.equal(g.allowHidden, true, '「用 Face ID 确认」 stays hidden');
-          assert.equal(g.goText, lang === 'zh' ? '去设置' : 'Set up');
+          // 0.30.0 (relay.js `p0300.pk.setup`): the button names what it sets up on this device — it was a bare 「去设置 / Set up」.
+          // An iPhone may have either, a computer has Touch ID.
+          assert.equal(g.goText, lang === 'zh' ? (phone ? '在本机设置 Face ID/Touch ID' : '在本机设置 Touch ID') : (phone ? 'Set up Face ID/Touch ID here' : 'Set up Touch ID here'));
           assert.ok(g.btnTop >= g.lineBottom, `button row (${g.btnTop}) under the words (${g.lineBottom})`);
           assert.ok(g.goH >= 44 && g.denyH >= 44, 'tap targets ≥ 44 px');
           if (phone) assert.ok(g.denyTop > g.goTop, 'phone: the two buttons stack like every approval card (base.css ≤ 600 px)');

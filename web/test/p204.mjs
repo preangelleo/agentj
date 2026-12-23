@@ -146,7 +146,9 @@ try {
       const prefs = fake.log.slice(before).filter((m) => m.t === 'push_pref');
       assert.deepEqual(prefs.at(-1), { t: 'push_pref', kinds: ['ask', 'reply'] });
       assert.equal(await ev(p, `localStorage.getItem('aj.pushKinds')`), '["ask","reply"]');
-      assert.ok((await text(p, 'set-push-kinds')).includes('不带任何内容'));
+      // the promise is unchanged, its wording was polished (i18n web.zh.override.json set.pushKindsNote): no content on the lock screen, fetched encrypted
+      const note = await text(p, 'set-push-kinds');
+      assert.ok(note.includes('锁屏上只显示') && note.includes('不含正文') && note.includes('加密通道取回内容'), note);
       await ev(p, `import('./js/push.js').then((m) => m.pushUi('offer'))`);
       await waitFor(p, `document.getElementById('set-push-kinds').hidden`);
       noProblems(p);

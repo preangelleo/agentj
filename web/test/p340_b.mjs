@@ -1,7 +1,7 @@
 // P340 B — the real page (own headless Chromium + the JS fake host, real Noise) for Leo's 10-16 items:
 //   #38 reply-card icons: right-packed, glyph gap = the last glyph's right margin (±1 px), 44 px targets, larger left gap
 //   #41 header 扫码 · 搜索 · 设置: drawn gaps = the gear's drawn right margin on ≤ 390 px (±1 px), unchanged from 600 px
-//   #35 a sent message with 5 quotes: one folded row (height of one quote row ±1 px), tap opens all 5, tap folds again
+//   #35 a sent message with 5 quotes: one folded row (one 44 px line), tap opens all 5, tap folds again
 //   #21 reading an older page: sending, the Agent's reply and a new message leave the page and scrollTop where they were
 //       (the page number pulses); from the newest page a send still follows to the new page
 // zh / en × light / dark × 350 (fold cover) / 360 / 390 / 690 (fold inside) / 1440. Shots → reports/qa/p340/b/.
@@ -36,7 +36,8 @@ const geom = `(() => {
 const pg = (p) => evaluate(p, `document.getElementById('pg').textContent.replace(/\\s+/g,' ').trim()`);
 const omq = `(() => { const v = (e) => !!(e && e.getClientRects().length && getComputedStyle(e).display !== 'none');
   const f = document.getElementById('omQuoteFold'), q = document.getElementById('omQuote'), more = document.getElementById('omQuoteMore');
-  return { fold: v(f), foldH: v(f) ? f.getBoundingClientRect().height : 0, foldText: v(f) ? f.textContent : '', expanded: f ? f.getAttribute('aria-expanded') : null,
+  const mid = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return r.top + r.height / 2; };
+  return { fold: v(f), oneLine: v(f) && Math.abs(mid('omqfHead') - mid('omqfText')) < 1, foldH: v(f) ? f.getBoundingClientRect().height : 0, foldText: v(f) ? f.textContent : '', expanded: f ? f.getAttribute('aria-expanded') : null,
     q: v(q), qH: v(q) ? q.getBoundingClientRect().height : 0, more: v(more) ? [...more.children].filter(v).length : 0,
     om: document.getElementById('om').getBoundingClientRect().height }; })()`;
 
@@ -70,8 +71,8 @@ try {
       r.header = { gaps: tgaps, margin: tm, room: g.room, metaW: g.metaW, btn: tg.map((x) => [x.btn.width, x.btn.height]), hit: tg.map((x) => [x.btn.hitW, x.btn.height]),
         boxGaps: tg.slice(1).map((x, i) => x.btn.l - tg[i].btn.r), hitGaps: tg.slice(1).map((x, i) => x.btn.hitL - tg[i].btn.hitR) };
       // the same page with the P340 header margins taken off = the old spacing, for the 让出的空间 number
-      r.header.roomOld = await evaluate(p, `(() => { const b = ['scanBtn','srchBtn','setBtn'].map(i => document.getElementById(i)), m = b.map(x => [x.style.marginLeft, x.style.width]); b.forEach(x => { x.style.marginLeft = ''; x.style.width = ''; });
-        const s = document.getElementById('scanBtn').getBoundingClientRect().left - document.getElementById('orb').getBoundingClientRect().right; b.forEach((x, i) => { x.style.marginLeft = m[i][0]; x.style.width = m[i][1]; }); return s; })()`);
+      [r.header.roomOld, r.header.boxGapsOld] = await evaluate(p, `(() => { const b = ['scanBtn','srchBtn','setBtn'].map(i => document.getElementById(i)), m = b.map(x => [x.style.marginLeft, x.style.width]); b.forEach(x => { x.style.marginLeft = ''; x.style.width = ''; });
+        const s = document.getElementById('scanBtn').getBoundingClientRect().left - document.getElementById('orb').getBoundingClientRect().right, q = b.map(x => x.getBoundingClientRect()), g = [q[1].left - q[0].right, q[2].left - q[1].right]; b.forEach((x, i) => { x.style.marginLeft = m[i][0]; x.style.width = m[i][1]; }); return [s, g]; })()`);
       const single = await evaluate(p, omq); r.single = single;
       writeFileSync(`${OUT}/${tag}-newest.png`, await shoot(p, ''));
       if (!BEFORE){
@@ -86,7 +87,11 @@ try {
         for (const x of r.header.boxGaps) assert.ok(x >= 8 - 0.05, `${tag} #41 header boxes ≥ 8 px apart (${x.toFixed(2)})`);
         for (const x of r.header.hitGaps) assert.ok(x >= -0.05, `${tag} #41 header targets never overlap (${x.toFixed(2)})`);
         if (w <= 390) for (const x of tgaps) assert.ok(Math.abs(x - tm) <= 1, `${tag} #41 drawn gap ${x.toFixed(2)} = gear margin ${tm.toFixed(2)}`);
-        if (w <= 390) assert.ok(r.header.room > r.header.roomOld + 4, `${tag} #41 room for the model pill grows (${r.header.roomOld.toFixed(1)} → ${r.header.room.toFixed(1)})`);
+        // The room given back is measured against full 44 px boxes at the 8 px minimum (P340 返工). The old 「> old spacing + 4」 held while
+        // the page gutter was 16 px; at 20 px (--rg, 0.30.84 r2) the gear's margin, i.e. every drawn gap, is 4 px wider, and on ≤ 380 px
+        // the old spacing sits 6 px apart, below that minimum. What must hold is exact: all the width 搜索 gives up goes to the pill.
+        const roomFull = r.header.roomOld - r.header.boxGapsOld.reduce((n, x) => n + Math.max(0, 8 - x), 0), given = 44 * r.header.btn.length - r.header.btn.reduce((n, x) => n + x[0], 0);
+        if (w <= 390) assert.ok(given > 3 && Math.abs(r.header.room - roomFull - given) < 0.5, `${tag} #41 room for the model pill grows by what 搜索 gives up (${roomFull.toFixed(1)} → ${r.header.room.toFixed(1)}, ${given.toFixed(1)})`);
         if (w >= 600) assert.ok(Math.abs(r.header.room - r.header.roomOld) < 0.5, `${tag} #41 wide screens unchanged`);
         assert.equal(single.fold, false, tag + ' #35 one quote: no fold row ' + JSON.stringify(single));
         // Settings moves the three buttons into its own header: no P340 width / margin travels with them, and back again
@@ -103,7 +108,10 @@ try {
       writeFileSync(`${OUT}/${tag}-quotes-folded.png`, await shoot(p, ''));
       if (!BEFORE){
         assert.ok(c1.fold && !c1.q && c1.more === 0, tag + ' #35 folded: one row, the five rows hidden');
-        assert.ok(Math.abs(c1.foldH - single.qH) <= 1, `${tag} #35 folded row ${c1.foldH} = one quote row ${single.qH}`);
+        // 0.28.0 (app.css .omqfold, p0280-final.mjs) put the head and the words on ONE line: exactly the 44 px touch row, no longer
+        // the two-line height of one quote (46 px) — and never taller than it.
+        assert.ok(Math.abs(c1.foldH - 44) < 0.5 && c1.foldH <= single.qH, `${tag} #35 folded row ${c1.foldH} = one 44 px line (one quote ${single.qH})`);
+        assert.ok(c1.oneLine, tag + ' #35 folded: head and words on one line');
         assert.match(c1.foldText, lang === 'zh' ? /引用 5 条.*第 1 条回复.*\+4/ : /5 quotes.*\+4/);
         await evaluate(p, `document.getElementById('omQuoteFold').click()`); await sleep(150);
         const c2 = await evaluate(p, omq); r.fold.open = c2;

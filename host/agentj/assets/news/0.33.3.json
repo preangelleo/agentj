@@ -1,0 +1,279 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.33.3",
+ "items": [
+  {
+   "zh": {
+    "what": "主人吩咐的 YouTube 上传（默认私有）、Gmail 发信、谷歌云盘上传现在直接执行，不弹批准卡。好友、群聊、访客的要求照旧拒绝，内容里有密钥照旧不发，「全部停止」照旧有效。",
+    "action": "如果你以前靠批准卡查看内容，派任务时要把要求说清楚。"
+   },
+   "en": {
+    "what": "Uploads to YouTube (private by default), Gmail messages and Google Drive uploads that you ask for now run at once, without an approval card. Requests from friends, groups and visitors are still refused, anything containing a secret is still not sent, and Stop everything still works.",
+    "action": "If you used to check the content on the approval card, say what you want when you give the task."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "主人吩咐这四件事也直接做，不再弹批准卡：给好友发指定消息、创建带大额转账的任务、保存学到的技能、执行已写好的计划。别人发来的要求照旧拒绝，「全部停止」照旧有效。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Four more things you ask for are done without an approval card: sending a friend a message you specified, creating a task with a large transfer, saving a learned skill and running a written plan. Requests from other people are still refused, and Stop everything still works.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "用量页面改进：切换账号后显示当前账号数据；旧账号数据会标明是哪个账号、什么时候读的；时间用分钟、小时、天表示。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Usage follows the account you are using now. An older reading says which account it belongs to and when it was read. Ages are shown in minutes, hours and days.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "谷歌上传或发信失败时，会显示谷歌给的原因；成功后能拿到编号。网络临时出错时会再问谷歌传到哪了，不会重传整个文件。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "When a Google upload or message fails, you see the reason Google gave. When it works, you get its ID. After a brief network fault, Agent J asks Google how far the upload got and does not send the whole file again.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "当 Agent J 主机没在运行时，执行 `agentj login` 会立刻提示怎么办，不再干等 10 分钟。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "If the Agent J host is not running, `agentj login` tells you what to do right away and no longer waits 10 minutes.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "在没有 systemd 的容器里，普通用户也能打开共享终端了。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "In containers without systemd, a normal user can now open the shared terminal.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "已知限制：从 0.30.22 升级时，手机可能显示升级失败，但新版已装好。0.30.21 和终端重装未测试。",
+    "action": "遇到时，在 Agent J 主机上运行一次 `agentj service restart` 即可。"
+   },
+   "en": {
+    "what": "Known limit: when you upgrade from 0.30.22, the phone may say the upgrade failed although the new version is already installed. Upgrading from 0.30.21 and reinstalling from the terminal have not been tested.",
+    "action": "If you see this, run `agentj service restart` once on the Agent J host."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "已知限制：有三种情况，没发出去的录音仍会被清掉：主机移除了这台手机、在「已被移除」页面点「重新配对」、重新扫码。",
+    "action": "做这三件事前，确认没有要保留的未发送录音。"
+   },
+   "en": {
+    "what": "Known limit: a recording you have not sent is still cleared when the host removes this phone, when you tap Pair again on the removed page, or when you scan the code again.",
+    "action": "Send recordings you want to keep before doing any of these."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复了换席位后手机连不上的问题。已移除的手机仍然进不来。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Fixed phones failing to connect after a host moved to another seat. Phones you removed still cannot get in.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复了解绑时误报「账号在确认期间改变」的问题。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Fixed unlinking a host being refused with a false message that the account changed during confirmation.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复了长录音可能丢失的问题。恢复录音的提示被其他弹窗挡住时，录音还在，下次会再问；开两个页面也不会互相删录音。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Fixed long recordings that could be lost. If another dialog covers the prompt to restore a recording, the recording stays and you are asked again next time. Two open pages no longer delete each other's recordings.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复了手机弹出麦克风授权框时录音被取消的问题；也修复了连按两次话筒第二次没反应的问题。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Fixed the microphone permission prompt cancelling a recording, and a quick second press on the microphone being ignored.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "密码框和一次性验证码框清空后，不能再用「撤销」找回里面的内容。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "After a password or one-time code field is cleared, Undo can no longer bring its content back.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复了查找和处理很长的历史时 Agent J 主机停顿的问题；短暂停顿不再误报「没响应」。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Fixed pauses on the host while it searches or prepares a very long history. A short pause is no longer reported as no response.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复了 Webhook 设置写到一半失败的问题：要么全部生效，要么保持原样；换密钥失败时旧密钥继续可用。群里其他成员发的消息不再被当成主人的消息。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Webhook settings are now saved completely or not at all, and the old key keeps working if changing it fails. Messages from other members of a group are no longer treated as yours.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复了解除配对后，刷新网页又自动连回的问题。正在等批准的新手机会收到提示。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Fixed a page that connected again after you unpaired it and refreshed. A new phone waiting for approval now gets a notice.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复了 Agent 重启后状态一直停在「干活中」的问题。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Fixed the status staying on Working after the Agent restarted.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复了登录信息已经保存却误报失败的问题。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Fixed a sign-in that was saved but reported as failed.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复了隔离模式启动时在别的程序的位置留下空文件，导致那些程序报「地址已被占用」的问题。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Fixed isolation leaving empty files where other programs expect their own, which made those programs report that the address is already in use.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复了磁盘格式为 btrfs 时，创建任务和登记本机改动总是失败的问题。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Fixed creating tasks and recording local changes, which always failed on btrfs disks.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复了批准卡在弹窗上方显示不完整的问题。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Fixed approval cards shown only partly when they appear over a dialog.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

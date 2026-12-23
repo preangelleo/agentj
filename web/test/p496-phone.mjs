@@ -32,7 +32,7 @@ try{for(const mode of ['safari','crios','standalone']){
  await begin();await p.evaluate(()=>document.getElementById('mic').dispatchEvent(new KeyboardEvent('keyup',{key:'Enter'})));await begin();await p.waitForTimeout(60);
  const nextEnabled=await p.evaluate(()=>window.__recs.at(-1).stream.getAudioTracks()[0].enabled);await end();
  // Locked recording, hidden -> interrupted and stopped now, never resumed automatically.
- const b=await p.locator('#mic').boundingBox();await p.touchscreen.tap(b.x+b.width/2,b.y+b.height/2);await p.waitForTimeout(70);await p.touchscreen.tap(b.x+b.width/2,b.y+b.height/2);await p.waitForFunction(()=>document.getElementById('mic').classList.contains('lock'));
+ const b=await p.locator('#mic').boundingBox();await p.touchscreen.tap(b.x+b.width/2,b.y+b.height/2);await p.waitForFunction(()=>document.getElementById('mic').classList.contains('lock'));
  await vis('hidden');const hiddenStopped=await p.evaluate(()=>window.__tracks.every(t=>t.readyState==='ended')&&window.__recs.every(r=>r.state==='inactive'));const hiddenCalls=await p.evaluate(()=>window.__calls);await vis('visible');await p.waitForTimeout(70);
  const returnCalls=await p.evaluate(()=>window.__calls),cycles=[];
  if(!baseline){

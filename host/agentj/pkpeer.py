@@ -38,6 +38,11 @@ def digest(device: str, name: str, code_: str, sign_pub: str = "", roster: bool 
     return hashlib.sha256((f"{DIGEST_LABEL}\n{device}\n{name}\n{code_}" + ("\n" + sign_pub if sign_pub else "") + ("\nroster" if roster else "")).encode()).hexdigest()
 
 
+def _key(pk: dict | None) -> dict | None:
+    """Which key it is. `sc` (use counter) and `local` (where it lives, for display) change with every use of the same key."""
+    return pk and {k: v for k, v in pk.items() if k not in ("sc", "local")}
+
+
 class Req:
     __slots__ = ("id", "device", "name", "code", "digest", "at", "exp", "state", "by", "timer", "x", "via", "sign_pub", "intro", "scope", "target", "target_pk", "approver", "seals", "bootstrap", "binding")
 
@@ -117,9 +122,9 @@ class Desk:
                 and r.binding == self._binding(r) and r.scope == self._scope() and r.target is not None and self._ready(r.target)
                 and r.target.device == r.device and wire.b64u(r.target.pub) == r.x
                 and wire.b64u(h.st.sign_key(r.device) or b'') == r.sign_pub
-                and h.st.passkey_of_device(r.device) == r.target_pk
+                and _key(h.st.passkey_of_device(r.device)) == _key(r.target_pk)
                 and (r.approver is None or (self._ready(r.approver[0])
-                     and h.st.passkey_of_device(r.approver[0].device) == r.approver[1]
+                     and _key(h.st.passkey_of_device(r.approver[0].device)) == _key(r.approver[1])
                      and r.approver[0].device == r.approver[2] and r.approver[0].pub == r.approver[3]
                      and h.st.sign_key(r.approver[2]) == r.approver[4]))
                 and (not r.bootstrap or not any(h.st.passkey_of_device(d) for d in h.st.devices())))

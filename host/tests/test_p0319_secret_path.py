@@ -1,20 +1,29 @@
 """Host-private plaza target approvals; synthetic keys and hermetic HOME only."""
 import _hermetic  # noqa: F401
+import contextlib
 import json
 import os
 from unittest import mock
 
 from agentj import market
 import test_plaza_host_install as host_fixture
+from _approval_clock import approval_clock
 from test_plaza_install_card import CardFixture
 
 
 class SecretTarget(CardFixture):
     # Reuse the real phone/Host coordinator helpers, not HostRequest's unrelated
     # inherited test cases (the export gate discovers all unittest subclasses).
-    run_host = host_fixture.HostRequest.run_host
     req = host_fixture.HostRequest.req
     package = CardFixture.package
+
+    def run_host(self, req, outcome='allow', online=True, answer=None, **kw):
+        """An owner who answers at once is never late, however busy the computer: the fixture's 0.12 s card life stands
+        still. A card nobody answers properly (timeout, replay, swap) keeps the real clock."""
+        from agentj import plaza_host
+        answered = outcome in ('allow', 'deny') and answer is None
+        with approval_clock(plaza_host) if answered else contextlib.nullcontext():
+            return host_fixture.HostRequest.run_host(self, req, outcome, online, answer, **kw)
 
     def setUp(self):
         super().setUp()
@@ -76,6 +85,54 @@ class SecretTarget(CardFixture):
                 self.assertTrue(result['ok'], result)
                 self.assertTrue((ws / 'demo-flow').is_dir())
                 self.assertNotIn('target": "' + str(ws), json.dumps(card, ensure_ascii=False))
+
+    def run_busy(self, owner, name, when=lambda result: True, then=None, answer=None):
+        """A busy computer without sleeping or luck: the approval clock jumps an hour at one exact step."""
+        from agentj import plaza_host
+        ws = self.e.home / 'synthetic' / 'key'
+        ws.mkdir(parents=True)
+        self.package()
+        real, reached = getattr(owner, name), []
+        with approval_clock(plaza_host) as clock:
+            def busy(*a, **k):
+                result = real(*a, **k)
+                if not reached and when(result):
+                    reached.append(name)
+                    clock.jump(3600)
+                    if then:
+                        then()
+                return result
+            with mock.patch.object(owner, name, busy), mock.patch.dict(os.environ, {'SYNTHETIC_API_KEY': 'synthetic/key'}):
+                result, _ = host_fixture.HostRequest.run_host(self, self.req(workspace=str(ws)), answer=answer)
+        self.assertEqual(reached, [name], result)
+        return result, (ws / 'demo-flow').is_dir()
+
+    @staticmethod
+    def approved(rows):
+        return any(r.get('tool') == 'agentj plaza' and r.get('decision') == 'allow' for r in rows)
+
+    def test_busy_computer_preparing_the_card_does_not_use_up_the_owners_time(self):
+        from agentj import plaza_perms
+        result, there = self.run_busy(plaza_perms, 'signed_card')       # the call itself: before the card exists
+        self.assertTrue(result['ok'], result)
+        self.assertTrue(there)
+
+    def test_busy_computer_checking_the_approval_still_installs(self):
+        from agentj import approvals
+        result, there = self.run_busy(approvals, 'read_log', self.approved)
+        self.assertTrue(result['ok'], result)
+        self.assertTrue(there)
+
+    def test_device_revoked_while_a_busy_computer_checks_never_installs(self):
+        from agentj import approvals
+        result, there = self.run_busy(approvals, 'read_log', self.approved, lambda: self.st.remove_device(self.phone.did))
+        self.assertEqual(result['why'], 'authority_changed')
+        self.assertFalse(there)
+
+    def test_answer_after_the_cards_own_deadline_never_installs(self):
+        result, there = self.run_busy(self.phone, 'answer', answer=lambda card: self.phone.answer(card, True))
+        self.assertEqual((result['rc'], result['why']), (market.EXIT_PERMISSION, 'timeout'))
+        self.assertFalse(there)
 
     def test_true_slash_secret_and_group_are_private(self):
         ws = self.e.home / 'alpha' / 'bravo' / 'safe'

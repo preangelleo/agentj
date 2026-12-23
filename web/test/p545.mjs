@@ -13,11 +13,14 @@
 //   6 an old phone paired on the root page keeps working there (no sheet, no redirect); Settings 「改用本席位专属网址」 moves it
 //     to /<a>/ without a new pairing, the root page opens /<a>/ from then on; unpaired there, it stays unpaired; a browser
 //     that knows exactly one seat goes from the root page straight to it
+//   7 a link pasted while the page is still starting is paired like one pasted afterwards (step 6), on the root and on a seat page
+//   8 removed by the computer: the seat page says so only when the root's moved copy is gone
 // Shots → $AJ_P545_SHOTS (default /tmp/aj-p545). Usage: node web/test/p545.mjs
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { startWebServer } from './serve.mjs';
 import { HostProc } from '../../tests/lib/host.mjs';
@@ -74,6 +77,9 @@ async function phone({ context, credentials = [], w = 390, h = 844 } = {}) {
 }
 const visible = (sel) => `(() => { const e = document.querySelector(${JSON.stringify(sel)}); return !!e && !e.hidden && !e.closest('[hidden]'); })()`;
 const path = (p) => p.eval('location.pathname');
+/** The page has gone to `want` by itself and is connected there. Waited for, not read once after a fixed pause: how long the
+ *  first page takes to start and send the browser on depends on the machine, and a click before that lands on the wrong page. */
+const arrives = (p, want, ms = 25000) => p.waitFor(`location.pathname === ${JSON.stringify(want)} && document.getElementById('status')?.dataset.state === 'ready'`, ms).then(() => true, () => false);
 const creds = async (p) => (await p.send('WebAuthn.getCredentials', { authenticatorId: p.auth })).credentials;
 
 async function pairVia(page, h, url) {
@@ -200,8 +206,7 @@ try {
   check(gets.length >= 1 && gets.every((n) => n === 1), `the page asked for exactly one credential (allowCredentials ${JSON.stringify(gets)}) — no list`);
   check(Object.keys(devsOf(hostA)).length === 1, 'still one remote on A (the same phone came back)');
   await f1.goto(WEB + Q);                                                       // this browser knows exactly one seat
-  await sleep(1500);
-  check(await path(f1) === `/${A}/` && await f1.waitState('ready', 20000).then(() => true, () => false), 'root page in a browser that knows one seat → that seat\'s page, ready');
+  check(await arrives(f1, `/${A}/`), 'root page in a browser that knows one seat → that seat\'s page, ready');
   await f1.close();
   const f2 = await phone({ credentials: [credB] });
   await f2.goto(`${WEB}${A}/${Q}`);
@@ -220,8 +225,9 @@ try {
   const o = await phone();
   const pr2 = await hostA.pair();
   await o.goto(WEB + Q);
-  await o.waitFor(`document.body.dataset.view === 'pair' && document.getElementById('status').dataset.state === 'idle'`, 10000);
-  await sleep(800);                                                              // main() has wired the field
+  // main() has finished: its last step on an unpaired page draws this code. (view 'pair' / state 'idle' are the HTML's own first
+  // values, and a link pasted before that last step is dropped by it.)
+  await o.waitFor(`document.body.dataset.view === 'pair' && document.getElementById('status').dataset.state === 'idle' && ${visible('#rv-card')}`, 20000);
   await o.type('#pair-link', pr2.link.replace('127.0.0.1', 'localhost'));      // pasted on the root page: paired there, as before
   await o.click('#pair-go');
   await o.waitState('awaiting-approval', 20000);
@@ -239,23 +245,108 @@ try {
   check(await o.eval(visible('#set-seat-move')), 'root Settings: 「改用本席位专属网址」');
   await o.shot(join(SHOTS, '07-root-settings-move-zh.png'));
   await o.tap('#set-seat-move');
-  await sleep(1500);
-  check(await o.waitState('ready', 25000).then(() => true, () => false) && await path(o) === `/${A}/`, 'moved: A\'s own page, ready, no new pairing');
+  check(await arrives(o, `/${A}/`), 'moved: A\'s own page, ready, no new pairing');
   check(Object.keys(devsOf(hostA)).length === before, `still ${before} remote(s) on A after the move`);
   const rootRec = await o.eval(`new Promise((res) => { const r = indexedDB.open('agentjarvis', 1); r.onsuccess = () => { const q = r.result.transaction('kv').objectStore('kv').get('host'); q.onsuccess = () => res(q.result && { approved: q.result.approved, movedTo: q.result.movedTo, channel: q.result.channel }); }; })`);
   check(rootRec?.approved && rootRec.movedTo === A && rootRec.channel === hostA.config.channel, 'the root page still has its record (readable), marked movedTo');
   await o.goto(WEB + Q);
-  await sleep(1500);
-  check(await path(o) === `/${A}/` && await o.waitState('ready', 20000).then(() => true, () => false), 'root reopened after the move → A\'s page, ready');
+  check(await arrives(o, `/${A}/`), 'root reopened after the move → A\'s page, ready');
   // unpaired on the seat page: it stays unpaired (the root's moved copy is gone, nothing comes back on a reload)
   await o.click('#unpair');
   await o.waitFor(visible('#confirm'), 8000);
+  // the computer's new name arrives as the owner unpairs: the page has read its record to save the name when the unpair deletes it.
+  // The seat's database is kept busy from before the name comes until the page asks for the delete, so the order is always this one;
+  // the late save must not put the deleted record back (seen under load with the renewal ticket: the next load was paired again)
+  await o.eval(`new Promise((ready) => { const r = indexedDB.open('agentjarvis@${A}', 1); r.onsuccess = () => { const db = r.result, tx = db.transaction('kv', 'readwrite'), st = tx.objectStore('kv');
+    let asked = false; const del = IDBObjectStore.prototype.delete;
+    IDBObjectStore.prototype.delete = function (k) { if (k === 'host' && this.transaction.db.name === db.name) asked = true; return del.apply(this, arguments); };
+    tx.oncomplete = () => db.close(); const hold = () => { if (!asked) st.get('host').onsuccess = hold; }; hold(); ready(true); }; })`);
+  hostA.run(['name', 'Renamed']);
+  await o.waitFor(`document.title.includes('Renamed')`, 20000);
+  // the root's database is busy for 1.5 s (another tab, a slow phone): the pairing page must not say it is done before the copy
+  // is gone, or leaving right then — the goto below — drops the pending delete and the old record, drafts and key stay
+  await o.eval(`new Promise((ready) => { const r = indexedDB.open('agentjarvis', 1); r.onsuccess = () => { const db = r.result, end = Date.now() + 1500,
+    tx = db.transaction('kv', 'readwrite'), st = tx.objectStore('kv'); tx.oncomplete = () => db.close();
+    const hold = () => { if (Date.now() < end) st.get('host').onsuccess = hold; }; hold(); ready(true); }; })`);
   await o.tap('#confirm-yes');
-  await o.waitFor(`document.body.dataset.view === 'pair'`, 10000).catch(() => {});
+  const unpaired = await o.waitFor(`document.body.dataset.view === 'pair'`, 10000).then(() => true, () => false);
   await o.goto(`${WEB}${A}/${Q}`);
   await sleep(2500);
   const rootAfter = await o.eval(`new Promise((res) => { const r = indexedDB.open('agentjarvis', 1); r.onsuccess = () => { const q = r.result.transaction('kv').objectStore('kv').get('host'); q.onsuccess = () => res(q.result || null); }; })`);
-  check(await o.state() !== 'ready' && await o.eval(`document.body.dataset.view`) === 'pair' && rootAfter === null, 'unpaired on the seat page → reload stays unpaired; the root\'s moved copy is deleted');
+  check(unpaired, 'the confirmed unpair ends on the pairing page');
+  const after = await o.eval(`document.body.dataset.view`), stateAfter = await o.state();
+  check(stateAfter !== 'ready' && after === 'pair' && rootAfter === null,
+    `unpaired on the seat page → reload stays unpaired; the root's moved copy is deleted (view ${after}, state ${stateAfter}, root copy ${rootAfter === null ? 'gone' : 'left'})`);
+
+  // ---------------------------------------------------------------- 7 pasted before the page has finished starting
+  // main() reads the device key after the buttons work and before its last step. That read keeps the database busy until the
+  // link is pasted and 「配对」 tapped, so the pairing always begins first; the last step must not close it.
+  const HOLD = `(() => { const get = IDBObjectStore.prototype.get; let held = false; window.__ajBoot = 'running';
+    IDBObjectStore.prototype.get = function (k) { const q = get.apply(this, arguments);
+      if (k === 'device2' && !held) { held = true; const st = this.transaction.db.transaction('kv', 'readwrite').objectStore('kv');
+        const hold = () => { if (window.__ajBoot !== 'go') get.call(st, 'host').onsuccess = hold; }; hold(); window.__ajBoot = 'held'; }
+      return q; }; })()`;
+  async function pasteEarly(p, h, url) {
+    const link = await h.pair();
+    const { identifier } = await p.send('Page.addScriptToEvaluateOnNewDocument', { source: HOLD });
+    await p.goto(url);
+    await p.waitFor(`window.__ajBoot === 'held'`, 20000);
+    const early = !(await p.eval(visible('#rv-card')));                          // the code main() draws last is not there yet
+    await p.type('#pair-link', link.link.replace('127.0.0.1', 'localhost'));
+    await p.click('#pair-go');
+    await p.eval(`(window.__ajBoot = 'go', true)`);
+    await p.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    const shown = await p.waitState('awaiting-approval', 20000).then(() => true, () => false);
+    return { link, early, shown, view: await p.eval('document.body.dataset.view'), state: await p.state() };
+  }
+  const finish = async (p, link) => {
+    await link.waitPrompt();
+    link.typeCode((await p.eval(`document.querySelector('#sas').textContent`)).replace(/\D/g, ''));
+    return (await link.exited).code === 0 && await p.waitState('ready', 20000).then(() => true, () => false);
+  };
+  const s7 = await phone();
+  const onSeat = await pasteEarly(s7, hostA, `${WEB}${A}/${Q}`);
+  check(onSeat.early && onSeat.shown && onSeat.view === 'sas', `seat page, link pasted while starting → the pairing goes on to its code (view ${onSeat.view}, state ${onSeat.state})`);
+  check(onSeat.shown && await finish(s7, onSeat.link), 'and it is paired');
+  await s7.close();
+  const early = await pasteEarly(o, hostA, WEB + Q);
+  check(early.early && early.shown && early.view === 'sas', `root page, link pasted while starting → the pairing goes on to its code (view ${early.view}, state ${early.state})`);
+  if (!early.shown) throw new Error('step 8 needs this pairing');
+  check(await finish(o, early.link), 'and it is paired');
+  await sheets(o, { savePk: false });
+
+  // ---------------------------------------------------------------- 8 removed by the computer
+  await o.eval(`document.getElementById('setBtn')?.click() ?? true`);
+  await o.waitFor(visible('#set-seat-move'), 10000);
+  await o.tap('#set-seat-move');
+  await o.waitFor(`location.pathname === '/${A}/' && document.getElementById('status')?.dataset.state === 'ready'`, 25000);
+  const mine = await o.eval(`import('/${A}/js/api.js').then((m) => m.myDeviceId())`);
+  check(!!devsOf(hostA)[mine], 'moved to A\'s page again, on the computer\'s list');
+  // `agentj revoke` needs the owner's fingerprint on a card; what matters here is the page's side of a removal, so the entry is
+  // taken off this throw-away computer's list with the host's own code while it is off
+  await hostA.stop();
+  execFileSync(process.env.AJ_PYTHON || 'python3', ['-c', 'import sys; from agentj.state import State; assert State().remove_device(sys.argv[1])', mine],
+    { env: hostA.env, cwd: join(HERE, '../../host') });
+  // the root's database is busy (another tab, a slow phone) until this test lets go: until then the page may not say "removed"
+  const ROOT_HOST = `new Promise((res) => { const r = indexedDB.open('agentjarvis', 1); r.onsuccess = () => { const db = r.result, q = db.transaction('kv').objectStore('kv').get('host'); q.onsuccess = () => { db.close(); res(q.result || null); }; }; })`;
+  check((await o.eval(ROOT_HOST))?.movedTo === A, 'the root page still holds its moved copy');
+  await o.eval(`new Promise((ready) => { window.__ajAsked = false; const tx0 = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (n, m) { if (this.name === 'agentjarvis' && m === 'readwrite') window.__ajAsked = true; return tx0.apply(this, arguments); };
+    const r = indexedDB.open('agentjarvis', 1); r.onsuccess = () => { const db = r.result, tx = tx0.call(db, 'kv', 'readwrite'), st = tx.objectStore('kv');
+      tx.oncomplete = () => db.close(); const hold = () => { if (!window.__ajLetGo) st.get('host').onsuccess = hold; }; hold(); ready(true); }; })`);
+  hostA.events = [];
+  await hostA.serve();
+  await o.waitFor('window.__ajAsked', 30000);                                    // the page has asked for the copy's deletion
+  // long enough for the page to have painted, had it not waited: two frames after every task it had queued
+  await o.eval(`new Promise((r) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => r(true))), 0))`);
+  const waiting = { view: await o.eval('document.body.dataset.view'), state: await o.state() };
+  check(waiting.view !== 'revoked' && waiting.state !== 'revoked', `removed by the computer: not said while the root's copy is still there (view ${waiting.view}, state ${waiting.state})`);
+  await o.eval(`(window.__ajLetGo = true)`);
+  check(await o.waitState('revoked', 20000).then(() => true, () => false) && await o.eval('document.body.dataset.view') === 'revoked', 'then the page says it was removed');
+  check(await o.eval(ROOT_HOST) === null, 'and by then the root\'s copy is gone');
+  await o.goto(WEB + Q);
+  await o.waitFor(visible('#rv-card'), 20000);
+  check(await path(o) === '/' && await o.state() === 'idle', 'the root page starts empty, nothing comes back');
   const errs = o.pageErrors().filter((e) => !/favicon|ERR_ABORTED|net::/.test(e));
   check(errs.length === 0, `no page errors (${errs.slice(0, 3).join(' | ')})`);
   await o.close();

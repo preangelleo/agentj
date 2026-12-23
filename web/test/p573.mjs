@@ -256,6 +256,10 @@ try {
     await ev(p, `document.getElementById('rdfCopy').click()`);
     await sleep(300);
     check(await ev(p, `navigator.clipboard.readText()`) === MD[lang], `${sfx} 4b: 复制 copies the whole file`);
+    // P273: a copy that worked closes the reader ("copied, back"); the quote step opens the file again
+    check(await ev(p, `document.getElementById('rd').hidden`), `${sfx} 4b: after 复制 the reader closes`);
+    await sleep(500);   // relay.js rdGuard: the click that closed the reader cannot open anything for 350 ms
+    await openFile(p, card);
     // select-to-quote: words selected in the file become a quote
     await ev(p, `(() => { const n = document.querySelector('#rdWords li'); const r = document.createRange(); r.selectNodeContents(n); const s = getSelection(); s.removeAllRanges(); s.addRange(r); })()`);
     await sleep(900);

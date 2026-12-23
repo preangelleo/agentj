@@ -11,13 +11,23 @@ import re
 import time
 import uuid
 from . import cloud, diskq, notices, wire
+from .state_present import _present
 
 CONTEXT = 'agentj-credential-revoke-v1'
 POLL_CONTEXT = 'agentj-credential-revoke-poll-v1'
 HEX = re.compile(r'[0-9a-f]{64}')
 TARGET = re.compile(r'[a-z0-9.-]{1,253}:[0-9a-f]{64}')
 MAX_TARGETS = 256
+MAX_JOURNAL = 128000
+NEW_BINDING_ROOM = MAX_TARGETS*85 + 8192     # journal bytes a new binding needs: all it can revoke, and `devices`
+MAX_BINDINGS = 64
 SYNC_TIMEOUT = 12.0
+# a verified list that the journal cannot take on: `keep_out` has removed whoever it revokes
+REFUSED_LIST = ('revocation_unowned', 'revocation_capacity', 'revocation_regression', 'revocation_epoch', 'revocation_binding')
+
+
+class NotBound(ValueError):
+    """The cloud says that this host is in no account any more."""
 
 def target(pk):
     return pk.get('rp','m.agentj.app')+':'+fingerprint(pk['id'])
@@ -42,9 +52,9 @@ def fingerprint(value):
 
 def read(st):
     p = st.root / 'credential_revocations.json'
-    if not p.exists():
+    if not _present(p):
         return {'epoch': 0, 'fingerprints': [], 'devices': []}
-    if p.stat().st_size > 128000:
+    if p.stat().st_size > MAX_JOURNAL:
         raise ValueError('revocation_journal')
     j = json.loads(p.read_text())
     if (not isinstance(j, dict) or type(j.get('epoch')) is not int or j['epoch'] < 0
@@ -52,15 +62,86 @@ def read(st):
             or not all(isinstance(x, str) and TARGET.fullmatch(x) for x in j['fingerprints'])
             or not isinstance(j.get('local_fingerprints',[]),list) or not all(isinstance(x,str) and HEX.fullmatch(x) for x in j.get('local_fingerprints',[]))
             or type(j.get('cutoff',0)) is not int
+            or not all(isinstance(j[k], str) and cloud._HOST_ID.fullmatch(j[k]) for k in ('binding','unowned_seen') if k in j)
+            or not isinstance(j.get('past_bindings',[]), list) or len(j.get('past_bindings',[])) > MAX_BINDINGS
+            or not all(isinstance(x, str) and cloud._HOST_ID.fullmatch(x) for x in j.get('past_bindings',[]))
             or not isinstance(j.get('devices'), list)
             or not all(isinstance(x, str) and cloud._DEVICE_ID.fullmatch(x) for x in j['devices'])):
         raise ValueError('revocation_journal')
     return j
 
 
+def _mark(j):
+    """What `binding` was written with. An older host keeps the field but not its meaning: it can move the epoch on for another
+    binding (downgrade, new seat, upgrade), and then the mark no longer fits."""
+    return hashlib.sha256(json.dumps([j.get('binding'), j['epoch'], sorted(j['fingerprints'])]).encode()).hexdigest()
+
+
+def _owner(j):
+    """The binding the journal's epoch belongs to, or None when nothing says so (written by an older host)."""
+    return j.get('binding') if j.get('binding_mark') == _mark(j) else None
+
+
+def acked(st, link):
+    """The epoch this host may acknowledge to the binding in `link`: 0 until a signed snapshot of that binding was applied
+    (the cloud answers 409 to an acknowledgement above its own epoch, and a new binding starts at 0)."""
+    j = read(st)
+    return j.get('ack_epoch', 0) if _owner(j) == link['host_id'] else 0
+
+
+def _regression(old, q):
+    if q['epoch'] < old['epoch'] or not set(old['fingerprints']).issubset(q['fingerprints']):
+        return 'revocation_regression'
+    if q['epoch'] == old['epoch'] and set(old['fingerprints']) != set(q['fingerprints']):
+        return 'revocation_epoch'
+    return None
+
+
+def journal_for(st, q):
+    """(the journal the verified snapshot `q` continues, whether `q` starts a new binding) or ValueError. Under devices_lock.
+
+    Epochs only count within one binding. Its identity is `host`: the cloud makes a random id for every bind and never binds
+    an unbound one again, and it is read from the snapshot's signed body only. A new binding starts from 0, but every
+    credential the old one revoked moves to `local_fingerprints` and stays refused; a binding that was left never returns.
+    A journal last written by an older host has no owner: a snapshot that continues it adopts it. One that would go back is refused, and
+    its signed host is kept as `unowned_seen`: only a binding that comes after that one is known not to own the journal."""
+    old, host = read(st), q['host']
+    owner, past = _owner(old), old.get('past_bindings', [])
+    if host != owner and host in past:
+        raise ValueError('revocation_binding')
+    if owner is None:
+        was = old.get('binding')
+        seen = old.get('unowned_seen') if old.get('unowned_mark') == _mark(old) else None  # an older host may have moved on since
+        if _regression(old, q) is None:
+            if was not in (None, host, *past):
+                past = (past+[was])[-MAX_BINDINGS:]
+            return {**{k: v for k, v in old.items() if k not in ('unowned_seen','unowned_mark')}, 'binding': host, **({'past_bindings': past} if past else {})}, False
+        if seen in (None, host):
+            if seen is None:
+                _put(st, st.root/'credential_revocations.json', json.dumps({**old, 'unowned_seen': host, 'unowned_mark': _mark(old)}).encode())
+            raise ValueError('revocation_unowned')
+        owner = seen
+        if was not in (None, host, seen, *past):
+            past = past+[was]
+    if owner == host:
+        why = _regression(old, q)
+        if why:
+            raise ValueError(why)
+        return old, False
+    link = cloud.read_cloud(st)
+    if not link or link['host_id'] != host:
+        raise ValueError('revocation_binding')
+    kept = set(old.get('local_fingerprints', [])) | {x.rsplit(':', 1)[-1] for x in old['fingerprints']}
+    new = {k: v for k, v in old.items() if k not in ('ack_epoch', 'unowned_seen', 'unowned_mark')}
+    new.update(binding=host, past_bindings=(past+[owner])[-MAX_BINDINGS:], epoch=0, fingerprints=[], local_fingerprints=sorted(kept))
+    if len(json.dumps(new)) + NEW_BINDING_ROOM > MAX_JOURNAL:
+        raise ValueError('revocation_capacity')  # a journal that cannot be read back closes the allowlist for good
+    return new, True
+
+
 def history(st):
     path=st.root/'credential_history.json'
-    if not path.exists(): return {}
+    if not _present(path): return {}
     if path.stat().st_size>128000: raise ValueError('credential_history')
     data=json.loads(path.read_text())
     if not isinstance(data,dict) or not all(isinstance(k,str) and TARGET.fullmatch(k) and type(v) is int for k,v in data.items()):
@@ -81,19 +162,26 @@ def ancestors(rec):
     return set(rows)
 
 
+def lineage_of(rec):
+    """Every credential this device record stands for: its passkey and the ones that were replaced by it."""
+    pk = rec.get('pk') if isinstance(rec, dict) else None
+    lineage=ancestors(rec)
+    if isinstance(pk,dict) and pk.get('id'): lineage.add(target(pk))
+    return lineage
+
+
 def blocked(st, did, rec, journal=None):
     j = read(st) if journal is None else journal
     if did in j['devices']:
         return True
-    pk = rec.get('pk') if isinstance(rec, dict) else None
-    lineage=ancestors(rec)
-    if isinstance(pk,dict) and pk.get('id'): lineage.add(target(pk))
+    lineage=lineage_of(rec)
     return bool(lineage.intersection(j['fingerprints']) or any(x.rsplit(':',1)[-1] in j.get('local_fingerprints',[]) for x in lineage))
 
 
-def snapshot(env, st, seq, now, keys=None):
+def snapshot(env, st, seq, now, keys=None, link=None):
+    """The verified answer to poll `seq`, or None. `link` = the binding that was polled for (default: the current one)."""
     q = notices.opened(env, CONTEXT, keys)
-    link = cloud.read_cloud(st)
+    link = link or cloud.read_cloud(st)
     if not link or not isinstance(q, dict) or set(q) != {'v','host','seat','account','channel','seq','nonce','created_at','expires_at','epoch','fingerprints','queries'}:
         return None
     if (q['v'] != 1 or q['host'] != link['host_id'] or q['seat'] != link['host_id']
@@ -146,26 +234,28 @@ class Revocations:
         from .security_rotation import view
         stage=view(h.st)
         body = {'rotation':{'stage':stage['stage'],'verified':len(stage['verified']),'old':len(stage['old'])},'v':1, 't':'credential_revoke', 'channel':h.channel, 'ts':int(time.time()),
-                'seq':seq, 'epoch':read(h.st).get('ack_epoch',0), 'results':self.results}
+                'seq':seq, 'epoch':acked(h.st,link), 'results':self.results}
         control = getattr(h, 'control', None)
         post = post or (control.post if control is not None and (control.safety_selected or getattr(control, 'retired', False)) else cloud.post_json)
         return post(cloud.api_url(h.st,link)+'/v1/host/credential-revoke',
                                cloud.envelope(POLL_CONTEXT,body,h.sk),max_response=64*1024)
 
-    async def sync(self, *, post=None):
-        """Required before relay acceptance; signed response binds this exact request, host and account."""
+    async def sync(self, *, post=None, force=False, link=None):
+        """Required before relay acceptance; signed response binds this exact request, host and account.
+        force: the owner waits for this one round, so it does not wait for the retry delay of the background rounds.
+        link: a binding that is still open in the cloud although this host has already dropped its record (`before_leaving`)."""
         import asyncio
         from .reporter import in_daemon_thread
         async with self.lock:
-            h = self.host; link = cloud.read_cloud(h.st)
+            h = self.host; current = link is None; link = link or cloud.read_cloud(h.st)
             if not link:
                 return True
-            if self.backoff.remaining() or (self.inflight is not None and not self.inflight.done()):
+            if (self.backoff.remaining() and not force) or (self.inflight is not None and not self.inflight.done()):
                 raise ValueError('revocation_sync')
             # Persist before send: a restart/clock rollback cannot reuse an earlier signed response's poll sequence.
             with h.st.devices_lock():
                 path=h.st.root/'credential_revoke_seq.json'
-                last=json.loads(path.read_text()) if path.exists() else 0
+                last=json.loads(path.read_text()) if _present(path) else 0
                 if type(last) is not int or not 0<=last<cloud.MAX_SEQ: raise ValueError('revocation_seq')
                 self.seq=max(self.seq+1,last+1,int(time.time()*1000))
                 h.st.write_private(path,json.dumps(self.seq).encode())
@@ -185,7 +275,10 @@ class Revocations:
                 self.backoff.reset()
             else:
                 self.backoff.failed(cloud.status_class(code), response_delay(code, obj))
-            q = snapshot(obj.get('snapshot'),h.st,seq,int(time.time()*1000)) if code == 200 else None
+            if code == 403 and cloud.parse_error(obj) == 'not_bound':
+                raise NotBound('revocation_sync')
+            # Checked against the binding that was asked for: if the seat changed meanwhile, what the old one revoked still counts.
+            q = snapshot(obj.get('snapshot'),h.st,seq,int(time.time()*1000),link=link) if code == 200 else None
             if q is None or time.monotonic() >= deadline:
                 raise ValueError('revocation_sync')
             try:
@@ -194,6 +287,9 @@ class Revocations:
                 for fp in q['fingerprints']:
                     h.st.log('credential_revoke',actor='account',target=q['host'][:8],fingerprint=fp.rsplit(':',1)[-1],epoch=q['epoch'],phase='failed')
                 raise
+            now = cloud.read_cloud(h.st) if current else link
+            if not now or now['host_id'] != link['host_id']:
+                raise ValueError('revocation_sync')  # applied, but it is not the answer of the binding this host has now
             self.results = []
             journal=read(h.st)
             for query in q['queries']:
@@ -207,29 +303,84 @@ class Revocations:
                 self.results.append({'id':query['id'],'items':items})
             return True
 
+    async def for_unlink(self, host_id):
+        """`agentj unlink`, right before it leaves the seat: one full round, so that nothing the account page has revoked stays
+        behind. It can only remove remotes. → {"ok"} or {"ok": False, "why"}."""
+        h = self.host; link = cloud.read_cloud(h.st)
+        if not link or link['host_id'] != host_id:
+            return {'ok': False, 'why': 'changed'}
+        try:
+            await self.sync(force=True)
+        except NotBound:
+            await h.seat_unbound(link)  # what the next account sync would do
+            return {'ok': False, 'why': 'not_bound', 'unbound': cloud.read_cloud(h.st) is None}
+        except (cloud.CloudError, TimeoutError):
+            return {'ok': False, 'why': 'network'}
+        except Exception as e:  # noqa: BLE001 — whatever it was, nothing may be unlinked now
+            return {'ok': False, 'why': str(e) if str(e) in REFUSED_LIST else 'refused'}
+        # What was just taken over is on the disk before the cloud lets this host go: after a power cut nobody says it again.
+        return {'ok': True} if await diskq.aon_disk(h.st.root/'credential_revocations.json', h.st.devices_path) else {'ok': False, 'why': 'disk'}
+
+    async def keep_out(self, q):
+        """The verified snapshot `q` cannot move the journal on. Whoever it revokes on today's allowlist goes all the same, and
+        every credential it names stays refused as `local_fingerprints`, also one that no remote here has now and that would come
+        back with a new pairing. This only tightens. No room for all of them: those of today's allowlist."""
+        h = self.host; st = h.st
+        with st.devices_lock():
+            try:
+                journal, raw = read(st), json.loads(st.devices_path.read_text())
+            except (OSError, ValueError):
+                return  # a journal that cannot be read allows no remote at all
+            hit = {did: lineage_of(rec).intersection(q['fingerprints']) for did, rec in raw.items()}
+            hit = {did: fps for did, fps in hit.items() if fps}
+            before = set(journal.get('local_fingerprints', []))
+            named, listed = set(q['fingerprints']), set().union(*hit.values())
+            # Everything it names, if a later binding still has its room (journal_for); else today's allowlist, as long as the
+            # journal can be read back. The records below go in any case.
+            for fps, room in ((named, NEW_BINDING_ROOM), (listed, 0)):
+                kept = before | {fp.rsplit(':',1)[-1] for fp in fps.difference(journal['fingerprints'])}
+                data = json.dumps({**journal, 'local_fingerprints': sorted(kept)}).encode()
+                if kept == before or len(data) + room <= MAX_JOURNAL:
+                    break
+            else:
+                kept = before
+            if kept != before:
+                _put(st, st.root/'credential_revocations.json', data)
+            if not hit:
+                return
+            _put(st, st.devices_path, json.dumps({k: v for k, v in raw.items() if k not in hit}).encode())
+        for did in hit:
+            st.note_removed(did, 'revoked')
+            await h._drop_device(did, 'credential_revoked', True)
+        st.log('credential_revoke', epoch=q['epoch'], result='kept_out', count=len(hit))
+
     async def apply(self, q):
         h = self.host; st = h.st
-        # One journal, one allowlist lock. The journal cannot regress, even with overlapping polls/restarts.
+        # One journal, one allowlist lock. Within a binding it cannot regress, even with overlapping polls/restarts.
         with st.devices_lock():
-            old = read(st)
-            if q['epoch'] < old['epoch'] or not set(old['fingerprints']).issubset(q['fingerprints']):
-                raise ValueError('revocation_regression')
-            if q['epoch'] == old['epoch'] and set(old['fingerprints']) != set(q['fingerprints']):
-                raise ValueError('revocation_epoch')
-            raw = json.loads(st.devices_path.read_text())
-            victims = set(old['devices'])
-            if q['epoch'] > old['epoch']:
-                pending=getattr(h,'pairing',None)
-                session=h.sessions.get(pending.cid) if pending and pending.remote and pending.cid is not None else None
-                if session and pending.remote.get('epoch',0)<q['epoch']:
-                    victims.add(session.device)  # includes a grant suspended after allowlist insertion, before completion
-            for did, rec in raw.items():
-                if blocked(st,did,rec,{**old,'fingerprints':q['fingerprints']}):
-                    victims.add(did)
-            _put(st,st.root/'credential_revocations.json',json.dumps(
-                {**old,'epoch':q['epoch'],'fingerprints':q['fingerprints'],'devices':sorted(victims)}).encode())
-            # Filtered State.devices() already makes all frames/restore/tickets fail here, before the first await.
-            _put(st,st.devices_path,json.dumps({k:v for k,v in raw.items() if k not in victims}).encode())
+            try:
+                old, rebound = journal_for(st, q)
+                refused = None
+            except ValueError as e:
+                refused = e
+            else:
+                raw = json.loads(st.devices_path.read_text())
+                victims = set(old['devices'])
+                if q['epoch'] > old['epoch']:
+                    pending=getattr(h,'pairing',None)
+                    session=h.sessions.get(pending.cid) if pending and pending.remote and pending.cid is not None else None
+                    if session and pending.remote.get('epoch',0)<q['epoch']:
+                        victims.add(session.device)  # includes a grant suspended after allowlist insertion, before completion
+                for did, rec in raw.items():
+                    if blocked(st,did,rec,{**old,'fingerprints':q['fingerprints']}):
+                        victims.add(did)
+                new={**old,'epoch':q['epoch'],'fingerprints':q['fingerprints'],'devices':sorted(victims)}
+                _put(st,st.root/'credential_revocations.json',json.dumps({**new,'binding_mark':_mark(new)}).encode())
+                # Filtered State.devices() already makes all frames/restore/tickets fail here, before the first await.
+                _put(st,st.devices_path,json.dumps({k:v for k,v in raw.items() if k not in victims}).encode())
+        if refused:
+            await self.keep_out(q)
+            raise refused
         if q['epoch'] > old['epoch']:
             p = getattr(h,'pairing',None)
             if p and p.remote:
@@ -249,6 +400,8 @@ class Revocations:
             for a in getattr(h,'questions',{}).values():
                 fut = getattr(a,'fut',None)
                 if fut and not fut.done(): fut.set_result(('gone',None,None,None,None))
+        if rebound:
+            st.log('credential_revoke',epoch=q['epoch'],result='rebound')
         cleanup=victims-set(old.get('cleaned',[]))
         cleanup.update(s.device for s in h.sessions.values() if s.device in victims)
         for did in cleanup:
@@ -266,7 +419,9 @@ class Revocations:
         # ACK is a separate durable commit AFTER allowlist/session/resource cleanup and audit.
         # A journal-first crash must be re-applied, never acknowledged on the next poll as already complete.
         with st.devices_lock():
-            journal=read(st);journal['ack_epoch']=q['epoch']
+            journal=read(st)
+            if _owner(journal)!=q['host']: raise ValueError('revocation_binding')
+            journal['ack_epoch']=q['epoch']
             _put(st,st.root/'credential_revocations.json',json.dumps(journal).encode())
         b=self.beat;b[1]+=1;b[2]+=changed
         if self.clock()-b[0]>=3600:  # hourly liveness: count=rounds, change=rounds that changed state
@@ -282,11 +437,35 @@ class Revocations:
             await asyncio.sleep(4)
 
 
+def before_leaving(st, link, removed):
+    """An unlink that was cut short: until the cloud hears of it, the account page can still revoke remotes on the old seat. Take
+    those over too, in the calling process (serve may not run). `removed` gets the device ids that went, also when the round did
+    not succeed and this raises. A seat that is gone already has nothing more to say."""
+    import asyncio
+    from types import SimpleNamespace
+
+    async def closed(*_):
+        return 0
+
+    def post(url, envelope, **kw):  # the server that is told about the leave, whatever the environment says
+        return cloud.post_json(link['api']+'/v1/host/credential-revoke', envelope, **kw)
+    before = set(st.devices())
+    host = SimpleNamespace(st=st, channel=cloud.channel_of(st), sk=st.signing_key(), sessions={}, _drop_device=closed)
+    try:
+        asyncio.run(Revocations(host).sync(force=True, link=link, post=post))
+    except NotBound:
+        pass
+    finally:
+        removed(sorted(before-set(st.devices())))
+    if not diskq.on_disk(st.root/'credential_revocations.json', st.devices_path):
+        raise ValueError('disk')  # as in for_unlink
+
+
 def require_compatible_version(st, version):
     """Security journals are monotonic: never install a host that ignores them.
     This protects supported update/rollback paths; an OS owner can still replace files manually.
     """
-    if any((st.root/name).exists() for name in ('credential_revocations.json','security_rotation.json')):
+    if any(_present(st.root/name) for name in ('credential_revocations.json','security_rotation.json')):
         from .update import compare
         if compare(version, '0.25.5a1') not in (0,1):
             raise ValueError('revocation_downgrade_blocked')

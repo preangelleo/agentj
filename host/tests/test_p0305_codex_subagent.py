@@ -76,7 +76,7 @@ class Notice(Base):
         rec = self.b.finished[-1]
         self.assertEqual((rec["outcome"], rec["end_reason"], rec["exit_code"]), ("unknown", "process_ended", None))
         text = self.text()
-        for needle in ("结果不明", "用时 3 秒", "退出码未知", "它所在的 Codex 进程已结束", "不会自动重放", "下一步：", "「未交付」"):
+        for needle in ("结果不明", "用时 3 秒", "此类任务没有退出码", "它所在的 Codex 进程已结束", "不会自动重放", "下一步：", "「未交付」"):
             self.assertIn(needle, text)
         self.assertNotIn("已结束（", text)
         self.assertNotIn("后台活『写报告』已结束", text)
@@ -124,8 +124,8 @@ class Notice(Base):
         rec = self.b.finished[-1]
         self.assertEqual((rec["outcome"], rec["end_reason"]), ("completed", "turn_completed"))
         text = self.text()
-        self.assertIn("已结束（用时", text)
-        self.assertIn("退出码 未知", text)
+        self.assertIn("已完成，此类任务没有退出码（用时", text)     # 1223: a sub-agent never has one; 未知 read like a fault
+        self.assertNotIn("退出码 未知", text)
         self.assertNotIn("结果不明", text)
         self.assertNotIn("下一步：先只读核对", text)
 

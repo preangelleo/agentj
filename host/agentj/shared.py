@@ -119,16 +119,24 @@ def fresher_quota(root, m: dict) -> dict:
     def own_at(w):
         return w.get("at") if isinstance(w, dict) and isinstance(w.get("at"), (int, float)) else None
     out, w = dict(m), m.get("week")
-    f = isinstance(w, dict) and quota._num(w.get("reset")) and quota.owner(root, w["reset"], time.time(), quota._accounts(root)) is not None
+    acc = quota._accounts(root)
+    of = quota.owner(root, w["reset"], time.time(), acc) if isinstance(w, dict) and quota._num(w.get("reset")) else None
+    f = of is not None
     if f:
         out["week"] = out["h5"] = None
+    names = {i["id"]: i["name"] for i in (acc.get("claude") or {}).get("items") or []}
+    mine = names.get((acc.get("claude") or {}).get("active"))
+    event = mine is not None and q.get("source") == quota.EVENT
     if q.get("status") in ("ok", "stale") and quota._num(q.get("used_pct")) and quota._num(q.get("source_at")) \
-            and quota._num(q.get("reset_at")) and (f or own_at(m.get("week")) is not None and q["source_at"] > own_at(m["week"])):
+            and quota._num(q.get("reset_at")) and (f or own_at(m.get("week")) is not None and q["source_at"] > own_at(m["week"]) or event and not isinstance(w, dict)):
         out["week"] = {"pct": round(float(q["used_pct"]), 1), "reset": int(q["reset_at"]), "at": q["source_at"],
                        **({"stale": True} if q.get("status") == "stale" else {})}
+        if q.get("why") == "last_weekly_reading" and mine:
+            out["week"].update(account=mine, **({"session": names.get(of) or ""} if f else {}))
     h = q.get("h5")
     if isinstance(h, dict) and all(quota._num(h.get(k)) for k in ("used_pct", "reset_at", "source_at")) \
-            and own_at(m.get("h5")) is not None and h["source_at"] > own_at(m["h5"]):
+            and (own_at(m.get("h5")) is not None and h["source_at"] > own_at(m["h5"])
+                 or q.get("status") == "ok" and (f or event and not isinstance(m.get("h5"), dict))):
         out["h5"] = {"pct": round(float(h["used_pct"]), 1), "reset": int(h["reset_at"]), "at": h["source_at"]}
     return out
 
@@ -3462,10 +3470,14 @@ class SharedClaudeAgent(Agent):
         self.host._bg(go(), "follow_terminal")
 
     def validate_session(self, status):
-        if getattr(self, "_retained_turn", False) and status == "idle":
-            self._retained_turn = False
+        # A turn taken over while it ran is over at registry idle, or once its end was seen and only a background shell is
+        # left. The hook state follows a Stop 1.2 s later (or 10 s after a lost one): keep the mark until it has, because
+        # nothing else takes back the "working" set at the takeover. A queued message sets and ends its own status.
+        if getattr(self, "_retained_turn", False) and (status == "idle" or status == "shell" and not self.native_turn):
             self.native_turn = False
-            if not self.phone_turn and self.state.status in ("idle", "none"):
+            lock = getattr(self.host, "turn_lock", None)
+            if not self.phone_turn and self.state.status in ("idle", "none") and not (lock is not None and lock.locked()):
+                self._retained_turn = False
                 self.set_status("idle")
         if self.state.validate_against(status):
             self.native_turn = False

@@ -12,7 +12,7 @@
 //   {id, ok:true, fa} · {id, ok:false}; pk_peer_close {id} puts the card away.
 // Logic and view are apart: configure({view}) lets node tests drive the state machine without a DOM (p547_pkpeer.test.mjs).
 import { t, tRaw, locale, onLang, fillText } from './t.js';
-import { mk, toast, notify } from './ui.js';
+import { mk, toast, notify, noUndo } from './ui.js';
 import { registerLayer } from './layers.js';
 import { unb64u, b64u, sealValue } from '../proto/wire.js';
 import { keyPlatform, osOf } from './phone-env.js';
@@ -336,7 +336,7 @@ function paint() {
     if (s.needsSetup) kids.push(mk('p', 'elev-note', t(s.bootstrapUnavailable ? 'pkp.passwordNotSet' : s.bootstrap ? 'pkp.bootstrapText' : s.knownKey ? 'p0285.uv.ineligibleKey' : 'p0285.uv.noKey')));
     else if (!s.can) kids.push(mk('p', 'elev-note', t('pkp.noAssert')));
     if (s.bootstrap) {
-      const input = mk('input', 'aj-input', undefined, 'aj-passkey'); input.type = 'password'; input.autocomplete = 'off';
+      const input = noUndo(mk('input', 'aj-input', undefined, 'aj-passkey')); input.type = 'password'; input.autocomplete = 'off';
       input.maxLength = 256; input.setAttribute('aria-label', t('pkp.pairPassword'));
       kids.push(input);
       row.append(btn('pkp-bootstrap', 'aj-action--primary', 'pkp.bootstrapApprove', () => bootstrapTap(input)));

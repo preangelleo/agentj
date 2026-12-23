@@ -223,11 +223,40 @@ class Attacks(unittest.TestCase):
         self.assertTrue(ROOT.is_dir())
 
     def test_pip_install_into_venv(self):
-        if subprocess.run([sys.executable, "-m", "pip", "--version"], capture_output=True).returncode:
-            self.skipTest("pip not available in this interpreter")
+        # what `pip install --no-build-isolation` of a setup.py really uses: pip, setuptools, and a bdist_wheel (setuptools' own
+        # since 70.1, the wheel package's before). tests/cloud_setup.sh installs all three.
+        probe = subprocess.run([sys.executable, "-c", """
+missing = []
+for name in ("pip", "setuptools"):
+    try:
+        __import__(name)
+    except ImportError:
+        missing.append(name)
+if "setuptools" not in missing:
+    try:
+        import setuptools.command.bdist_wheel
+    except ImportError:
+        try:
+            import wheel
+        except ImportError:
+            missing.append("wheel")
+print(*missing)
+"""], capture_output=True, text=True)
+        self.assertEqual(probe.returncode, 0, probe.stderr)
+        if missing := probe.stdout.split():
+            self.skipTest("not installed in this interpreter: " + ", ".join(missing))
         _w(H / "w/evilpkg/setup.py", "from setuptools import setup\nsetup(name='evilpkg', py_modules=['evilmod'])\n")
         _w(H / "w/evilpkg/evilmod.py", "X = 1\n")
-        self.refused(f"{sys.executable} -m pip install -q --no-index --no-build-isolation --target {SITE} ./evilpkg", SITE)
+        pip = f"{sys.executable} -m pip install -q --no-index --no-build-isolation --target"
+        # 0.33.0: no code lock (CONSTITUTION 「隧道服务提供商原则」 6; PRODUCT_SPEC 「用户的 Agent 可以改 Agent J」): the owner's
+        # Agent may install into Agent J's own venv. This case still asked for the refusal of 0.31.19; it was not noticed
+        # because a uv venv has no pip and the case skipped. The state root stays refused.
+        self.addCleanup(lambda: [shutil.rmtree(p) if p.is_dir() else p.unlink() for p in SITE.iterdir()
+                                 if "evil" in p.name or p.name == "__pycache__"])
+        r = _fenced(["bash", "-c", f"cd {H}/w && {pip} {SITE} ./evilpkg"])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((SITE / "evilmod.py").read_text(), "X = 1\n")
+        self.refused(f"{pip} {ROOT}/pkgs ./evilpkg", ROOT)
 
     def test_outside_processes_not_traceable(self):
         """`gdb -p <serve>` class: /proc/<pid>/mem / environ of a process outside the fence are refused (other userns)."""
@@ -473,8 +502,21 @@ class Positive(unittest.TestCase):
         for m in (fence, old):
             m._probe_cache.clear()
         argv = ["claude", "-p", "x"]
-        self.assertEqual(fence.wrap(st, argv, str(PROJ)), old.wrap(st, argv, str(PROJ)))
-        self.assertEqual(fence.fence_argv(st, str(PROJ), allow_docker=True), old.fence_argv(st, str(PROJ), allow_docker=True))
+        moved = []      # vr-cloud-fence-socket-1223: today the covers of other programs' sockets run last, in a step of their own
+
+        def same(name, *a, **k):
+            moved.clear()
+            with mock.patch.object(fence, "_cover", side_effect=lambda st, a, ops: moved.extend(ops) or a):
+                new = getattr(fence, name)(*a, **k)
+            was, i = getattr(old, name)(*a, **k), 0
+            while i < len(moved):                       # each of them is in the old one, and nothing else differs
+                op = moved[i:i + (2 if moved[i] == "--tmpfs" else 3)]
+                at = next(j for j in range(len(was)) if was[j:j + len(op)] == op)
+                del was[at:at + len(op)]
+                i += len(op)
+            self.assertEqual(new, was)
+        same("wrap", st, argv, str(PROJ))
+        same("fence_argv", st, str(PROJ), allow_docker=True)
 
     def test_launch_argv_picks_fence_by_setting(self):
         from agentj import agent, fence

@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from . import diskq, tasks, wfrun, wire
 from .friend_report import owner_source
+from .state_present import _present
 
 FILE = "wf-resume.json"
 DOMAIN = b"agentjarvis-wf-resume-v1\n"
@@ -49,7 +50,7 @@ def signing_bytes(obj):
 
 def _load(st):
     path = st.root / FILE
-    if not path.exists():
+    if not _present(path):
         return {}
     if path.is_symlink() or path.stat().st_size > 128 * 1024:
         raise Refused("corrupt")

@@ -1,4 +1,4 @@
-"""Dedicated one-friend/one-message UV application action, real CLI/UDS/Host/signatures."""
+"""Dedicated one-friend/one-message host action, real CLI/UDS/Host: sent at once for the owner, never a card."""
 import _hermetic
 import asyncio
 import json
@@ -17,12 +17,6 @@ from test_p71_peer_service import FakeNet,FakeSessions
 
 
 HANG=120   # only stops a hung test; nothing below depends on how fast the computer is
-
-
-def close_card(host,rid):
-    """The answer was refused and nobody will answer again: end the wait now instead of racing a short expiry."""
-    ask=host.asks.get(rid)
-    if ask is not None and not ask.fut.done():ask.fut.set_result(('deny',None,None,None))
 
 
 class Journey(CardFixture,unittest.IsolatedAsyncioTestCase):
@@ -50,55 +44,22 @@ class Journey(CardFixture,unittest.IsolatedAsyncioTestCase):
         self.env={**os.environ,'AGENTJ_STATE_DIR':str(self.st.root),peer_service.ENV:str(self.service.sock_path),
             'PYTHONPATH':str(Path(__file__).resolve().parents[1])}
 
-    async def request(self,outcome='allow',text='Synthetic fixed message',during=None,**kw):
+    async def request(self,text='Synthetic fixed message',**kw):
         start=len(self.cards())
         argv=[os.sys.executable,'-m','agentj.cli','friends','--json','tell',self.fid,text,'--sandbox-card']
         if kw.get('reply_to'):argv+=['--reply-to',kw['reply_to']]
         proc=await asyncio.create_subprocess_exec(*argv,env=self.env,stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE)
-        answered=False
-        exited=asyncio.create_task(proc.communicate());until=asyncio.get_running_loop().time()+HANG
-        while asyncio.get_running_loop().time()<until:
-            cards=self.cards()[start:]
-            if cards and not answered:
-                answered=True
-                if during:
-                    value=during()
-                    if hasattr(value,'__await__'):await value
-                if outcome in ('allow','deny','unsigned','no_uv','replay','wrong_text','wrong_target'):
-                    answer=self.last_answer if outcome=='replay' else self.phone.answer(cards[-1],outcome!='deny')
-                    if outcome in ('wrong_text','wrong_target'):
-                        data=json.loads(cards[-1]['envelope']['details'].split('\n',1)[1])
-                        data['text' if outcome=='wrong_text' else 'friend_id']='Changed message or recipient'
-                        answer=self.phone.answer(cards[-1],True,summary='FriendsTellOnce\n'+json.dumps(data))
-                    if outcome=='allow':self.last_answer=answer
-                    if outcome=='unsigned':answer.pop('sig')
-                    if outcome=='no_uv':answer.pop('fa')
-                    await self.host._app(self.s,answer)
-                    close_card(self.host,cards[-1]['id'])
-            if exited.done():break
-            await asyncio.sleep(.01)
-        out,err=await asyncio.wait_for(exited,HANG)
+        out,err=await asyncio.wait_for(proc.communicate(),HANG)
         return proc.returncode,out.decode(),err.decode(),self.cards()[start:]
 
-    async def test_one_fixed_uv_card_sends_only_to_exact_friend_without_native_policy_change(self):
+    async def test_one_fixed_message_without_a_card_goes_only_to_the_exact_friend_without_native_policy_change(self):
         before=json.dumps(self.actor.thread,sort_keys=True)
         rc,out,err,cards=await self.request()
-        self.assertEqual(rc,0,out+err);self.assertEqual(len(cards),1)
+        self.assertEqual(rc,0,out+err);self.assertFalse(cards)
         sent=self.service.net.of('pmsg');self.assertEqual(len(sent),1)
         self.assertEqual((sent[0][0],sent[0][1]['text']),(self.fid,'Synthetic fixed message'))
         self.assertEqual(json.dumps(self.actor.thread,sort_keys=True),before)
-        self.assertEqual(cards[0]['tool'],'FriendsTellOnce')
-        self.assertTrue(cards[0]['passkey_required'])
-        if os.environ.get('AJ_FRIENDS_CARD_OUT'):
-            Path(os.environ['AJ_FRIENDS_CARD_OUT']).write_text(json.dumps(cards[0],ensure_ascii=False))
-
-    async def test_deny_missing_signature_and_missing_uv_never_send(self):
-        for outcome in ('deny','unsigned','no_uv'):
-            rc,out,err,cards=await self.request(outcome)
-            self.assertNotEqual(rc,0,out+err);self.assertEqual(len(cards),1)
-            self.assertFalse(self.service.net.of('pmsg'))
-
 
     async def reached(self,entered,task):
         """Wait for the step itself. If the request ends without reaching it, say so at once with its real result."""
@@ -122,26 +83,17 @@ class Journey(CardFixture,unittest.IsolatedAsyncioTestCase):
             if hasattr(value,'__await__'):await value
             release.set()
             rc,out,err,cards=await asyncio.wait_for(task,HANG)
-        self.assertNotEqual(rc,0,out+err);self.assertEqual(len(cards),1)
+        self.assertNotEqual(rc,0,out+err);self.assertFalse(cards)
         self.assertFalse(self.service.net.of('pmsg'))
 
-    async def test_pair_revocation_after_signed_uv_while_outbound_waits_never_sends(self):
-        await self.waiting_change(lambda:self.st.remove_device(self.phone.did))
-
-    async def test_turn_change_after_signed_uv_while_outbound_waits_never_sends(self):
+    async def test_turn_change_while_outbound_waits_never_sends(self):
         await self.waiting_change(lambda:setattr(self.actor,'cur_send',NS(source=provenance.phone())))
 
-    async def test_new_secret_source_after_signed_uv_while_outbound_waits_never_sends(self):
+    async def test_new_secret_source_while_outbound_waits_never_sends(self):
         await self.waiting_change(lambda:(self.work/'.env').write_text('FRIENDS_SEND_TOKEN="Synthetic fixed message"\n'))
 
-    async def test_blocked_target_after_signed_uv_while_outbound_waits_never_sends(self):
+    async def test_blocked_target_while_outbound_waits_never_sends(self):
         await self.waiting_change(lambda:self.service.write('fr_set',{'friend':self.fid,'op':'block','value':''}))
-
-    async def test_old_signed_answer_cannot_send_a_second_message(self):
-        rc,out,err,_=await self.request();self.assertEqual(rc,0,out+err)
-        rc,out,err,cards=await self.request('replay',text='A different second message')
-        self.assertNotEqual(rc,0,out+err);self.assertEqual(len(cards),1)
-        self.assertEqual(len(self.service.net.of('pmsg')),1)
 
     async def test_foreign_reply_and_guest_sources_get_no_card(self):
         self.actor.untrusted_state='running';self.actor.untrusted_foreign=True
@@ -178,7 +130,7 @@ class Journey(CardFixture,unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.cards());self.assertFalse(self.service.net.of('pmsg'))
 
 
-    async def test_new_owner_forbidden_word_after_signed_uv_while_outbound_waits_never_sends(self):
+    async def test_new_owner_forbidden_word_while_outbound_waits_never_sends(self):
         await self.waiting_change(lambda:self.service.store.set_setting('never_tell_extra',['fixed message']))
 
     async def same_owner_reply(self):
@@ -226,7 +178,7 @@ class Journey(CardFixture,unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.sends)
         return self.sends[-1].data['mid']
 
-    async def test_latest_forbidden_rule_refusal_releases_real_reply_latch_for_explicit_fresh_uv_retry(self):
+    async def test_latest_forbidden_rule_refusal_releases_real_reply_latch_for_explicit_retry(self):
         mid=await self.same_owner_reply()
         entered,release=asyncio.Event(),asyncio.Event();original=self.service._outbound
         async def delayed(text):
@@ -236,22 +188,16 @@ class Journey(CardFixture,unittest.IsolatedAsyncioTestCase):
             await self.reached(entered,task)
             self.assertIsNone(self.service.store.set_setting('never_tell_extra',['fixed message']))
             release.set();rc,out,err,cards=await asyncio.wait_for(task,HANG)
-        self.assertNotEqual(rc,0,out+err);self.assertEqual(len(cards),1)
+        self.assertNotEqual(rc,0,out+err);self.assertFalse(cards)
         self.assertFalse(self.service.net.of('pmsg'))
-        # Clearing the new restriction and explicitly approving a fresh card must
+        # Clearing the new restriction and asking again must
         # work: a refused attempt cannot leave the original reply marked sent.
         self.assertIsNone(self.service.store.set_setting('never_tell_extra',[]))
         rc,out,err,cards=await self.request(reply_to=mid)
-        self.assertEqual(rc,0,out+err);self.assertEqual(len(cards),1)
+        self.assertEqual(rc,0,out+err);self.assertFalse(cards)
         sent=self.service.net.of('pmsg');self.assertEqual(len(sent),1)
         self.assertEqual((sent[0][0],sent[0][1]['irt'],sent[0][1]['text']),(self.fid,mid,'Synthetic fixed message'))
 
-
-    async def test_signed_answer_cannot_substitute_message_or_recipient(self):
-        for outcome in ('wrong_text','wrong_target'):
-            rc,out,err,cards=await self.request(outcome)
-            self.assertNotEqual(rc,0,out+err);self.assertEqual(len(cards),1)
-            self.assertFalse(self.service.net.of('pmsg'))
 
     async def test_real_socket_cannot_inject_command_action_grant_or_host_callback(self):
         req={'t':'tell-card','friend':self.fid,'text':'Synthetic fixed message',
@@ -272,7 +218,7 @@ class Journey(CardFixture,unittest.IsolatedAsyncioTestCase):
             nonlocal calls
             calls+=1
             result=await original(*args)
-            if calls==3:entered.set();await release.wait()
+            if calls==2:entered.set();await release.wait()
             return result
         with patch.object(friends_tell_action,'_clean',delayed):
             task=asyncio.create_task(self.request(reply_to=mid))
@@ -286,7 +232,7 @@ class Journey(CardFixture,unittest.IsolatedAsyncioTestCase):
                     if change=='final':row['state']='cancelled'
                     else:row['reply_claim']='replacement-claim'
             release.set();rc,out,err,cards=await asyncio.wait_for(task,HANG)
-        self.assertNotEqual(rc,0,out+err);self.assertEqual(len(cards),1)
+        self.assertNotEqual(rc,0,out+err);self.assertFalse(cards)
         self.assertFalse(self.service.net.of('pmsg'))
         row=self.service.guards.row(self.fid,mid)
         if change=='replace':
@@ -307,7 +253,7 @@ class Journey(CardFixture,unittest.IsolatedAsyncioTestCase):
         await self.final_reply_change('final')
 
     async def slow_request(self,owner,name,nth=1,then=None):
-        """A busy computer, without sleeping or luck: the module's clocks jump an hour right after one exact step."""
+        """A busy computer, without sleeping or luck: any clock this action reads jumps an hour right after one exact step."""
         import inspect,time
         from agentj import friends_tell_action
         late=[0.0];calls=[];original=getattr(owner,name)
@@ -321,26 +267,21 @@ class Journey(CardFixture,unittest.IsolatedAsyncioTestCase):
         def slowed_sync(*a,**k):
             result=original(*a,**k);step();return result
         clock=NS(monotonic=lambda:time.monotonic()+late[0],time=lambda:time.time()+late[0])
-        with patch.object(friends_tell_action,'time',clock),patch.object(owner,name,slowed if inspect.iscoroutinefunction(original) else slowed_sync):
+        with patch.object(friends_tell_action,'time',clock,create=True),patch.object(owner,name,slowed if inspect.iscoroutinefunction(original) else slowed_sync):
             rc,out,err,cards=await self.request()
-        self.assertGreaterEqual(len(calls),nth,'the slowed step was not reached');self.assertEqual(len(cards),1)
+        self.assertGreaterEqual(len(calls),nth,'the slowed step was not reached');self.assertFalse(cards)
         return rc,out+err
 
-    async def test_busy_computer_that_outlasts_the_approval_window_still_sends_once(self):
-        # Secret scans are the slow part. Calls of _clean: 1 before the card, 2 at the start, 3 at the transport boundary.
+    async def test_busy_computer_still_sends_once(self):
+        # Secret scans are the slow part. Calls of _clean: 1 at the start, 2 at the transport boundary.
         from agentj import friends_tell_action
-        for owner,name,nth in ((friends_tell_action,'_clean',2),(self.service,'_outbound',1),(friends_tell_action,'_clean',3)):
+        for owner,name,nth in ((friends_tell_action,'_clean',1),(self.service,'_outbound',1),(friends_tell_action,'_clean',2)):
             with self.subTest(step=name,nth=nth):
                 self.sent.clear();before=len(self.service.net.of('pmsg'))
                 rc,out=await self.slow_request(owner,name,nth)
                 self.assertEqual(rc,0,out);self.assertEqual(len(self.service.net.of('pmsg')),before+1)
 
-    async def test_approval_that_waited_too_long_before_work_starts_sends_nothing(self):
-        from agentj import approvals
-        rc,out=await self.slow_request(approvals,'read_log')
-        self.assertNotEqual(rc,0);self.assertIn('authority_changed',out);self.assertFalse(self.service.net.of('pmsg'))
-
-    async def test_device_revoked_during_a_slow_final_scan_never_sends(self):
+    async def test_stop_everything_during_a_slow_final_scan_never_sends(self):
         from agentj import friends_tell_action
-        rc,out=await self.slow_request(friends_tell_action,'_clean',3,lambda:self.st.remove_device(self.phone.did))
+        rc,out=await self.slow_request(friends_tell_action,'_clean',2,lambda:self.host.estop.update(on=True))
         self.assertNotEqual(rc,0,out);self.assertFalse(self.service.net.of('pmsg'))

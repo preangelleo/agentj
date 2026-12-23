@@ -27,6 +27,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 from . import relaydiag, wire
 from .noise import KK, XX, Handshake, Keypair, NoiseError, sha256
 from .state import _write_private
+from .state_present import _present
 
 # ---------------------------------------------------------------- §17.1 identity
 ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"   # Crockford base32
@@ -125,7 +126,7 @@ class PeerKeys:
     @classmethod
     def load(cls, st) -> "PeerKeys | None":
         _, xp, ep = cls._paths(st)
-        if not (xp.exists() and ep.exists()):
+        if not all([_present(xp), _present(ep)]):   # denied must raise: None = a new identity
             return None
         return cls(Keypair.from_private(xp.read_bytes()), Ed25519PrivateKey.from_private_bytes(ep.read_bytes()))
 

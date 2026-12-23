@@ -14,6 +14,7 @@ import sys
 import time
 import json5
 from .state import State, _write_private
+from .state_present import _present
 from .preference_values import ConfigError, get, put
 from .preference_data import (
     DATA, SCHEMA, MAX_BYTES, flatten, merge, _PARSED, _cached, defaults,
@@ -315,7 +316,7 @@ def history(st,old):
 def commit_files(st,newraw,candidate,*,signed_key=None,isolation_record=None):
     """All durable writes precede in-memory activation. Restore both files on any failure."""
     ensure(); old=path().read_bytes(); last=runtime(st)
-    oldgood=last.read_bytes() if last.exists() else None
+    oldgood=last.read_bytes() if _present(last) else None
     try:
         previous_jev = get(validate(parse(old.decode())), "jev.mode")
     except (ConfigError, UnicodeError):

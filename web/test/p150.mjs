@@ -1,10 +1,10 @@
 // P150 (PROTOCOL §22): 「在办事项」 dots at the right of the reply card's header + the global centred dialog (busy list,
-// 「我升级了」, P280). Real page + local fake host, independent headless Chromium (never :9222).
+// P280). Real page + local fake host, independent headless Chromium (never :9222).
 //   a) no worker → no dots, the header is taller and the name lower; 1 / 3 workers → 1 / 3 dots, fixed distinct colours,
 //      blinking Heavy ⇄ Light, right of the name, never over it, inside the right 2/3
 //   b) a tap on the dots opens the centred square: 「有 N 个 Agent 在后台干活」 + 「<Agent 名> 正在替你监控」 + who · what;
 //      ESC, a tap outside and 知道了 close it; the list going empty closes it; one fewer worker = one fewer dot
-//   c) the version notice is the same centred square (title 我升级了, button 刷新); it never takes focus, ESC = later
+//   c) a newer web page on the server is followed silently after ten idle seconds: no dialog, no focus taken, draft kept
 //   d) the Agent name explains itself (title); the flashing page capsule's ring is a light Lotion veil
 // Shots → reports/qa/p150/screens/<lang>-<theme>-<state>-<n>.png; `--anim` also writes the blink loop (mp4 + gif).
 import assert from 'node:assert/strict';
@@ -26,10 +26,14 @@ const W = { zh: [['掌枢', '发布收尾', 0], [null, '转录视频', 1], ['玄
   en: [['Relay', 'Wrap up', 0], [null, 'Transcribe', 1], ['Xuanshu', 'Proxy scan', 2]] };
 const busyMsg = (lang, n) => ({ t: 'busy', by: NAME, tasks: W[lang].slice(0, n).map(([who, label, c], i) =>
   ({ id: 'k' + i, who, kind: who ? 'ceo' : 'temp', label, since: 1760000000 + i, c })) });
-const S = { zh: { title3: '有 3 个 Agent 在后台干活', sub: `Agent J - ${NAME} 正在替你监控`, temp: '临时助理', up: '我升级了', refresh: '刷新', tip: /Agent J 的名字/ },
-  en: { title3: '3 agents at work in the background', sub: `Agent J - ${NAME} is watching them for you`, temp: 'Helper', up: "I've been upgraded", refresh: 'Refresh', tip: /Agent J's name/ } };
+const S = { zh: { title3: '有 3 个 Agent 在后台干活', sub: `Agent J - ${NAME} 正在替你监控`, temp: '临时助理', tip: /Agent J 的名字/ },
+  en: { title3: '3 agents at work in the background', sub: `Agent J - ${NAME} is watching them for you`, temp: 'Helper', tip: /Agent J's name/ } };
 export const CASES = { a: 'busy-dots', b: 'busy-dialog', c: 'global-dialog-upgrade', d: 'name-tip-and-capsule-ring' };
 const box = (p, sel) => evaluate(p, `(()=>{const r=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();return {l:r.left,r:r.right,t:r.top,b:r.bottom,w:r.width,h:r.height}})()`);
+// 0284 shared popup geometry (public/app.css 「center inside the reading area; preserve the composer」, js/popup-layout.js,
+// DESIGN_TOKENS.md 0.28.5 contract): on the chat page a floating dialog is centred between the header and the composer, no
+// longer on the whole viewport, so it never covers the composer.
+const reading = (p) => evaluate(p, `(()=>{const s=document.getElementById('stage').getBoundingClientRect(),c=document.querySelector('.composer').getBoundingClientRect(),t=Math.max(0,s.top),b=Math.min(s.bottom,c.top);return {t,b,cy:(t+b)/2,w:innerWidth}})()`);
 const esc = (p) => p.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
 async function tapAt(p, x, y) {
   await p.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
@@ -102,8 +106,8 @@ export async function runP150({ anim = false } = {}) {
           check(await evaluate(p, `${$('busySub')}.textContent`) === s.sub, 'watching ' + lang);
           const items = await evaluate(p, `[...document.querySelectorAll('#busyList li')].map(li=>li.querySelector('b').textContent+'·'+li.querySelector('span').textContent)`);
           check(items.length === 3 && items[1].startsWith(s.temp + '·') && items[0] === W[lang][0][0] + '·' + W[lang][0][1], 'who · what ' + items);
-          const sq = await box(p, '#busyDlg .sq');
-          check(Math.abs(sq.l + sq.w / 2 - 195) < 2 && Math.abs(sq.t + sq.h / 2 - 422) < 3, `centred (${sq.l},${sq.t})`);
+          const sq = await box(p, '#busyDlg .sq'), area = await reading(p);
+          check(Math.abs(sq.l + sq.w / 2 - 195) < 2 && Math.abs(sq.t + sq.h / 2 - area.cy) < 3 && sq.t >= area.t - 1 && sq.b <= area.b + 1, `centred (${sq.l},${sq.t})`);
           check(sq.w >= 330 && sq.h <= 796, `enlarged card fits viewport (${sq.w}x${sq.h})`);
           check(await evaluate(p, `document.getElementById('busyTasksTab').getAttribute('aria-selected')==='true' && !!document.getElementById('busyWorkflowTab')`), 'P244 two tabs, work list default');
           check(await evaluate(p, `document.activeElement.id`) === 'busyClose', 'focus to its button');
@@ -122,26 +126,20 @@ export async function runP150({ anim = false } = {}) {
         await step('c', async () => {
           const ver = await evaluate(p, `import('./version.js').then(m=>m.default.version)`);
           const next = ver.replace(/^(\d+)\.(\d+)\.(\d+)/, (m, a, b, c) => `${a}.${b}.${+c + 1}`);
-          await evaluate(p, `${$('input')}.focus()`);
-          // P240: the dialog only offers a page the server really serves — stand in for version.json at the host's version.
-          const serve = (v) => evaluate(p, `(()=>{const f=window.__realFetch||(window.__realFetch=window.fetch);window.fetch=(u,o)=>String(u).endsWith('/version.json')?Promise.resolve(new Response(JSON.stringify({v:1,version:${JSON.stringify(v)}}))):f(u,o);})()`);
-          await serve(next);
-          await evaluate(p, `import('./js/version-notice.js').then(m=>m.setHostVersion(${JSON.stringify(ver)}))`);
-          await evaluate(p, `document.dispatchEvent(new Event('visibilitychange'))`);
-          await waitFor(p, `!${$('version-notice')}.hidden`);
-          check(await evaluate(p, `${$('version-notice-title')}.textContent`) === s.up, 'title ' + lang);
-          check(await evaluate(p, `${$('version-refresh')}.textContent`) === s.refresh, 'button ' + lang);
-          check((await evaluate(p, `${$('version-notice-text')}.textContent`)).includes(next), 'version in the text');
+          // 0.30.22 bidirectional server page follow (ARCHITECTURE; version-notice.js autoTarget): a page the server can serve is no
+          // longer offered in a dialog with 刷新 — the page waits for ten idle seconds and follows by itself, keeping the draft.
+          // The former dialog checks (title, button, ESC / outside = later) had nothing left to show.
+          await evaluate(p, `${$('input')}.focus(); ${$('input')}.value='draft canary'; ${$('input')}.dispatchEvent(new Event('input',{bubbles:true})); window.__p150page=1; window.__p150asked=0;
+            const f=window.fetch; window.fetch=(u,o)=>String(u).endsWith('/version.json')?(window.__p150asked++,Promise.resolve(new Response(JSON.stringify({v:1,version:${JSON.stringify(next)}})))):f(u,o); true`);
+          await evaluate(p, `import('./js/version-notice.js').then(m=>m.setHostVersion(${JSON.stringify(next)}))`);
+          await waitFor(p, `window.__p150asked>=1`); await sleep(400);
+          check(await evaluate(p, `import('./js/version-notice.js').then(m=>m.offerVersion()===${JSON.stringify(next)})`), 'the newer page was seen ' + lang);
+          check(await evaluate(p, `![...document.querySelectorAll('.gdlg')].some(n=>!n.hidden) && window.__p150page===1`), 'no dialog over the page, no reload under a fresh edit ' + lang);
           check(await evaluate(p, `document.activeElement.id`) === 'input', 'never takes focus');
-          const sq = await box(p, '#version-notice .sq');
-          check(Math.abs(sq.l + sq.w / 2 - 195) < 2 && Math.abs(sq.t + sq.h / 2 - 422) < 3, 'centred');
-          await save('dialog-update');
-          await esc(p); await waitFor(p, `${$('version-notice')}.hidden`); check(true, 'ESC = later');
-          await serve(next.replace(/(\d+)$/, (d) => +d + 1));
-          await evaluate(p, `import('./js/version-notice.js').then(m=>m.setHostVersion(${JSON.stringify(ver)}))`);
-          await evaluate(p, `document.dispatchEvent(new Event('visibilitychange'))`);
-          await waitFor(p, `!${$('version-notice')}.hidden`);
-          await tapAt(p, 20, 820); await waitFor(p, `${$('version-notice')}.hidden`); check(true, 'outside = later');
+          const until = Date.now() + 40000; let back = false;
+          while (!back && Date.now() < until) { back = await evaluate(p, `window.__p150page===undefined&&window.__ajState==='ready'&&!!${$('input')}&&${$('input')}.value==='draft canary'`).catch(() => false); if (!back) await sleep(100); }
+          check(back, 'ten idle seconds → the page follows the server by itself, draft kept ' + lang);
+          check(await evaluate(p, `![...document.querySelectorAll('.gdlg')].some(n=>!n.hidden)`), 'and still no dialog ' + lang);
         });
 
         await step('d', async () => {

@@ -42,6 +42,7 @@ function hook(h) {
     expires: num(h.expires), target: target(h.target), auth: one(h.auth, AUTHS) || 'hmac', enabled: h.enabled !== false,
     state: one(h.state, STATES) || 'expired', ended: num(h.ended), last, count: Number.isInteger(h.count) && h.count >= 0 ? h.count : null,
     url, created: num(h.created && h.created.at) || 0, e2e: h.e2e === true,
+    ...(h.unsaved === true ? { unsaved: true } : {}),      // revoked, but the computer could not write it to disk yet
   };
 }
 function delivery(d) {
@@ -59,11 +60,12 @@ export function parse(m) {
   return { hooks, recent, connectors: parseConnectors(m.connectors), up: m.up === true, quota: { used: num(q.used) ?? 0, day_max: num(q.day_max) ?? 1000, hooks_max: num(q.hooks_max) ?? 20 } };
 }
 
-/** Live (active / pending; resident first, then newest) and ended within 24 h (newest end first). */
+/** Live (active / pending / a revocation not saved yet; resident first, then newest) and ended within 24 h (newest end first). */
 export function sortHooks(hooks, now = Date.now() / 1000) {
-  const live = hooks.filter((h) => h.state === 'active' || h.state === 'pending')
+  const on = (h) => h.state === 'active' || h.state === 'pending' || h.unsaved === true;
+  const live = hooks.filter(on)
     .sort((a, b) => (b.life === 'resident') - (a.life === 'resident') || b.created - a.created);
-  const ended = hooks.filter((h) => h.state !== 'active' && h.state !== 'pending' && (h.ended === null || now - h.ended < DAY))
+  const ended = hooks.filter((h) => !on(h) && (h.ended === null || now - h.ended < DAY))
     .sort((a, b) => (b.ended || 0) - (a.ended || 0));
   return { live, ended };
 }
@@ -90,7 +92,9 @@ export function lines(h) {
   out.mode = t(h.e2e ? 'p366.e2e' : 'p366.plain');     // P366 add-on 3: say plainly whether our relay sees the body
   return out;
 }
+const notSaved = () => t('set.saveFail', { why: t('r.up.disk') });
 function chip(h) {
+  if (h.unsaved) return ['pending', t('p366.st.revoked') + ' · ' + notSaved()];
   if (h.state === 'pending') return ['pending', t('p366.st.pending')];
   if (h.state === 'active') return h.enabled ? null : ['paused', t('p366.st.paused')];
   return [h.state, t('p366.st.' + h.state)];
@@ -156,7 +160,7 @@ async function setOp(h, op) {
       if (my === seq) take(m);
       D.toast(t('p366.done.' + op, { name: h.name }), 2400, 'success');
     } else {
-      D.toast(t(m.t === 'hook_list_res' ? 'p366.gone' : whyOf(m)), 4000);   // refused (`shape`: the hook is gone) → read again
+      D.toast(m.why === 'revoke_not_saved' ? notSaved() : t(m.t === 'hook_list_res' ? 'p366.gone' : whyOf(m)), 4000);   // refused (`shape`: the hook is gone) → read again
       if (m.t === 'hook_list_res') { busy = false; return load(); }
     }
   } finally { busy = false; draw(); }

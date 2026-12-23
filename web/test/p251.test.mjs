@@ -19,20 +19,20 @@ function fixture(seed={},current="0.20.3a1",served="0.21.0a1"){
  let now=1000,blocked=false,saveOK=true,version=served,refreshes=0,saves=0;
  const notices=[];
  const listeners={},nodes={},storage=new Map(Object.entries(seed)),timers=[];
- for(const id of ['version-notice','version-notice-text','version-refresh','version-dismiss','version-later'])nodes[id]={hidden:true,addEventListener(){}};
+ for(const id of ['version-later'])nodes[id]={hidden:true,addEventListener(){}};
  const ctx={VERSION:{version:current},window:{},location:{origin:'https://m.agentj.app'},URL,Response,AbortSignal,
-  notify:spec=>notices.push(spec),Date:{now:()=>now},setInterval(){},setTimeout:(f,ms)=>{timers.push({f,ms});return timers.length;},clearTimeout(){},t:(key,args)=>key+JSON.stringify(args||{}),onLang(){},registerLayer(){},
+  notify:spec=>notices.push(spec),Date:{now:()=>now},setInterval(){},setTimeout:(f,ms)=>{timers.push({f,ms});return timers.length;},clearTimeout(){},t:(key,args)=>key+JSON.stringify(args||{}),onLang(){},
   localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
   document:{hidden:false,getElementById:id=>nodes[id],addEventListener:(k,f)=>listeners[k]=f},
   fetch:async()=>new Response(JSON.stringify({v:1,version})),
  };
- vm.runInNewContext(src+'\nthis.api={initVersionNotice,setHostVersion,follow,render};',ctx);
+ vm.runInNewContext(src+'\nthis.api={initVersionNotice,setHostVersion,follow,render,offerVersion};',ctx);
  ctx.api.initVersionNotice(async opts=>{if(await opts.beforeReload())refreshes++;},{blocked:()=>blocked,save:async()=>{saves++;return saveOK;}});
  ctx.api.setHostVersion(version);
  return {ctx,nodes,storage,timers,notices,advance:ms=>{now+=ms;},block:v=>{blocked=v;},save:v=>{saveOK=v;},serve:v=>{version=v;},event:k=>listeners[k]({type:k}),counts:()=>({refreshes,saves}),flush:async()=>{await new Promise(r=>setImmediate(r));}};
 }
 test('P251 idle guard: typing, IME, hidden page, protected work and failed draft storage postpone the same automatic follow',async()=>{
- const f=fixture();await f.flush();assert.equal(f.nodes['version-notice'].hidden,true);
+ const f=fixture();await f.flush();assert.equal(f.ctx.api.offerVersion(),'0.21.0a1','the server page is known');assert.deepEqual(f.notices,[],'and nothing asks the owner');
  await f.ctx.api.follow();assert.equal(f.counts().refreshes,0);
  f.advance(10000);f.event('input');await f.ctx.api.follow();assert.equal(f.counts().refreshes,0);
  f.advance(10000);f.event('compositionstart');f.advance(20000);await f.ctx.api.follow();assert.equal(f.counts().refreshes,0);
@@ -46,7 +46,7 @@ test('P251 idle guard: typing, IME, hidden page, protected work and failed draft
 });
 test('P251 final metadata mismatch cancels reload; server eligibility is independent of host',async()=>{
  const f=fixture();await f.flush();f.advance(10000);f.serve('0.21.1a1');await f.ctx.api.follow();assert.equal(f.counts().refreshes,0);
- f.ctx.api.setHostVersion('0.20.3a1');f.ctx.api.render();assert.equal(f.nodes['version-notice'].hidden,true);
+ f.ctx.api.setHostVersion('0.20.3a1');f.ctx.api.render();assert.equal(f.ctx.api.offerVersion(),'0.21.0a1','the server page stands whatever the host runs, until version.json is read again');assert.deepEqual(f.notices,[]);
 });
 
 const relaySrc=readFileSync(new URL('../public/js/relay.js',import.meta.url),'utf8');

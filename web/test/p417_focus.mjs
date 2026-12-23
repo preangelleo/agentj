@@ -116,13 +116,14 @@ try{
   if(lang==='zh'){
    await clear(p);const said=fake.st.says.length+fake.st.slashes.length;
    await ev(p,`import('./js/five-pages.js').then(m=>m.openTarget('notes'))`);await waitFor(p,`document.querySelector('.jc-body[data-card=notes] .jc-action[data-act=add]')`);
-   await press(p,'.jc-body[data-card=notes] .jc-action[data-act=add]',touch);await waitFor(p,"!!document.querySelector('dialog[open] textarea')");
-   if(touch)await press(p,'dialog[open] textarea',true);else await ev(p,"document.querySelector('dialog[open] textarea').focus()");
+   await press(p,'.jc-body[data-card=notes] .jc-action[data-act=add]',touch);await waitFor(p,"!!document.querySelector('#fsEd[data-card-editor]:not([hidden]) #fsText')");   // P415: the card's 「+」 is the full-screen editor
+   if(touch)await press(p,'#fsText',true);else await ev(p,"document.getElementById('fsText').focus()");
    await p.send('Input.insertText',{text:'p417 direct note'});await shot('notes-plus');
-   const save=await ev(p,`(()=>{const b=[...document.querySelectorAll('dialog[open] > button')].at(-1);if(!b)return null;b.id||(b.id='p417save');return '#'+b.id;})()`);
-   check(!!save,`#167 ${tag}: the dialog has a save button`);
-   if(save)await press(p,save,touch);
-   try{await waitFor(p,"!document.querySelector('.jc-dialog')",4000);}catch(_){}
+   const save=await ev(p,`(()=>{const b=document.getElementById('fsSend');return !!b&&!b.disabled&&b.getClientRects().length>0;})()`);
+   check(save,`#167 ${tag}: the editor has a live save button`);
+   if(save)await press(p,'#fsSend',touch);
+   try{await waitFor(p,"document.getElementById('fsEd').hidden",4000);}catch(_){}
+   check(await ev(p,"document.getElementById('fsEd').hidden"),`#167 ${tag}: the editor closes after the save`);
    const wr=writes.at(-1);
    check(wr&&wr.op==='add'&&wr.id==='notes'&&wr.text==='p417 direct note',`#167 ${tag}: direct jcard_note add (${q(wr)})`);
    check(fake.st.says.length+fake.st.slashes.length===said,`#167 ${tag}: no message to the agent`);

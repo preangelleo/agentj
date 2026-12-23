@@ -103,6 +103,16 @@ else:
     sys.stdout.write(url[40:] + "\r\nPaste code here > "); sys.stdout.flush(); time.sleep(20)
 '''
 
+# says where it runs and whether it sees `{probe}` (a folder of the test in the real /tmp), then: MCP link | the ready screen
+WHERE = r'''#!{py}
+import os, sys, time
+with open({out!r}, "a") as f:
+    f.write("|".join((sys.argv[1] if sys.argv[1:] else "screen", os.environ.get("AGENTJ_FENCED", "no"), os.getcwd(),
+                      str(os.path.exists({probe!r})))) + "\n")
+print("open https://auth.example.com/authorize?x=1\r\n" if sys.argv[1:2] == ["mcp"] else "? for shortcuts\r\n", flush=True)
+time.sleep(60)
+'''
+
 
 class Fenced(t311._Served):
     def setUp(self):
@@ -129,6 +139,31 @@ class Fenced(t311._Served):
         self.fenced()
         with self.assertRaisesRegex(OSError, "fence mount order"):
             fence.wrap(self.st, ["/bin/true"], "/tmp")
+
+    def test_a_workdir_that_is_the_temp_folder(self):
+        """vr-cloud-integ1-leftovers-1222: local-scope MCP and the screen check run in the owner's workdir. When that is /tmp
+        itself they start there, at the same path, in the fence's own empty one: the real folder stays hidden."""
+        self.fenced()
+        beside = tempfile.TemporaryDirectory(prefix="aj-1222-", dir="/tmp")
+        self.addCleanup(beside.cleanup)
+        self.cli("claude")
+        (self.cargo / "claude").write_text(WHERE.format(py=os.path.realpath("/usr/bin/python3"), out=str(self.out), probe=beside.name))
+        for work in ("/tmp", "/var/tmp"):
+            with self.subTest(work=work, what="mcp"):
+                f = ar.McpFlow("srv", work)
+                try:
+                    self.assertEqual(f.start(), "https://auth.example.com/authorize?x=1")
+                finally:
+                    f.close()
+                self.assertEqual(self.ran()[-1], ["mcp", "1", work, "False"])
+            with self.subTest(work=work, what="screen"):
+                got = ar.screen_check("claude", work)
+                self.assertEqual((got["ready"], got["blocker"]), (True, None))
+                self.assertEqual(self.ran()[-1], ["screen", "1", work, "False"])
+        # a build machine's /tmp holds thousands of entries: not the size limit but the order check has to refuse here
+        with self.assertRaisesRegex(OSError, "fence mount order"), mock.patch.dict(os.environ, HOME="/tmp"), \
+                mock.patch.object(fence, "VIEW_MAX", 10 ** 6):
+            fence.unfenced([str(self.cargo / "claude")], "/tmp")      # a HOME there would have to be shown whole
 
     def test_claude_gets_its_link(self):
         self.fenced()
@@ -230,6 +265,55 @@ class Runs(t258.Base, unittest.IsolatedAsyncioTestCase):
             await self.run_out()
         self.assertEqual((self.r.flow["stage"], self.r.last["codex"]["why"]), ("failed", "internal"))
         self.assertNotIn("secret text", self.st.log_path.read_text())
+
+    async def test_an_error_after_the_login_was_saved_says_so(self):
+        """vr-cloud-integ1-leftovers-1222: the login is in place; only the check (or the card's receipt) broke."""
+        def said(kind):
+            last = self.row(kind)["last"]
+            self.assertEqual((self.r.flow["stage"], last["result"], last["why"]), ("failed", "partial", "verify_error"))
+            self.assertEqual(self.r.view()["flow"]["why"], ar.WHY["zh"]["verify_error"])
+            self.assertFalse(self.r._busy())
+
+        with self.subTest(at="check"), mock.patch.object(ar.CodexFlow, "wait", return_value="ok"), \
+                mock.patch.object(ar.CodexFlow, "start", return_value=("https://auth.openai.com/codex/device", "AAAA-11111", 900)), \
+                mock.patch.object(ar, "health_check", side_effect=OSError("fence mount order")):
+            await self.r.start("codex", "device", remote=self.remote)
+            await self.run_out()
+            said("codex")
+
+        async def request(card):
+            got = await asyncio.to_thread(card["sink"], bytearray(b"code"))
+            self.assertEqual(got["result"], "saved")
+            raise OSError("no receipt")
+
+        def store(tok, outcome):
+            outcome["ok"] = True
+            return {"result": "saved", "receipt": {}}
+        self.host.elevate = mock.Mock(request=request)
+        for route in ("login", "setup_token", "paste"):
+            with self.subTest(at="receipt", route=route), mock.patch.object(ar.ClaudeFlow, "start", return_value=SHORT), \
+                    mock.patch.object(ar.ClaudeFlow, "submit", return_value=None), mock.patch.object(self.r, "_store_token", store):
+                self.r.last.clear()
+                await self.r.start("claude", route, remote=self.remote)
+                await self.run_out()
+                said("claude")
+
+        with self.subTest(at="press"), mock.patch.object(self.r, "_confirm", mock.AsyncMock(return_value=True)), \
+                mock.patch.object(ar, "screen_check", side_effect=OSError("fence mount order")):
+            self.r.last.clear()
+            self.assertTrue((await self.r.press("codex", "approval"))["ok"])       # its login was saved by the run before
+            await self.run_out()
+            said("codex")
+
+    async def test_an_error_before_the_login_was_saved_is_a_failure(self):
+        async def request(_card):
+            raise OSError("no card")
+        self.host.elevate = mock.Mock(request=request)
+        for route in ("login", "paste"):
+            with self.subTest(route=route), mock.patch.object(ar.ClaudeFlow, "start", return_value=SHORT):
+                await self.r.start("claude", route, remote=self.remote)
+                await self.run_out()
+                self.assertEqual((self.row()["last"]["result"], self.row()["last"]["why"]), ("failed", "internal"))
 
     async def test_a_start_that_never_answers_ends_and_never_touches_the_next_run(self):
         go, closed = threading.Event(), []
@@ -435,7 +519,7 @@ class Runs(t258.Base, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(fresh._busy() or fresh.needs_dot())
 
     def test_every_new_reason_has_words(self):
-        for why in ("start_failed", "start_timeout", "bad_link", "verify_timeout", "internal"):
+        for why in ("start_failed", "start_timeout", "bad_link", "verify_timeout", "verify_error", "internal"):
             self.assertNotEqual(ar.WHY["zh"][why], ar.WHY["en"][why])
 
     async def test_the_chat_sheet_gets_the_same_reason(self):

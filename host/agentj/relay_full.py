@@ -7,7 +7,7 @@ Security boundary (ADR-0329-relay-full, closes the six 0304 review findings):
 2. No replay: a child that started is never re-run; failure / timeout / unknown are reported as such (`replay_allowed`
    is always false). Lost IPC after the request was sent is `outcome_unknown`; the CLI never resends it.
 3. Host-bound authority: the CLI sends semantic fields only (control.sock, or elevate.sock inside the fence). serve asks
-   `Host.ask(TOOL, …, grant_info, always_ask, require_passkey)` — TOOL is in uv_list.COMMANDS, so no source or level
+   `Host.ask(TOOL, …, grant_info, require_passkey)` — TOOL is in uv_list.COMMANDS, so no source or level
    skips the card — and spawns only after `_verified`: a paired device's signed allow with fresh UV, the approvals-log record
    for that rid binding the exact tool_input (which carries request_sha256 over channel / cwd / task / model / minutes),
    consumed once per serve.
@@ -541,7 +541,7 @@ def signed_refusal(proof, tool_input: dict, spec: dict) -> str | None:
 
 async def _card(host, tool_input: dict, say) -> dict:
     """Host.ask for the one Face ID card; the CLI hears {"stage": "card"} until it is answered."""
-    ask = asyncio.ensure_future(host.ask(TOOL, tool_input, batch=False, grant_info=True, always_ask=True,
+    ask = asyncio.ensure_future(host.ask(TOOL, tool_input, batch=False, grant_info=True,
                                          require_passkey=True))
     try:
         while True:

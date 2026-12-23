@@ -13,7 +13,7 @@ import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: plac
 const {chromium}=guardPlaywright(await import(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright/index.mjs'));
 const OUT=process.env.P286_OUT||'reports/qa/p286';mkdirSync(OUT,{recursive:true});
 const web=await startWebServer({port:0,relayCsp:'ws://127.0.0.1:*'}), fake=await startFakeHost();
-const browser=await chromium.launch({executablePath:'/usr/bin/chromium',headless:true});
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',headless:true});
 let checks=0;const check=(a,b)=>{assert.ok(a,b);checks++;};
 const R={zh:['第一条回复：部署方案有三步，先备份数据库，再切换流量，最后观察十分钟。','第二条回复：预算还剩百分之四十，下个月要省着用。','第三条回复：测试全部通过，可以合并。'],
          en:['Reply one: the rollout has three steps, back up the database, switch traffic, then watch for ten minutes.','Reply two: forty percent of the budget is left; next month must be lean.','Reply three: all tests passed, ready to merge.']};
@@ -54,7 +54,7 @@ try {
   const w2=await page.$$eval('#qbar .qc',cs=>cs.map(c=>c.getBoundingClientRect().width));
   check(w2.length===2&&Math.abs(w2[0]-w2[1])<=1,'two quotes: halves '+w2.join(','));
   check(!(await page.locator('#qbJump').isVisible()),'the single row gives way to chips');
-  check(await page.$$eval('#qbar .qs',ts=>ts.every(t=>/^\d\d:\d\d · Agent J - Jarvis$/.test(t.textContent))),'two chips: time · Agent');
+  check(await page.$$eval('#qbar .qc .aj-quote-summary',ts=>ts.length===2&&ts.every(t=>/^\d\d:\d\d · Agent J - Jarvis$/.test(t.textContent))),'two chips: time · Agent');
   // the same selection again: no duplicate
   await unselect(page);await select(page,8,14);await page.waitForTimeout(700);check(await nq(page)===2,'same selection twice = one quote');
   // 3 → another card, reached by paging
@@ -82,7 +82,7 @@ try {
   check(g.length===5&&Math.max(...g.map(x=>x.w))-Math.min(...g.map(x=>x.w))<=1,'five equal parts '+g.map(x=>x.w.toFixed(1)).join(','));
   check(g.every((x,i)=>x.x&&(!i||x.l>=g[i-1].r-0.5)),'each chip its own ×, no overlap');
   check(g.some(x=>x.cut)&&g.at(-1).r<=390,'narrow chips cut the words; the strip stays on screen');
-  check(await page.$$eval('#qbar .qs',ts=>ts.every(t=>/^\d\d:\d\d$/.test(t.textContent))),'five chips: each tag = the time');
+  check(await page.$$eval('#qbar .qc .aj-quote-summary',ts=>ts.length===5&&ts.every(t=>/^\d\d:\d\d$/.test(t.textContent))),'five chips: each tag = the time');
   await shot(page,`${lang}-390-5.png`);
   // the words → the full text; 跳到原文 → that card, the excerpt highlighted
   await page.locator('#qbar .qc').nth(2).locator('.qw').click();await page.waitForSelector('#quoteDlg:not([hidden])');
@@ -92,7 +92,7 @@ try {
   await page.waitForFunction(b=>document.getElementById('words').textContent.includes(b),B.slice(0,8));
   check(await page.waitForFunction(b=>{const h=window.CSS&&CSS.highlights&&CSS.highlights.get('aj-quote');return !!h&&[...h][0]?.toString()===b;},B.slice(0,5).trim(),{timeout:2000}).then(()=>true,()=>false),'the excerpt is highlighted on its card');
   // the source tag jumps too
-  await page.locator('#qbar .qc').nth(0).locator('.qs').click();
+  await page.locator('#qbar .qc').nth(0).locator('.aj-quote-summary').click();
   await page.waitForFunction(c=>document.getElementById('words').textContent.includes(c),C.slice(0,8));
   check(true,'the source tag jumps back');
   // × removes one, order kept

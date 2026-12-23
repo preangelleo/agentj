@@ -84,7 +84,7 @@ function release(db) {
 }
 async function kv(mode, fn, again = true) {
   if (storageFailed) {
-    const key = fn({ get: (k) => ({ result: memory.get(k) }), put: (v, k) => { memory.set(k, v); return { result: v }; }, delete: (k) => { memory.delete(k); return { result: undefined }; } });
+    const key = fn({ get: (k) => ({ result: memory.get(k), set onsuccess(f) { f(); } }), put: (v, k) => { memory.set(k, v); return { result: v }; }, delete: (k) => { memory.delete(k); return { result: undefined }; } });
     return key?.result;
   }
   let db;
@@ -130,6 +130,21 @@ export const lastHost = () => hostSeen;
 export const dbGet = (k) => note(k, kv('readonly', (s) => s.get(k)), get);
 export const dbPut = (k, v) => note(k, kv('readwrite', (s) => s.put(v, k)), v);
 export const dbDel = (k) => note(k, kv('readwrite', (s) => s.delete(k)), undefined);
+/** Change the pairing record in ONE transaction: `fn(record)` → the new record, or nothing = leave it. A read, then a separate
+ *  write let an unpair in between be undone: the write put the deleted record back and the next load was paired again (P545).
+ *  → the record as it is afterwards. */
+export async function dbEditHost(fn) {
+  let out, err, wrote = false;
+  try {
+    await kv('readwrite', (s) => {
+      const q = s.get('host');
+      q.onsuccess = () => { try { const v = fn(q.result); if (v) { wrote = true; s.put(v, 'host'); } out = v || q.result; } catch (e) { err = e; } };
+      return q;
+    });
+  } catch (e) { if (wrote) hostSeen = undefined; throw e; }   // nothing written: a failed read keeps the copy, as in dbGet
+  if (err) throw err;
+  return hostSeen = out;
+}
 
 /** P545: the root page's database, only when it exists — a seat's page never creates an empty one (no upgrade = no create). */
 function rootIdb() {
@@ -147,20 +162,37 @@ function rootIdb() {
     r.onblocked = () => { clearTimeout(timer); if (!over) { over = true; rej(new StorageError('blocked')); } };
   });
 }
+/** One transaction on a database of its own connection, bounded like kv(): another tab holding that database, or a browser whose
+ *  storage has stopped answering, ends in a StorageError after OP_MS, never in a wait without end. Closes the connection. */
+function once(db, mode, fn) {
+  return new Promise((res, rej) => {
+    let timer;
+    const end = (f, v) => { clearTimeout(timer); try { db.close(); } catch { /* closed */ } f(v); };
+    try {
+      const tx = db.transaction('kv', mode);
+      timer = setTimeout(() => { end(rej, new StorageError('timeout')); try { tx.abort(); } catch { /* finished */ } }, OP_MS);
+      const out = fn(tx.objectStore('kv'));
+      tx.oncomplete = () => end(res, out && out.value);
+      tx.onerror = tx.onabort = () => end(rej, new StorageError('tx', tx.error));
+    } catch (e) { end(rej, new StorageError('tx', e)); }
+  });
+}
+/** Every [key, value] of a store, for the copies below. */
+function allRecords(st) {
+  const out = { value: [] };
+  st.openCursor().onsuccess = (e) => { const c = e.target.result; if (c) { out.value.push([c.key, c.value]); c.continue(); } };
+  return out;
+}
 /** P545: every record of the root page's database → this seat's own one, as structured clones (the non-extractable keys stay
- *  CryptoKeys; nothing is exported). A copy: the root page keeps its records. Only when this seat has no pairing yet. */
-export async function adoptRootStore() {
+ *  CryptoKeys; nothing is exported). A copy: the root page keeps its records. Only when this seat has no pairing yet.
+ *  Only while it is still the pairing the caller has looked at (`tag`). → the pairing record as copied, or false. */
+export async function adoptRootStore(tag = '') {
   if (DB_NAME === ROOT_DB) return false;
   const from = await rootIdb();
   if (!from) return false;
-  const recs = await new Promise((res, rej) => {
-    const tx = from.transaction('kv', 'readonly'), st = tx.objectStore('kv'), out = [];
-    const q = st.openCursor();
-    q.onsuccess = () => { const c = q.result; if (c) { out.push([c.key, c.value]); c.continue(); } };
-    tx.oncomplete = () => { from.close(); res(out); };
-    tx.onerror = tx.onabort = () => { from.close(); rej(tx.error); };
-  });
-  if (!recs.some(([k, v]) => k === 'host' && v && v.approved)) return false;
+  const recs = await once(from, 'readonly', allRecords);
+  const host = recs.find(([k, v]) => k === 'host' && v && v.approved)?.[1];
+  if (!host || tag && !isTag(host, tag)) return false;
   // Finish an existing initializer before copying, and hold new callers until the copy settles.
   while (devKeyBarrier) await devKeyBarrier;
   let release;
@@ -169,16 +201,16 @@ export async function adoptRootStore() {
   try {
     if (devKeyFlight) await devKeyFlight.catch(() => {});
     const to = await idb();
-    return await new Promise((res, rej) => {
-    const tx = to.transaction('kv', 'readwrite'), st = tx.objectStore('kv');
-    const has = st.get('host');
-    has.onsuccess = () => {
-      if (has.result && has.result.approved) { res(false); return; }   // this seat is paired already: nothing changes
-      for (const [k, v] of recs) st.put(k === 'host' ? { ...v, movedTo: undefined } : v, k);
-    };
-    tx.oncomplete = () => { to.close(); devKey = null; signKp = undefined; localKey = null; hostSeen = undefined; res(true); };
-    tx.onerror = tx.onabort = () => { to.close(); rej(tx.error); };
+    const out = { value: host };
+    await once(to, 'readwrite', (st) => {
+      const has = st.get('host');
+      has.onsuccess = () => {
+        if (has.result && has.result.approved) { out.value = false; return; }   // this seat is paired already: nothing changes
+        for (const [k, v] of recs) st.put(k === 'host' ? { ...v, movedTo: undefined } : v, k);
+      };
     });
+    if (out.value) { devKey = null; signKp = undefined; localKey = null; hostSeen = undefined; }
+    return out.value;
   } finally {
     if (devKeyBarrier === barrier) devKeyBarrier = null;
     release();
@@ -187,65 +219,100 @@ export async function adoptRootStore() {
 /** P550 (P545 × P547): the seat moved to a new host whose channel names another seat id. This seat page's records go to that
  *  seat's own database (a copy, like adoptRootStore: structured clones, the non-extractable keys stay CryptoKeys) with `host`
  *  = the moved record — the same records P547 rewrites in place on the root page. → true copied, false when that seat's page
- *  is paired already (nothing changes there). Only from a seat's page. */
-export async function copyToSeat(seat, host) {
+ *  is paired already (nothing changes there; `over` = the pairing
+ *  the owner unpaired there and that is only not deleted yet, '' = not known, null = none: that record is replaced).
+ *  Only from a seat's page. */
+export async function copyToSeat(seat, host, over = null) {
   const name = ROOT_DB + '@' + seat;
   if (DB_NAME === ROOT_DB || name === DB_NAME || !/^[a-z2-7]{8}$/.test(seat)) throw new Error('seat');
   const from = await idb();
-  const recs = await new Promise((res, rej) => {
-    const tx = from.transaction('kv', 'readonly'), st = tx.objectStore('kv'), out = [];
-    const q = st.openCursor();
-    q.onsuccess = () => { const c = q.result; if (c) { if (c.key !== 'host') out.push([c.key, c.value]); c.continue(); } };
-    tx.oncomplete = () => { from.close(); res(out); };
-    tx.onerror = tx.onabort = () => { from.close(); rej(tx.error); };
-  });
+  const recs = (await once(from, 'readonly', allRecords)).filter(([k]) => k !== 'host');
   const to = await idb(name);
-  return new Promise((res, rej) => {
-    let done = false;
-    const tx = to.transaction('kv', 'readwrite'), st = tx.objectStore('kv');
-    const has = st.get('host');
+  return once(to, 'readwrite', (st) => {
+    const out = { value: false }, has = st.get('host');
     has.onsuccess = () => {
-      if (has.result && has.result.approved) return;
+      const old = has.result, stale = over !== null && old && (!over || isTag(old, over));
+      if (old && old.approved && !stale) return;
+      if (stale) st.clear();
       for (const [k, v] of recs) st.put(v, k);
-      st.put(host, 'host'); done = true;
+      st.put(host, 'host'); out.value = true;
     };
-    tx.oncomplete = () => { to.close(); res(done); };
-    tx.onerror = tx.onabort = () => { to.close(); rej(tx.error); };
+    return out;
   });
+}
+/** The owner unpaired while copyToSeat was at work: that copy goes again — only the very one written (`moving` is its stamp). */
+export async function dropSeatCopy(seat, moving) {
+  const db = await idb(ROOT_DB + '@' + seat);
+  return once(db, 'readwrite', (st) => { const q = st.get('host'); q.onsuccess = () => { if (q.result && q.result.moving === moving) st.clear(); }; });
 }
 /** P545: the root page's record says this pairing now lives on its seat's page (the root page opens that page instead —
- *  one device key, one page talking to the computer). Every other root record stays as it was. */
-export async function markRootMoved(seat) {
+ *  one device key, one page talking to the computer). Every other root record stays as it was. Only while it still is that
+ *  pairing (`tag`). → the record it found, undefined = there is none (the owner unpaired the root page meanwhile). */
+export async function markRootMoved(seat, tag) {
   const db = await rootIdb();
-  if (!db) return;
-  return new Promise((res, rej) => {
-    const tx = db.transaction('kv', 'readwrite'), st = tx.objectStore('kv'), q = st.get('host');
-    q.onsuccess = () => { if (q.result && q.result.approved) st.put({ ...q.result, movedTo: seat }, 'host'); };
-    tx.oncomplete = () => { db.close(); res(); };
-    tx.onerror = tx.onabort = () => { db.close(); rej(tx.error); };
+  if (!db) return undefined;
+  return once(db, 'readwrite', (st) => {
+    const out = { value: undefined }, q = st.get('host');
+    q.onsuccess = () => { const h = out.value = q.result; if (h && h.approved && isTag(h, tag)) st.put({ ...h, movedTo: seat }, 'host'); };
+    return out;
   });
 }
+/** Which pairing a record belongs to: the random number its pairing got (`pn`, kept by every copy) and the start of its channel
+ *  (a move to a new host in place keeps the number). One made before there were numbers: '~', its device key (public half), the
+ *  channel — that tells computers apart, but not a copy from another pairing with the same computer (the device key survives an
+ *  unpair and goes along with a copy). */
+const chan = (h) => String(h.channel).slice(0, 12);
+export const pairingTag = (h) => (h ? (h.pn || '~' + (h.dk || '')) + '~' + chan(h) : '');
+export function isTag(h, tag) {
+  if (!h || !tag) return false;
+  if (h.pn || tag[0] !== '~') return pairingTag(h) === tag;
+  const [, dk, ch] = tag.split('~');
+  return ch === chan(h) && (!dk || !h.dk || dk === h.dk);        // no `dk`: paired before 0.15.1, recorded at its next connection
+}
+/** The pairing this page shows and is connected with — not always the stored one: another tab may have paired anew since. */
+let here = null;
+export const pairingHere = () => here;
+export const setPairingHere = (h) => { here = h || null; };
+const PAIRING_KEYS = ['host', 'draft', 'ihist', 'outbox', 'srch', 'local'];
 /** P545: the seat page that took the root page's pairing over unpaired / was removed: the root's moved copy (record, drafts,
- *  history, queue, search pages and their key) goes too — it can never be used again. The device keys stay. */
-export async function dropRootPairing(seat) {
+ *  history, queue, search pages and their key) goes too — it can never be used again. The device keys stay.
+ *  Its copy = marked movedTo, or with the same pairing number when that mark could not be written (`tag`). A record made before
+ *  there were numbers and not marked is not touched: it may be a pairing the root page made itself. → true = such a one is
+ *  there. Rejects when it could not be done in time. */
+export async function dropRootPairing(seat, tag = '') {
+  if (storageFailed) return false;                    // this browser keeps nothing: there is no copy
   const db = await rootIdb();
-  if (!db) return;
-  return new Promise((res, rej) => {
-    const tx = db.transaction('kv', 'readwrite'), st = tx.objectStore('kv'), q = st.get('host');
-    q.onsuccess = () => { if (q.result && q.result.movedTo === seat) for (const k of ['host', 'draft', 'ihist', 'outbox', 'srch', 'local']) st.delete(k); };
-    tx.oncomplete = () => { db.close(); res(); };
-    tx.onerror = tx.onabort = () => { db.close(); rej(tx.error); };
+  if (!db) return false;
+  return once(db, 'readwrite', (st) => {
+    const out = { value: false }, q = st.get('host');
+    q.onsuccess = () => {
+      const h = q.result;
+      if (!h) return;
+      if (h.movedTo === seat || h.pn && isTag(h, tag)) for (const k of PAIRING_KEYS) st.delete(k);
+      else out.value = !!h.approved && !h.pn && isTag(h, tag);
+    };
+    return out;
   });
+}
+/** An unpair, and the next load's new try at one whose delete failed: the record goes only while it is that pairing (`tag`; '' =
+ *  not known). `any` = also one the computer has removed already. → false = another tab has made a new pairing since: that one
+ *  stays, with everything it stored. */
+export async function dropOwnPairing(tag = '', any = false) {
+  let other = null;
+  await kv('readwrite', (s) => { const q = s.get('host'); q.onsuccess = () => {
+    const h = q.result;
+    other = h && h.approved && tag && !isTag(h, tag) ? h : null;
+    if (h && !other && (h.approved || any)) s.delete('host'); }; return q; });
+  if (other) { hostSeen = other; return false; }
+  hostSeen = undefined;
+  if (!await wipeLocal()) throw new StorageError('wipe');
+  return true;
 }
 /** The root page's pairing record, without creating the root database (the root page's own seat routing; a seat's page once). */
 export async function rootHost() {
   const db = await rootIdb();
   if (!db) return undefined;
-  return new Promise((res, rej) => {
-    const tx = db.transaction('kv', 'readonly'), q = tx.objectStore('kv').get('host');
-    tx.oncomplete = () => { db.close(); res(q.result); };
-    tx.onerror = tx.onabort = () => { db.close(); rej(tx.error); };
-  });
+  return once(db, 'readonly', (st) => { const out = { value: undefined }, q = st.get('host'); q.onsuccess = () => { out.value = q.result; }; return out; });
 }
 
 // P122 (root cause of "every open asks for the QR again" on iPhone): WebKit — Safari and every iOS browser — cannot read a
@@ -488,5 +555,17 @@ export async function getSealed(name) { try { return await readSealed(name); } c
 /** Unpair / revoke: the drafts, the input history, the offline queue (0.15.2, outbox.js), the search pages (P188, search.js) and the key that sealed them go. */
 export async function wipeLocal() {
   localKey = null; wipes++;
-  for (const k of ['draft', 'ihist', 'outbox', 'srch', 'forms', 'local']) { try { await dbDel(k); } catch { /* nothing stored */ } }
+  // one transaction: a storage that does not answer costs one OP_MS, not one per record. → false = they may still be there.
+  // Another tab has paired anew since (the stored pairing is not this page's): the records are that one's, they stay
+  const tag = pairingTag(here);
+  try {
+    await kv('readwrite', (s) => {
+      const all = () => { let r; for (const k of ['draft', 'ihist', 'outbox', 'srch', 'forms', 'local']) r = s.delete(k); return r; };
+      if (!tag) return all();
+      const q = s.get('host');
+      q.onsuccess = () => { if (!q.result || !q.result.approved || isTag(q.result, tag)) all(); };
+      return q;
+    });
+    return true;
+  } catch { return false; }
 }

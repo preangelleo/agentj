@@ -17,6 +17,7 @@ import re
 import time
 
 from . import diskq, peer_guard, provenance
+from .state_present import _present
 
 FILE = "reports.json"
 MANDATORY = frozenset(("owner_requested", "decision", "commitment", "blocked", "failed"))
@@ -44,7 +45,7 @@ class Reporter:
     def _read(self):
         # Damaged state must not silently erase deduplication / uncertain receipts.
         p = self.store._p(FILE)
-        if not p.exists():
+        if not _present(p):
             return {"records": {}, "remarks": {}, "sent": []}
         if p.is_symlink() or p.stat().st_size > 4 * 1024 * 1024:
             raise ValueError("report_state_invalid")

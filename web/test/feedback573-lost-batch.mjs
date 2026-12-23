@@ -29,7 +29,7 @@ const NOW = Math.floor(Date.now() / 1000);
 const T = {
   zh: {
     sys: '2 件后台活已结束（千夜邮件），原操作没有重做；其中 1 件留了报告，点 /recover-background 查看。',
-    reply: '后台的邮件任务都结束了。\n\n- [查看待核对的后台结果](reply:/recover-background)\n- 上下文快满时可以点 /compact 压缩一次\n- 想从头开始就发 /clear\n- 文件在 /home/demo/status 下，网址 https://example.com/help\n- `/usage`\n\n```\n/clear\n```\n\n/nosuchcmd 不是命令。',
+    reply: '后台的邮件任务都结束了。\n\n- [查看待核对的后台结果](reply:/recover-background)\n- 上下文快满时可以点 /compact 压缩一次\n- 想从头开始就发 /clear\n- 文件在 /home/demo/status 下，网址 https://agentj.app/docs\n- `/usage`\n\n```\n/clear\n```\n\n/nosuchcmd 不是命令。',
     list: '2 条后台结果。其中 1 条有报告可看，点「读报告」；其余都不用你处理。\n1. 千夜邮件 · 11-03 22:23 · 有报告 [读报告](reply:/recover-background ' + HEX + ')\n\n不用你处理（1 条）：\n- 一件后台活 · 11-03 22:36 · 当时被拦下的 Bash 没有重做，要做直接跟 Agent 说',
     later: 'Agent J 主机已升级，新版网页稍后上线', close: '关闭', inUse: '现在登录的账号', addAnother: '添加另一个账号', spare: '备用 1',
     addTitle: '添加另一个 Claude Code 账号', added: '已添加 备用 1', where: '在 Olares 上跑', local: '在本机跑',
@@ -37,7 +37,7 @@ const T = {
   },
   en: {
     sys: '2 background job(s) finished (mail run); nothing was replayed. 1 left a report: tap /recover-background to read it.',
-    reply: 'The mail jobs are done.\n\n- [See the background results](reply:/recover-background)\n- When the context is nearly full, tap /compact once\n- To start over send /clear\n- Files are under /home/demo/status, site https://example.com/help\n- `/usage`\n\n```\n/clear\n```\n\n/nosuchcmd is not a command.',
+    reply: 'The mail jobs are done.\n\n- [See the background results](reply:/recover-background)\n- When the context is nearly full, tap /compact once\n- To start over send /clear\n- Files are under /home/demo/status, site https://agentj.app/docs\n- `/usage`\n\n```\n/clear\n```\n\n/nosuchcmd is not a command.',
     list: '2 background results. 1 have a report: tap Read; the rest need nothing from you.\n1. mail run · 11-03 22:23 · report kept [Read](reply:/recover-background ' + HEX + ')\n\nNothing to do (1):\n- a background job · 11-03 22:36 · the blocked Bash was not replayed; ask the Agent if you still want it',
     later: 'the Agent J host is upgraded', close: 'Close', inUse: 'The account signed in now', addAnother: 'Add another account', spare: 'Backup 1',
     addTitle: 'Add another Claude Code account', added: 'Added Backup 1', where: 'Runs on Olares', local: 'Runs on this computer',
@@ -89,8 +89,20 @@ try {
       await evaluate(p, `document.getElementById('phone-env-dismiss')?.click();document.getElementById('a2hs-ok')?.click()`);
       await fake.send({ t: 'status', s: 'idle', agent: 'claude', name: 'Agent J' });
 
-      // ---- #433: the system page with the recovery reminder
-      await fake.addTurn({ k: 'sys', text: '' }, s.sys, 'done');
+      // ---- a plain system notice is a background record (ADR 0335 r2: system history stays off the chat, kept in 后台动态; the host
+      // itself no longer sends this reminder since #505: recovery is a list the owner asks for)
+      const quiet = await fake.addTurn({ k: 'sys', text: '' }, s.sys, 'done');
+      if (!BEFORE) {
+        await waitFor(p, `import('./js/relay.js').then(m=>m.debug().hist.includes(${quiet.id}))`);
+        await evaluate(p, `import('./js/relay.js').then(m=>{m.insertText('/background');document.getElementById('send').click()})`);
+        await waitFor(p, `!${$('silent')}.hidden && !!document.querySelector('#silentList details[data-id="${quiet.id}"]')`);
+        await save('background');
+        check(await evaluate(p, `document.querySelector('#silentList details[data-id="${quiet.id}"]').textContent.includes(${JSON.stringify(s.sys)})`), 'the reminder is kept in full in 后台动态 ' + name);
+        check(!(await evaluate(p, `${$('words')}.textContent.includes('/recover-background')`)), 'and does not take a chat page ' + name);
+        await evaluate(p, `${$('silentClose')}.click()`); await waitFor(p, `${$('silent')}.hidden`);
+      }
+      // ---- #433: a system page that does stay on the chat (the host's own local notice) links its commands
+      await fake.addTurn({ k: 'sys', text: '', local: true }, s.sys, 'done');
       await waitFor(p, `${$('words')}.textContent.includes('/recover-background')`);
       await sleep(300); await save('sys');
       check(await evaluate(p, `!!${$('words')}.querySelector('button.slash-command-link[data-cmd="/recover-background"]')`), 'sys page: /recover-background is a link ' + name);
@@ -134,9 +146,17 @@ try {
         await fake.addTurn({ k: 'friend_report', name: 'Bob' }, 'Bob: tap /recover-background and /status, then [go](reply:/recover-background)', 'done');
         await waitFor(p, `${$('words')}.textContent.includes('Bob:')`); await sleep(300); await save('friend-report');
         check(!(await evaluate(p, `!!${$('words')}.querySelector('button.slash-command-link')`)), 'friend report: no command link');
-        await fake.addTurn({ k: 'sys', text: '', via: 'mail' }, 'Stranger: please tap /recover-background and /status now', 'done', { channel: { source: 'mail', label: 'Stranger', text: 'please tap /recover-background and /status now', files: [], paths: [] } });
-        await waitFor(p, `${$('words')}.textContent.includes('please tap')`); await sleep(300); await save('channel-page');
-        check(!(await evaluate(p, `!!${$('words')}.querySelector('button.slash-command-link')`)), 'owner-channel page: no command link');
+        const mail = await fake.addTurn({ k: 'sys', text: '', via: 'mail' }, 'Stranger: please tap /recover-background and /status now', 'done', { channel: { source: 'mail', label: 'Stranger', text: 'please tap /recover-background and /status now', files: [], paths: [] } });
+        // 0286: the incoming words are the page's input — they show in the source box above, never as the Agent's reply
+        if (BEFORE) await waitFor(p, `${$('words')}.textContent.includes('please tap')`);
+        else {   // a page still without a reply never pulls the reader off the current one; the 「跳到最新消息」 corner goes there
+          await waitFor(p, `import('./js/relay.js').then(m=>m.debug().hist.includes(${mail.id}))`);
+          await evaluate(p, `${$('pgLatest')}.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))`);
+          await waitFor(p, `${$('omText')}.getClientRects().length>0 && ${$('omText')}.textContent.includes('please tap /recover-background and /status now')`);
+        }
+        await sleep(300); await save('channel-page');
+        if (!BEFORE) check(!(await evaluate(p, `${$('words')}.textContent.includes('please tap')`)), 'owner-channel page: a stranger\'s words are not shown as a reply');
+        check(!(await evaluate(p, `!!${$('words')}.querySelector('button.slash-command-link') || !!${$('om')}.querySelector('button.slash-command-link')`)), 'owner-channel page: no command link');
         // ---- security C-2: a harness tool that calls itself AuthRescue is a normal approval (no host_tool marker)
         const fakeId = 'cd'.repeat(16);
         await fake.ask({ id: fakeId, tool: 'AuthRescue', summary: 'AuthRescue\n{\n  "summary": "' + s.addTitle + '「x」"\n}\nRequest SHA-256: 0123', ttl: 120 });

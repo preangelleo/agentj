@@ -9,6 +9,7 @@ import time
 
 from . import accounts, busy_native, cloud, continuation, isolation, preference_values, provenance
 from .approval_material import feedback_pairing_live
+from .state_present import _present
 
 
 def digest(value):
@@ -19,7 +20,7 @@ def digest(value):
 def _seat(host):
     """The account, harness login and paired devices of this host, all read from its own state."""
     link = cloud.read_cloud(host.st)
-    if not link and host.st.cloud_path.exists():
+    if not link and _present(host.st.cloud_path):
         raise ValueError('unreadable link')
     account = (link['api'], link['host_id'], link['tenant']['slug'], link['linked_at']) if link else None
     harness = accounts.load(host.st.root)['harness'].get(host.agent.kind, {})

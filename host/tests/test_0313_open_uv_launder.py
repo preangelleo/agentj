@@ -100,8 +100,7 @@ class UVLaunder(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await task)['behavior'], 'allow')
 
     async def test_ordinary_card_from_external_material_keeps_adr_uv_list(self):
-        task, ask = await self.card(await self.material_child(), tool='SandboxOnce', inp=SANDBOX, batch=False,
-                                    always_ask=True)
+        task, ask = await self.card(await self.material_child(), tool='SandboxOnce', inp=SANDBOX, batch=False)
         source = ask.envelope['source']
         self.assertFalse(ask.require_passkey)
         self.assertTrue(getattr(ask, 'list_model', False))

@@ -11,6 +11,7 @@ from unittest import mock
 from agentj.core import orders, askbridge, native_order
 from agentj.agent import ClaudeAgent
 from agentj.agent_codex import CodexAgent
+from _testtmp import TEST_TMP   # TMPDIR may be unset or too long for AF_UNIX paths
 
 BRIEF = {'goal':'offline','scope':{'write':['result.txt']},'verify':['offline'],'timebox':1,'report':'head'}
 HEAD = '完成：1/1\nready：是\n需要上级：无\nblocked-by: -\nVERDICT: ok — offline native'
@@ -78,7 +79,7 @@ exec(KEEP_HOOKS)
 
 class Native(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
-        self.tmp = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']); self.addCleanup(self.tmp.cleanup)
+        self.tmp = tempfile.TemporaryDirectory(dir=TEST_TMP); self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name); self.project=self.root/'project'; self.project.mkdir()
         self.state=self.root/'state'; self.asked=[]
         # 0342 (b3fa50c0fb): production order launch / resume refuse with pending_owner_decision (pinned by

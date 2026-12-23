@@ -88,7 +88,8 @@ class OfflineClosure(unittest.TestCase):
 
     def test_unknown_tools_stay_unknown(self):
         from agentj import policy_registry
-        self.assertIsNone(policy_registry.tool_action(learn.TOOL))
+        self.assertEqual(policy_registry.tool_action(learn.TOOL), 'settings.write')   # an ordinary host request
+        self.assertIsNone(policy_registry.tool_action('unregistered-fixture'))
         self.assertEqual(policy_registry.decision('main', 'unregistered-fixture'), 'deny')
 
 

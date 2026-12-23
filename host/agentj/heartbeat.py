@@ -868,7 +868,7 @@ class Heartbeat:
             return self.status()
         if op == "avatar_log":
             from .avatar_log import snapshot
-            return snapshot(self.host, req.get("since"))
+            return await asyncio.to_thread(snapshot, self.host, req.get("since"))   # redacts every kept record
         if op == "prompt_show":
             got = read_prompt()
             return {"ok": True, "path": shown(prompt_path()), "text": got[0] if got else "", "sha": got[1] if got else None}

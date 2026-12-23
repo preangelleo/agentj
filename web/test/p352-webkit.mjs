@@ -133,9 +133,13 @@ try {
     await press('#elev-hide');
     assert.ok(calls.some((x) => x.op === 'set' && x.name === 'MY_SERVICE_TOKEN'));
     await press('#keys-add');
+    // DESIGN_TOKENS #556: Esc puts the notice on screen away first (「已收起，没有拒绝…」 stays 3 s after 收起), then the form, then the page.
+    const noticeGone = () => p.waitForFunction(() => !document.querySelector('#toast.on, #notice-fifo.on'), null, { timeout: 15000 });
+    await noticeGone();
     await p.keyboard.press('Escape'); await p.waitForTimeout(200);
     assert.ok(await p.evaluate(() => document.querySelector('.kadd').hidden && document.body.dataset.view === 'models'));
     await p.evaluate(() => document.activeElement?.blur());
+    await noticeGone();
     await p.keyboard.press('Escape'); await p.waitForTimeout(300);
     assert.notEqual(await p.evaluate(() => document.body.dataset.view), 'models');
   });

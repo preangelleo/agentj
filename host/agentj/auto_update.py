@@ -21,6 +21,7 @@ import time
 import urllib.error
 import urllib.request
 from . import __version__, activity, controls, minisign, preferences, update, release_notes
+from .state_present import _present
 
 RECORD = 'auto-update.json'
 JOB = 'auto-update-job.json'
@@ -1944,7 +1945,11 @@ def run(st, *, check_fn=update.check, cache=cached_wheel, runner=quiet, restart=
             'installed': 'verify'}.get(job.get('phase'), 'install'))
         if job.get('phase') in ('installing','installed','rollback'):
             # Owner-local fallback only after installation was attempted; never imply a rollback before it.
-            if job.get('old') and not any((st.root/n).exists() for n in ('credential_revocations.json','security_rotation.json')):
+            try:
+                journaled = any([_present(st.root/n) for n in ('credential_revocations.json','security_rotation.json')])
+            except OSError:
+                journaled = True      # cannot see them
+            if job.get('old') and not journaled:
                 result['recover'] = ' && '.join(command_line(c) for c in recovery_commands(job['install'], job['old']))
             job['failure'] = reason
             job['diagnostic'] = dict(diag)

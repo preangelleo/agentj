@@ -471,7 +471,13 @@ export async function runP414({ B, web, fake, out = OUT }) {
       await p.send('Emulation.setTouchEmulationEnabled', { enabled: false });
       check(H.closes.length === 0, 'finger drag past the threshold → collapsed ' + tag);
       // Esc and the exit icon collapse; 打开 brings it back
+      // A notice still on screen owns the first Esc outside the PTY (ui.js, pfull-terminal's "outside-program Escape …"): it goes,
+      // the page stays; the next Esc collapses. Raised here so the order never depends on how long an earlier notice lasts.
       await click('term-chip-open'); await waitFor(p, `!${$('term')}.hidden`, 3000);
+      await evaluate(p, `import('./js/ui.js').then((m) => { m.toastOff(); m.toast('P414 notice', 10000); return true; })`);
+      await waitFor(p, `${$('toast')}.classList.contains('on')`, 3000);
+      await key(p, 'Escape'); await sleep(400);
+      check(await pageOpen() && !(await evaluate(p, `${$('toast')}.classList.contains('on')`)), 'the first Esc puts the notice away, the terminal stays ' + tag);
       await key(p, 'Escape');
       await waitFor(p, `${$('term')}.hidden && !${$('term-chip')}.hidden`, 3000);
       await click('term-chip-open'); await waitFor(p, `!${$('term')}.hidden`, 3000);

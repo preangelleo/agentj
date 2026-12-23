@@ -210,7 +210,7 @@ def _retry_display_matches(tool, cwd, inp, summary):
 
 
 async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
-              receipt=None, only=None, host_card=False, settings_session=None, bounded_context=None, harness_permission=False, task_actions=None, task_target=None, native_context=None, settings_context=None, front=None, background=None, order_owner=False, issued=None, origin=None):
+              receipt=None, only=None, host_card=False, settings_session=None, harness_permission=False, task_actions=None, task_target=None, native_context=None, settings_context=None, front=None, background=None, order_owner=False, issued=None, origin=None):
     from . import claude_children, goal_steps
     child_request = claude_children.request(host)
     step_agent = host.agent
@@ -363,7 +363,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         return result
     if uv and not goal_card and not host_card_input(tool, inp) and (zero := approval_level.zero_card(
             host, tool, background=background, settings_context=settings_context, only=only,
-            task_actions=task_actions, bounded_context=bounded_context)):
+            task_actions=task_actions)):
         return await full_access_allow(host, tool, inp, cwd, zero, triggers=triggers,
                                        background=background, state_subject=state_subject, receipt=receipt,
                                        grant_info=grant_info, gone=gone, native_context=native_context,
@@ -373,8 +373,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     # Only concrete Host executors own these historical display/proof strings.
     # Native tool parameters may contain a model-authored summary: always show
     # their actual canonical arguments instead of trusting that field.
-    host_summary = goal_card or (not harness_permission and tool in ('agentj mail workflow-grant','agentj automation grant','agentj hook owner-channel','agentj secret grant','AuthRescue','AgentJBoundedPlan','agentj notify allow',
-                                                 'agentj google youtube upload')
+    host_summary = goal_card or (not harness_permission and tool in ('agentj mail workflow-grant','agentj automation grant','agentj hook owner-channel','agentj secret grant','AuthRescue','agentj notify allow')
                     and isinstance(inp.get('summary'),str))
     # Privacy scanning is awaited I/O. Pin the request's real subject before
     # yielding; an old native request cannot bind to the next owner turn.
@@ -393,7 +392,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
     # The claimed MCP socket and exact native tool ID identify one live waiter.
     # An expired card resolves only its own future; this call remains pending.
     renew = (harness_permission and not (host_card or goal_card or goal_step or settings_context
-            or task_actions is not None or bounded_context or retry)
+            or task_actions is not None or retry)
             and type(native_context) is PermissionContext and native_context.wait_id is not None
             and gone is not None and (child_wait or root_wait is not None)
             and only is None and background is None and not grant_info)
@@ -507,8 +506,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         a.state_subject = state_subject
         a.request_gone = gone
         a.list_model = True
-        a.close_intent = bool(harness_permission and not task_actions and not bounded_context
-                              and tool != 'AskUserQuestion')
+        a.close_intent = bool(harness_permission and not task_actions and tool != 'AskUserQuestion')
         a.confirmation_trigger = trigger
         a._list_display_snapshot = summary
         a.display_normalizer = normalizer
@@ -516,14 +514,11 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         a.list_resume_context = resume_context
         a.task_scope = plan_scope
         a.tg_plan_only = task_actions is not None
-        a.bounded_plan = bounded_context
         # 0304 QA scene 3: a host-summary card (host-authored text, verbatim) may carry a host-built one-line front
         # (title / reason, zh + en). Display only: it joins the signed envelope; the details stay the exact summary.
         a.front = ({k: v for k, v in front.items() if k in ('title', 'title_en', 'reason', 'reason_en') and isinstance(v, str)}
                    if (host_summary or (not harness_permission and tool == 'agentj config')
                        or (tool == 'agentj mail send' and inp.get('friend_handoff'))) and isinstance(front, dict) else None)
-        if bounded_context is not None:
-            bounded_context.rid = a.rid
         # A source label never grants authority. Unknown/external labels are retained
         # honestly; the paired signature and (for list entries) fresh UV decide.
         approval_review.bind(host, a, origin=settings_context.origin(origin_summary) if settings_context else request_origin,
@@ -752,22 +747,28 @@ async def full_access_allow(host, tool, inp, cwd, grant, *, triggers, background
 
 
 async def security(host, req):
-    """CLI account unlink consent, bound to the exact current private record hash."""
-    from . import cloud
+    """CLI account unlink consent, bound to who is unlinked and from what (unlink_subject)."""
+    from . import seat_leave, unlink_subject
     if req.get('command') != 'agentj unlink':
         return {'ok':False,'error':'shape'}
-    before = cloud.read_cloud(host.st)
-    target = approval_review.digest(before)
+    before = seat_leave.subject(host.st)
+    subject = unlink_subject.of(host.st, before)
+    target = unlink_subject.digest(subject)
     if req.get('target_sha256') != target:
         return {'ok':False,'error':'target_changed'}
+    # The owner sees on the card that a safety step is left out: the terminal may not be theirs.
+    skip = {'skip_revocation_sync':'不先同步吊销：账户页刚吊销的遥控器可能重新连上 / revocations are not synced first: a remote just '
+            'revoked on the account page may connect again'} if req.get('skip_revocation_sync') is True else {}
     answer = await host.ask('agentj unlink', {'target_sha256':target,
-        'account':str((before or {}).get('tenant',{}).get('slug','unlinked'))}, grant_info=True)
+        'account':str((before or {}).get('tenant',{}).get('slug','unlinked')), **skip}, grant_info=True)
     proof = answer.get('grant_info') or {}
     from . import approval_level
-    allowed = (answer.get('behavior') == 'allow'
+    changed = unlink_subject.changes(subject, unlink_subject.of(host.st, seat_leave.subject(host.st)))
+    if changed and not (answer.get('behavior') == 'deny' and answer.get('reason') == 'device'):   # the owner's own no is said as that
+        return {'ok':False,'error':'target_changed','changed':changed}
+    allowed = (answer.get('behavior') == 'allow' and not changed
                and (proof.get('uv') is True or approval_level.zero_card_proof(host, proof))
                and proof.get('sign_pub') and host.st.sign_key(proof.get('device')) == proof.get('sign_pub')
-               and approval_review.digest(cloud.read_cloud(host.st)) == target
                and not host.stopped() and not host.stopping.is_set())
     return {'ok':bool(allowed),'error':None if allowed else 'uv_or_target_changed'}
 
@@ -828,7 +829,7 @@ def proof(host, ask, device, signing_key, signature):
 
 def bind_resume(host, ask, send, device, signing_key, signature):
     """A Host-created retry Send is an object capability, never a client field."""
-    if (not state_live(host, ask) or not getattr(ask,'list_model',False) or getattr(ask,'bounded_plan',None) is not None
+    if (not state_live(host, ask) or not getattr(ask,'list_model',False)
             or not getattr(ask,'review_event',None) or not signing_key
             or host.st.sign_key(device)!=signing_key or (ask.require_passkey and not ask.uv_ok)):
         return

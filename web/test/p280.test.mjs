@@ -43,7 +43,7 @@ const en=JSON.parse(readFileSync(new URL('../i18n/web.en.json',import.meta.url),
 const get=(d,k)=>k in d?d[k]:k.split('.').reduce((a,p)=>a?.[p],d);
 // The P280 rewrite list (REPORT-280 table); limits = humane.json's (zh 40 chars, en 110).
 const KEYS=['cmd.undoGone','cmd.clearTitle','cmd.clearYes','r.run.clear','r.emptyReady','r.replyPending','r.replyNoEcho',
- 'r.replyCompacting','r.replyStopped','models.changed','r.pill.queued','r.appr.st.timeout','ver.title','ver.body','r.queue.card',
+ 'r.replyCompacting','r.replyStopped','models.changed','r.pill.queued','r.appr.st.timeout','ver.later_line','ver.updated','r.queue.card',
  'r.shared.following.claude','r.shared.following.opencode','r.shared.following','r.say.withdrawn','elev.r.timeout',
  'lt.done.ready','lt.done.enabled','lt.done.cancelled','lt.done.expired'];
 test('the rewritten state lines exist in both languages and stay within two phone lines',()=>{

@@ -2206,7 +2206,8 @@ button.setval.setwide:hover{border-color:var(--text-muted)}
   font:400 calc(13px*var(--fz))/1.45 var(--font-mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:16em;overflow-y:auto;
   -webkit-user-select:text;user-select:text}
 .sout .sout-main{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-top:var(--sp-3)}
-.sout .sout-main .aj-action{flex:var(--aj-action-flex,1 1 40%);min-height:var(--aj-action-min-height,48px);margin-top:var(--aj-action-margin-top,0)}
+.sout .sout-main .aj-action{flex:var(--aj-action-flex,1 1 40%);min-height:var(--aj-action-min-height,48px);margin-top:var(--aj-action-margin-top,0);
+  min-width:var(--aj-action-min-width,fit-content);white-space:var(--aj-action-white-space,normal)}   /* 「在本机设置…（需另一台批准）」 is wider than a phone: it wraps inside the card */
 /* #577 aj-icon-action: independent equal initial contract. */
 .sout .sout-main .aj-icon-action{flex:var(--aj-icon-action-flex,1 1 40%);min-height:var(--aj-icon-action-min-height,48px);margin-top:var(--aj-icon-action-margin-top,0)}
 
@@ -3618,7 +3619,7 @@ code[data-cc],pre[data-cc],[data-cc-field],.cc-in{cursor:copy}
 .sout:not(.sout-full) .sout-value{position:relative}
 /* P555: outside full screen the bar holds only the ⛶ icon, sitting inside the content box's top-right corner */
 .sout:not(.sout-full) .sout-preview-bar{position:absolute;top:0;right:0;background:none}
-.sout:not(.sout-full) .sout-content pre{padding-right:44px}
+.sout:not(.sout-full) .sout-content pre{padding-right:44px;min-height:44px;box-sizing:border-box}   /* a one-line value is still as tall as the ⛶ icon it holds */
 .sout:not(.sout-full) .sout-content.words{padding-right:44px}
 
 .sout-expand{width:44px;height:44px;font-size:18px}
@@ -3720,7 +3721,12 @@ body:is([data-view="mem"],[data-view="act"],[data-view="tasks"],[data-view="mode
    label; tapped → that one stays marked, the group greys out with 「已回复：…」. #tags = .fp-link's underline, dotted (a search, not a page). */
 .words .rbtn{display:inline-flex;align-items:center;justify-content:center;gap:.4em;text-align:center;min-height:44px;margin:var(--sp-2) var(--space-control) var(--sp-2) 0;padding:.3em 20px;
   border:0;border-radius:999px;background:#2c2b26;color:#faf9f5;
-  font:600 .92em/1.3 var(--font-body);letter-spacing:.02em;cursor:pointer;vertical-align:baseline;touch-action:manipulation}
+  font:600 .92em/1.3 var(--font-body);line-height:round(1.3em,2px);
+  letter-spacing:.02em;cursor:pointer;vertical-align:baseline;touch-action:manipulation}
+/* #126: whole pixels inside the pill (even line, padding, row gap), so the words' room above and below is the same on every engine: a
+   fractional half-leading or half pixel of free space is floored by one and rounded by another, 1-2 px off at the large type size. */
+.words .rbtn{padding-block:round(.3em,1px);row-gap:round(.4em,1px)}
+.words .rbtn:has(>.rbtn-say){padding-bottom:calc(round(.3em,1px) + 1px)}   /* the smaller second row leaves less room under its baseline */
 .words .rbtn.setting-action{position:relative;overflow:hidden;box-sizing:border-box;inline-size:min(100%,15.5em);height:max(48px,2.9em);padding:0 .9em;line-height:1.15;vertical-align:middle;opacity:1;font-weight:700;font-size:1em}
 .words .setting-action-copy{position:relative;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .words .setting-action-mark{display:inline-block;width:1.35em;height:1.35em;margin-inline-end:.5em;vertical-align:-.3em}
@@ -3734,7 +3740,7 @@ body:is([data-view="mem"],[data-view="act"],[data-view="tasks"],[data-view="mode
 @media (prefers-reduced-motion:reduce){.words .setting-action[data-action-state="busy"]:not([data-known]) .setting-action-fill{inline-size:100%;background:color-mix(in srgb,var(--c-shield) 45%,var(--c-noir));animation:none}.words .setting-action[data-known] .setting-action-fill{transition:none}}
 .words .rbtn:active{background:#141414}
 .words .rbtn:focus-visible{outline:2px solid currentColor;outline-offset:2px}
-.words .rbtn .rbtn-say{font-weight:400;font-size:.8em;opacity:.7}
+.words .rbtn .rbtn-say{font-weight:400;font-size:.8em;line-height:1.3;line-height:round(1.3em,1px);opacity:.7}
 .words .rbtn.rb-off{opacity:var(--aj-reply-action-sprite-off-opacity,.6);cursor:var(--aj-reply-action-sprite-off-cursor,default)}
 .words .rbtn.rb-picked{opacity:var(--aj-reply-action-sprite-picked-opacity,1);background:var(--aj-reply-action-sprite-picked-background,#141414)}
 .words .rb-note{display:var(--aj-reply-action-sprite-note-display,inline-block);margin:var(--aj-reply-action-sprite-note-margin,.2em 0);font-size:var(--aj-reply-action-sprite-note-font-size,.82em);color:var(--aj-reply-action-sprite-note-color,var(--ink-soft))}

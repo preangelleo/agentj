@@ -83,6 +83,22 @@ export function ownerInput(p){
   // Channel kind alone also describes visitors, so it is insufficient.
   return s.k==='phone' || s.k==='host';
 }
+/** A chat page that counts as the owner speaking (it cuts a running reply card, or answers a reply's buttons), by the page's
+    kind: hosts before 0332 and pictures drawn in a channel carry no role. Other people write in Telegram and mail too: there a
+    page with a role counts only when the owner wrote it — also in a group, where the host adds owner_id — and one without a
+    role not when it came from a group chat (its id is negative). */
+export function ownerPage(p){
+  const s=p?.source;
+  if (!s || !OWNER_KINDS.has(s.k)) return false;
+  if (s.k!=='telegram' && s.k!=='email') return true;
+  if (typeof s.source_role==='string') return s.source_role==='owner' || s.k==='telegram' && s.owner_id===true;
+  return !(s.k==='telegram' && /^telegram:-/.test(s.dev || ''));
+}
+/** What the owner wrote on such a page: the host puts one source line 【…】 before a group message. */
+export function ownerWords(p){
+  const s=p?.source, text=typeof s?.text==='string' ? s.text : '';
+  return (s?.owner_id===true ? text.replace(/^【[^\n]*】\n/, '') : text).trim();
+}
 // 0378: the one place that reads the host's markers for an owner message that left the queue without a normal run.
 // 'dropped' = the owner removed it (queue_drop), nothing was sent; 'undelivered' = the main session restarted before
 // taking it; 'unconfirmed' = removed from the queue while a copy may still run. The last two carry the host's own words

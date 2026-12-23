@@ -1,5 +1,6 @@
 """Isolated Host/UDS and real paired software authenticator; fake active Codex facts."""
 import _hermetic  # noqa
+import _ctl_sock
 import asyncio
 import importlib.util
 import json
@@ -84,7 +85,7 @@ async def main():
                 await host._app(session,answer)
                 ask=host.asks.get(card['id'])         # refused answer: end the wait now, do not race an expiry
                 if ask is not None and not ask.fut.done():ask.fut.set_result(('deny',None,None,None))
-    server=await asyncio.start_unix_server(host.on_ctl,path=str(st.sock_path));watcher=asyncio.create_task(answers())
+    server=await _ctl_sock.bind(host.on_ctl,st.sock_path);watcher=asyncio.create_task(answers())
     print('READY',flush=True)
     try:await server.serve_forever()
     finally:watcher.cancel();await diskq.aflush()

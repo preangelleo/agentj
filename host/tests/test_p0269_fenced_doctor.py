@@ -133,6 +133,41 @@ class FencedDoctor(_Base):
         self.assertIn("state", update.upgrade_blockers(rows)[0])
 
 
+    def test_unfenced_denial_is_a_permission_fault_on_every_python(self):
+        """Python 3.14's Path.exists() answers False where 3.13 raised: the state row said 「没初始化」 with the hint
+        `agentj init`, and that init then ran. Simulated here so that the case is red on any Python without the fix."""
+        def exists(p, **kw):
+            return os.path.exists(p)
+        with self.fenced(False), patch.object(pathlib.Path, "exists", exists), denied(self.st.root):
+            with self.assertRaises(PermissionError):
+                self.st.exists()
+            row = doctor.check_state(self.st)
+        self.assertEqual(row["status"], "fail")
+        self.assertIn("chmod", row["hint"])
+        self.assertNotIn("init", row["hint"])
+
+    def test_init_never_replaces_an_identity_it_cannot_see(self):
+        def exists(p, **kw):
+            return os.path.exists(p)
+        before = self.st.ed25519_path.read_bytes(), self.st.x25519_path.read_bytes()
+        real = os.stat
+
+        def stat(p, *a, **k):              # the directory lost its x bit: names inside it cannot be looked up
+            if not isinstance(p, int) and os.path.dirname(os.path.abspath(os.fsdecode(p))) == str(self.st.root):
+                raise PermissionError(errno.EACCES, "Permission denied", os.fsdecode(p))
+            return real(p, *a, **k)
+        with self.fenced(False), patch.object(pathlib.Path, "exists", exists), patch.object(os, "stat", stat):
+            with self.assertRaises(PermissionError):
+                self.st.init(relay="ws://127.0.0.1:1")
+        self.assertEqual((self.st.ed25519_path.read_bytes(), self.st.x25519_path.read_bytes()), before)
+
+    def test_absent_state_is_still_not_initialised(self):
+        gone = State(pathlib.Path(self.tmp.name) / "nothing-here")
+        with self.fenced(False):
+            self.assertFalse(gone.exists())
+            self.assertEqual(doctor.check_state(gone)["hint"], "agentj init")
+
+
 class Runner:
     """The new CLI: `--version` answers the target; `doctor --json` crashes (a traceback on stderr, rc 1)."""
     def __init__(self, doctor_rc=1, doctor_out=""):

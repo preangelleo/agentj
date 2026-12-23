@@ -488,6 +488,29 @@ def current(host):
     return row if type(row) is _Frame and row.host is host and row.live() else None
 
 
+def starter(host):
+    """Who sent this control request, for records only — never a decision: `terminal`, `web_terminal`, `local` (no terminal),
+    `agent:<kind>:<role>` = the turn the Agent is in now, plus `:unverified` when this process is not proven to be part of
+    that turn, or `unknown`. Never `phone:` / `account:` (those mean a signed enable, tasks.Scheduler.request)."""
+    from . import ctl_auth
+    row = _CURRENT.get()
+    if type(row) is not _Frame or row.host is not host or type(row.pid) is not int:
+        return 'unknown'
+    try:
+        if row.kind == 'terminal':
+            return 'terminal'
+        if ctl_auth.from_web_terminal(row.pid):
+            return 'web_terminal'
+        why = ctl_auth.refusal(row.pid, os.getpid(), host._agent_pids())
+        if why != 'agent':
+            return 'local' if why is None else 'unknown'
+        task = getattr(host, 'task_label', None)
+        source = {'kind': 'scheduled_task', 'role': 'task'} if task else provenance.turn_source(host.agent)
+        return f"agent:{source.get('kind')}:{source.get('role')}" + ('' if not task and row.check() else ':unverified')
+    except Exception:  # noqa: BLE001 — a record never stops the command
+        return 'unknown'
+
+
 def terminal_request(host):
     """Return the existing terminal frame's liveness check, scoped to this request."""
     row = _CURRENT.get()
@@ -535,7 +558,7 @@ def ordinary(host, tool, inp):
     """Read current transport intent only; never emit a signature or capability."""
     from . import policy_registry, uv_list
     cwd = (getattr(host, 'agent_cfg', None) or {}).get('dir')
-    if (tool not in policy_registry.HOST_TOOLS or tool in ('AskUserQuestion', 'SandboxOnce', 'AuthRescue', 'AgentJBoundedPlan')
+    if (tool not in policy_registry.HOST_TOOLS or tool in ('AskUserQuestion', 'SandboxOnce', 'AuthRescue')
             or uv_list.required(tool, inp, cwd=cwd, env=uv_list.host_environment(host))):
         return {'behavior': 'deny', 'reason': 'not_ordinary_application'}
     if not allowed(host) and not _completed_reply_allowed(host, tool, inp):

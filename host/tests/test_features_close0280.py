@@ -7,9 +7,10 @@ import socket
 import tempfile
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
-from agentj import approvals, forms, learn, provenance, serve, uploads, wire
+from agentj import application_ingress, forms, learn, provenance, serve, uploads, wire
 from test_l1 import Phone, _owner_host, _ready, _state
 
 SKILL = '---\nname: fixture-skill\ndescription: Synthetic local practice\n---\nUse synthetic fixtures.\n'
@@ -62,33 +63,24 @@ class HostClosure(unittest.IsolatedAsyncioTestCase):
         from agentj import diskq
         await diskq.aflush()
 
-    async def proposal(self):
+    async def proposal(self, during=None, live=lambda: True):
+        """`agentj learn draft` + `propose` as the socket runs them; `during` lands after the host's check, before the write."""
         d = await self.h.learner.handle({'t': 'learn_draft'})
         self.assertEqual(d['result'], 'draft', d)
         self.src = pathlib.Path(d['skill_dir']) / 'SKILL.md'
         self.src.write_text(SKILL)
-        task = asyncio.create_task(self.h.learner.handle({'t': 'learn_propose', 'id': d['id'], 'name': 'fixture-skill'}))
-        deadline = time.monotonic() + 2
-        while not any(o['t'] == 'ask' for _, o in self.sent):
-            if task.done():
-                self.fail(str(await task))
-            self.assertLess(time.monotonic(), deadline)
-            await asyncio.sleep(.005)
-        card = next(o for _, o in self.sent if o['t'] == 'ask')
-        self.assertIn('Use synthetic fixtures.', card['summary'])
-        self.assertIn('Proposal SHA-256:', card['summary'])
-        # UV list (chairman-approved, 230e3d150f; .jarvis/REPORT-uv-list-diff-review.md: 「保存普通技能agentj learn …
-        # 不在UV清单 … 保留普通tap」): the learn proposal stays an explicit card (approval_offlist.CARD_LIST) answered by
-        # a signed tap from the paired remote, with no Face ID challenge.
-        self.assertIn(learn.TOOL, __import__('agentj.approval_offlist').approval_offlist.CARD_LIST)
-        self.assertNotIn('passkey_required', card)
-        self.assertNotIn('fa_ch', card)
+        ask = self.h.ask
 
-        self.assertEqual(self.h.asks[card['id']].digest, approvals.shown_digest(learn.TOOL, card['summary']))
-        return task, card
-
-    async def answer(self, card, obj=None):
-        await self.h._app(self.s, obj or self.phone.answer(card, True))
+        async def asked(*args, **kw):
+            result = await ask(*args, **kw)
+            if during:
+                during()
+            return result
+        with mock.patch.object(self.h, 'ask', asked), \
+                application_ingress._enter(self.h, SimpleNamespace(is_closing=lambda: False), b'', live, 'native'):
+            result = await self.h.learner.handle({'t': 'learn_propose', 'id': d['id'], 'name': 'fixture-skill'})
+        self.assertFalse(any(o['t'] == 'ask' for _, o in self.sent))
+        return result
 
     async def test_voice_config_runtime_and_free_phone_do_not_invoke_engines(self):
         from agentj import preferences, spoken, voice
@@ -105,25 +97,14 @@ class HostClosure(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(preferences.get(declared, 'voice.tts.app_id'), 'fixture-app')
         self.assertEqual(preferences.SCHEMA['voice.tts.spoken']['apply'], 'hot')
 
-    async def test_actual_signed_uv_installs_exact_bytes(self):
-        task, card = await self.proposal()
-        await self.answer(card)
-        result = await task
+    async def test_owner_proposal_installs_exact_bytes_without_a_card(self):
+        result = await self.proposal()
         self.assertEqual(result['result'], 'applied', result)
         self.assertEqual((self.skillroot / 'fixture-skill/SKILL.md').read_text(), SKILL)
 
-    async def test_full_access_still_requires_real_signed_uv(self):
-        from agentj import approval_level
-        with mock.patch.object(approval_level, 'level', return_value='harness'):
-            task, card = await self.proposal()
-            self.assertFalse(task.done())
-            await self.answer(card)
-            self.assertEqual((await task)['result'], 'applied')
-
-    async def test_names_and_serialized_card_cannot_register(self):
-        for kw in ({}, {'_learn_proposal': {}}, {'_learn_proposal': object()}):
-            result = await self.h.ask(learn.TOOL, {'learn': 'abcdefghijkm', 'card': SKILL}, **kw)
-            self.assertEqual(result['behavior'], 'deny')
+    async def test_a_bare_name_is_refused_and_an_offlist_name_opens_no_card(self):
+        result = await self.h.ask(learn.TOOL, {'learn': 'abcdefghijkm'})       # no live request frame
+        self.assertEqual((result['behavior'], result['reason']), ('deny', 'application_ingress_unverified'))
         # ADR-0307-offlist (b50c9a8eeb, chairman 11-08/11-10; documentation/ARCHITECTURE.md): a name off the card list
         # never opens a card from any source; an owner-turn request is answered card-free by the off-list decision
         # ("owner / host trust → allow") and audited with approval_card_shown=False.
@@ -133,72 +114,44 @@ class HostClosure(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(o['t'] == 'ask' for _, o in self.sent))
 
 
-    async def test_missing_signature_and_wrong_device_do_not_answer(self):
-        task, card = await self.proposal()
-        await self.answer(card, {'t': 'answer', 'id': card['id'], 'ok': True})
-        other = Phone(self.st, with_passkey=True)
-        _ready(self.h, other, cid=12)
-        wrong = other.answer(card, True)
-        await self.answer(card, wrong)  # genuine signature, bound to another device
-        self.assertFalse(task.done())
-        await self.answer(card, self.phone.answer(card, False))
-        self.assertEqual((await task)['result'], 'declined')
+    async def test_a_dead_request_does_not_write(self):
+        self.assertEqual((await self.proposal(live=lambda: False))['why'], 'application_ingress_unverified')
         self.assertFalse((self.skillroot / 'fixture-skill').exists())
-
-    async def test_valid_signature_without_uv_does_not_write(self):
-        # Name kept from the pre-0.30.0 Face ID card. The chairman-approved UV list (230e3d150f,
-        # .jarvis/REPORT-uv-list-diff-review.md: 「保存普通技能agentj learn … 不在UV清单 … 保留普通tap，不伪造UV证明」)
-        # made the learn proposal a signed tap: no Face ID challenge is offered, and the paired remote's valid
-        # signature over the shown card alone installs exactly the reviewed bytes; nothing is written before it.
-        task, card = await self.proposal()
-        answer = self.phone.answer(card, True)
-        self.assertNotIn('fa', answer)
-        self.assertFalse(task.done())
-        self.assertFalse((self.skillroot / 'fixture-skill').exists())
-        await self.answer(card, answer)
-        self.assertEqual((await task)['result'], 'applied')
-        self.assertEqual((self.skillroot / 'fixture-skill/SKILL.md').read_text(), SKILL)
-
 
     async def test_replaced_target_same_bytes_refused(self):
         dest = self.skillroot / 'fixture-skill'
         dest.mkdir()
         (dest / 'SKILL.md').write_text(SKILL + 'Old version.\n')
-        task, card = await self.proposal()
-        replacement = dest / 'replacement'
-        replacement.write_text(SKILL + 'Old version.\n')
-        replacement.replace(dest / 'SKILL.md')
-        await self.answer(card)
-        self.assertEqual((await task)['result'], 'failed')
+
+        def replace():
+            replacement = dest / 'replacement'
+            replacement.write_text(SKILL + 'Old version.\n')
+            replacement.replace(dest / 'SKILL.md')
+        self.assertEqual((await self.proposal(replace))['result'], 'failed')
         self.assertEqual((dest / 'SKILL.md').read_text(), SKILL + 'Old version.\n')
 
-    async def test_changed_staging_after_signed_review_refused(self):
-        task, card = await self.proposal()
-        self.src.write_text(SKILL + 'Changed after review.\n')
-        await self.answer(card)
-        self.assertEqual((await task)['result'], 'failed')
+    async def test_changed_staging_after_the_check_refused(self):
+        result = await self.proposal(lambda: self.src.write_text(SKILL + 'Changed after the check.\n'))
+        self.assertEqual(result['result'], 'failed')
         self.assertFalse((self.skillroot / 'fixture-skill').exists())
 
-    async def test_target_symlink_after_review_refused(self):
-        task, card = await self.proposal()
+    async def test_target_symlink_after_the_check_refused(self):
         outside = self.root / 'other'
         outside.mkdir()
-        (self.skillroot / 'fixture-skill').symlink_to(outside, target_is_directory=True)
-        await self.answer(card)
-        self.assertEqual((await task)['result'], 'failed')
+        result = await self.proposal(lambda: (self.skillroot / 'fixture-skill').symlink_to(outside, target_is_directory=True))
+        self.assertEqual(result['result'], 'failed')
         self.assertFalse((outside / 'SKILL.md').exists())
 
     async def test_expired_proposal_refused(self):
-        task, card = await self.proposal()
-        self.h.learner.cur['at'] -= learn.DRAFT_TTL
-        await self.answer(card)
-        self.assertEqual((await task)['result'], 'failed')
+        def expire():
+            self.h.learner.cur['at'] -= learn.DRAFT_TTL
+        self.assertEqual((await self.proposal(expire))['result'], 'failed')
+        self.assertFalse((self.skillroot / 'fixture-skill').exists())
 
     async def test_stopped_proposal_never_writes(self):
-        task, card = await self.proposal()
-        with mock.patch.object(self.h, 'stopped', return_value=True):
-            await self.answer(card)
-            self.assertEqual((await task)['result'], 'declined')
+        def stop():
+            self.h.stopped = lambda: True
+        self.assertEqual((await self.proposal(stop))['result'], 'failed')
         self.assertFalse((self.skillroot / 'fixture-skill').exists())
 
     async def form_send(self, raw):
