@@ -325,18 +325,6 @@ class Residuals(Base):
         row = self.host_log("ctl_config_card_done")[-1]
         self.assertEqual((row["result"], row.get("why")), ("deny", "无遥控器在线 / no remote online"))
 
-    def test_parked_rewait_decline_speaks_the_owners_language(self):
-        async def go(lang):
-            self.host.lang = lang
-            fut = asyncio.get_running_loop().create_future()
-            fut.set_result((None, True))                  # a remote answered: declined on the phone
-            a = SimpleNamespace(fut=fut, tool="Bash", summary="s", tool_input={})
-            base = dict(rid="r" + lang, agent="claude", tool="Bash", input_sha256="0" * 64, shown_sha256="0" * 64, cats=[])
-            with mock.patch.object(self.host, "_online_approvers", return_value={"d"}):
-                return (await self.host._parked_rewait(a, base, None, ("k", lang)))["message"]
-        self.assertEqual(asyncio.run(go("en")), "The owner declined this on the phone.")
-        self.assertEqual(asyncio.run(go("zh")), "用户在手机上拒绝了这个操作。")
-
 
 if __name__ == "__main__":
     unittest.main()

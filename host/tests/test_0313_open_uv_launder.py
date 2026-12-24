@@ -1,11 +1,8 @@
-"""0313-open (Jarvis standing decision, regression → fix): a fresh UV never launders external material (CONSTITUTION #537).
+"""The source of a card is shown, never judged (vr-cloud-pickup-source-1224; the 0313-open refusal of external material,
+CONSTITUTION #537, was retired 2026-12-21).
 
-At 7aa5df0687 `Host._answer` refused a v2 allow whose envelope source was unverified / suspicious (`unverified_trigger`).
-9c5ed9badc (ADR-uv-list, merged 230e3d150f) exempted every `list_model` ask from that check — intended for ordinary
-cards ("source labels only shown"), but it also let a paired device's Face ID approve a UV card (UV list / fingerprint
-list) whose source is external material. The restoration is narrow: refused only when the card requires UV AND the
-envelope source carries external-material markers (approval_special.external_material); a verified owner source and a
-heartbeat (suspicious, no material) keep approving; an ordinary non-UV card keeps the ADR-uv-list behaviour.
+A UV card opens only with this request's own signature and fingerprint, whatever its source: external material, the
+verified owner or a heartbeat. The recorded source stays as it was; approving never turns it into the owner's.
 Real Host.ask → list_approval → signed phone answer (test_p541_material fixture); fake HOME only.
 """
 import _hermetic  # noqa: F401,I001
@@ -62,18 +59,21 @@ class UVLaunder(unittest.IsolatedAsyncioTestCase):
         await self.host._app(self.session, self.phone.answer(self.host._ask_msg(ask, self.session), True))
         return [m for _, m in self.sent if m.get('t') == 'answer_refused'][refused:]
 
-    async def test_uv_card_from_external_material_refuses_a_valid_face_id_allow(self):
+    async def test_uv_card_from_external_material_needs_and_accepts_the_owner_face_id(self):
         task, ask = await self.card(await self.material_child())
         source = ask.envelope['source']
         self.assertTrue(ask.require_passkey)
         self.assertEqual((source['channel'], source['role']), ('support', 'external_advice'))
         self.assertTrue(material(source))
-        refusals = await self.allow(ask)
-        self.assertFalse(ask.fut.done(), 'CONSTITUTION #537: a fingerprint never launders the source')
-        self.assertEqual([m['why'] for m in refusals], ['unverified_trigger'])
-        self.assertEqual(refusals[0]['id'], ask.rid)
-        ask.fut.set_result(('deny', None, None, None))
-        self.assertEqual((await task)['behavior'], 'deny')
+        bare = self.phone.answer(self.host._ask_msg(ask, self.session), True)
+        bare.pop('fa')
+        await self.host._app(self.session, bare)
+        self.assertFalse(ask.fut.done(), 'a signature without the fingerprint opens nothing')
+        self.assertEqual(await self.allow(ask), [])
+        self.assertEqual(ask.fut.result()[:2], ('allow', self.phone.did))
+        self.assertTrue(material(ask.envelope['source']), 'the recorded source does not change')
+        self.assertFalse(ask.envelope['source']['verified'])
+        self.assertEqual((await task)['behavior'], 'allow')
 
     async def test_same_uv_card_from_the_verified_owner_resolves(self):
         task, ask = await self.card(self.origin)
@@ -112,21 +112,10 @@ class UVLaunder(unittest.IsolatedAsyncioTestCase):
 
 
 class Predicate(unittest.TestCase):
-    def test_external_material_is_exactly_the_pickup_refusal_clause(self):
+    def test_no_source_predicate_is_left(self):
         from agentj import approval_special
-        owner = {'channel': 'phone', 'verified': True, 'suspicious': False, 'message_id': 3}
-        heartbeat = {'channel': 'heartbeat', 'verified': False, 'suspicious': True, 'message_id': 4}
-        cases = [owner, heartbeat, {'channel': 'unknown', 'message_id': None, 'root_message_id': None,
-                                    'trigger_message_id': None, 'root': {}}]
-        cases += [{**owner, 'role': role} for role in ('unknown_external', 'external_advice', 'owner')]
-        cases += [{**owner, key: 'x'} for key in MARKERS] + [{**owner, key: ''} for key in MARKERS]
-        for src in cases:
-            with self.subTest(src=src):
-                self.assertEqual(approval_special.external_material(src), bool(material(src)))
-                if material(src):          # pickup_source_allowed unchanged: still refuses every material source
-                    self.assertFalse(approval_special.pickup_source_allowed(src))
-        self.assertTrue(approval_special.pickup_source_allowed(owner))
-        self.assertFalse(approval_special.pickup_source_allowed(heartbeat))
+        for name in ('external_material', 'pickup_source_allowed'):
+            self.assertFalse(hasattr(approval_special, name), name)
 
 
 if __name__ == '__main__':

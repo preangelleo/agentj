@@ -670,6 +670,21 @@ def redact(text: str, host: str | None = None, user: str | None = None, paths: b
     return redact_with_report(text, host, user, paths, owner)[0]
 
 
+_CREDENTIAL_KINDS = frozenset([kind for kind, _pat, _repl in _SECRETS] + ["mnemonic"])
+
+
+def names_credential(text: str) -> bool:
+    """A named credential shape is in `text` (a random-looking name alone does not count)."""
+    return bool(_CREDENTIAL_KINDS & redact_with_report(text)[1].keys())
+
+
+def identifier(text: str) -> str:
+    """vr-cloud-quota-owner-1224: an id is looked up by its exact characters, so one that merely looks like a phone number
+    stays as it is; an id shaped like a credential is still redacted."""
+    out, hits = redact_with_report(text)
+    return out if hits.keys() & (_CREDENTIAL_KINDS | {"high_entropy"}) else text
+
+
 def owner_text(text: str, *, mask_access_codes: bool = False) -> str:
     """P194 owner delivery: keep contact details, paths, links and access codes; hide credentials. #439: code is never
     path-rewritten, only this computer's own home becomes ~ (outside code), OpenSSH public keys stay whole.

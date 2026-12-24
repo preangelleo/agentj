@@ -1035,6 +1035,45 @@
       ],
       "declarationSha256": "12b0cdea71afe8d1e56f11c52a2e14bca65cb9a709da625f7fe6cdc3969b4431",
       "reason": "copycode.js bare inline code and control-gestures.js explicitly retain text selection. Only user-select:text!important, -webkit-user-select:text!important, -webkit-touch-callout:default!important; no text/native actor or skin grant."
+    },
+    {
+      "file": "public/controls.css",
+      "selector": ":is(button,[role=\"button\"],a.aj-action,[role=\"toolbar\"],.top,.rmtop,.omtools,.tools,[data-no-select]):where([data-aj-owner=\"aj-account\"],[data-aj-owner=\"aj-action\"],[data-aj-owner=\"aj-approval\"],[data-aj-owner=\"aj-attachment\"],[data-aj-owner=\"aj-auth-card\"],[data-aj-owner=\"aj-bots\"],[data-aj-owner=\"aj-busy\"],[data-aj-owner=\"aj-channel\"],[data-aj-owner=\"aj-choice\"],[data-aj-owner=\"aj-composer\"],[data-aj-owner=\"aj-composer-tool\"],[data-aj-owner=\"aj-contacts\"],[data-aj-owner=\"aj-content\"],[data-aj-owner=\"aj-dialog\"],[data-aj-owner=\"aj-dialog-action\"],[data-aj-owner=\"aj-editor\"],[data-aj-owner=\"aj-file\"],[data-aj-owner=\"aj-friends\"],[data-aj-owner=\"aj-header\"],[data-aj-owner=\"aj-history\"],[data-aj-owner=\"aj-icon-action\"],[data-aj-owner=\"aj-inline-component\"],[data-aj-owner=\"aj-knowledge\"],[data-aj-owner=\"aj-language\"],[data-aj-owner=\"aj-media\"],[data-aj-owner=\"aj-menu\"],[data-aj-owner=\"aj-navigation-action\"],[data-aj-owner=\"aj-notice\"],[data-aj-owner=\"aj-pairing\"],[data-aj-owner=\"aj-palette\"],[data-aj-owner=\"aj-passkey\"],[data-aj-owner=\"aj-prose\"],[data-aj-owner=\"aj-quote\"],[data-aj-owner=\"aj-reader\"],[data-aj-owner=\"aj-recording\"],[data-aj-owner=\"aj-recovery\"],[data-aj-owner=\"aj-remotes\"],[data-aj-owner=\"aj-reply\"],[data-aj-owner=\"aj-reply-action\"],[data-aj-owner=\"aj-rescue\"],[data-aj-owner=\"aj-search\"],[data-aj-owner=\"aj-settings\"],[data-aj-owner=\"aj-settings-control\"],[data-aj-owner=\"aj-setup\"],[data-aj-owner=\"aj-shell\"],[data-aj-owner=\"aj-source\"],[data-aj-owner=\"aj-status\"],[data-aj-owner=\"aj-suggestion\"],[data-aj-owner=\"aj-terminal\"],[data-aj-owner=\"aj-wallet\"],[data-aj-owner=\"aj-wallet-calendar\"],[data-aj-owner=\"aj-wallet-color\"]),\n:is(button,[role=\"button\"],a.aj-action,[role=\"toolbar\"],.top,.rmtop,.omtools,.tools,[data-no-select]):where([data-aj-owner=\"aj-account\"],[data-aj-owner=\"aj-action\"],[data-aj-owner=\"aj-approval\"],[data-aj-owner=\"aj-attachment\"],[data-aj-owner=\"aj-auth-card\"],[data-aj-owner=\"aj-bots\"],[data-aj-owner=\"aj-busy\"],[data-aj-owner=\"aj-channel\"],[data-aj-owner=\"aj-choice\"],[data-aj-owner=\"aj-composer\"],[data-aj-owner=\"aj-composer-tool\"],[data-aj-owner=\"aj-contacts\"],[data-aj-owner=\"aj-content\"],[data-aj-owner=\"aj-dialog\"],[data-aj-owner=\"aj-dialog-action\"],[data-aj-owner=\"aj-editor\"],[data-aj-owner=\"aj-file\"],[data-aj-owner=\"aj-friends\"],[data-aj-owner=\"aj-header\"],[data-aj-owner=\"aj-history\"],[data-aj-owner=\"aj-icon-action\"],[data-aj-owner=\"aj-inline-component\"],[data-aj-owner=\"aj-knowledge\"],[data-aj-owner=\"aj-language\"],[data-aj-owner=\"aj-media\"],[data-aj-owner=\"aj-menu\"],[data-aj-owner=\"aj-navigation-action\"],[data-aj-owner=\"aj-notice\"],[data-aj-owner=\"aj-pairing\"],[data-aj-owner=\"aj-palette\"],[data-aj-owner=\"aj-passkey\"],[data-aj-owner=\"aj-prose\"],[data-aj-owner=\"aj-quote\"],[data-aj-owner=\"aj-reader\"],[data-aj-owner=\"aj-recording\"],[data-aj-owner=\"aj-recovery\"],[data-aj-owner=\"aj-remotes\"],[data-aj-owner=\"aj-reply\"],[data-aj-owner=\"aj-reply-action\"],[data-aj-owner=\"aj-rescue\"],[data-aj-owner=\"aj-search\"],[data-aj-owner=\"aj-settings\"],[data-aj-owner=\"aj-settings-control\"],[data-aj-owner=\"aj-setup\"],[data-aj-owner=\"aj-shell\"],[data-aj-owner=\"aj-source\"],[data-aj-owner=\"aj-status\"],[data-aj-owner=\"aj-suggestion\"],[data-aj-owner=\"aj-terminal\"],[data-aj-owner=\"aj-wallet\"],[data-aj-owner=\"aj-wallet-calendar\"],[data-aj-owner=\"aj-wallet-color\"]) *",
+      "context": [],
+      "occurrence": 0,
+      "role": "technical-selection",
+      "declarations": [
+        {
+          "property": "user-select",
+          "value": "none",
+          "raw": "user-select:none",
+          "start": 0,
+          "end": 16
+        },
+        {
+          "property": "-webkit-user-select",
+          "value": "none",
+          "raw": "-webkit-user-select:none",
+          "start": 17,
+          "end": 41
+        },
+        {
+          "property": "-webkit-touch-callout",
+          "value": "none",
+          "raw": "-webkit-touch-callout:none",
+          "start": 42,
+          "end": 68
+        },
+        {
+          "property": "-webkit-tap-highlight-color",
+          "value": "transparent",
+          "raw": "-webkit-tap-highlight-color:transparent",
+          "start": 69,
+          "end": 108
+        }
+      ],
+      "declarationSha256": "afdeac1ae9fae0b92526581ccc06ef5857e8b1c1d4d1e583aaaa3706eab84f87",
+      "reason": "vr-cloud-web-fast-1224: one rule for the 52 registered owners in place of 52 copies that differed only in the owner name. Only the four selection / callout / tap-highlight properties; no appearance grant."
     }
   ],
   "inertMarkup": {

@@ -15,7 +15,7 @@ const base='d6545fb98',out=process.env.P479_SMOKE?'reports/qa/p479/smoke':'repor
 mkdirSync(out+'/screens',{recursive:true});
 const temp=mkdtempSync(join(tmpdir(),'p479-base-'));
 execFileSync('tar',['-x','-C',temp],{input:execFileSync('git',['archive',base,'web/public'],{maxBuffer:100*1024*1024})});
-const before=await startWebServer({publicDir:join(temp,'web/public')}),after=await startWebServer(),fake=await startFakeHost(),browser=await pw.chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox','--disable-gpu','--disable-lcd-text','--disable-partial-raster']});
+const before=await startWebServer({publicDir:join(temp,'web/public')}),after=await startWebServer(),fake=await startFakeHost(),browser=await pw.chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox','--disable-gpu','--disable-lcd-text','--disable-partial-raster']});
 const raw=path=>execFileSync('magick',[path,'-depth','8','rgb:-'],{maxBuffer:12*1024*1024});
 const epk=generateKeyPairSync('x25519').publicKey.export({format:'jwk'}).x;
 try{for(const width of [390,1280])for(const theme of ['light','dark'])for(const lang of ['zh','en']){

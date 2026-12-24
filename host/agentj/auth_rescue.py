@@ -83,6 +83,7 @@ MARKS = (7, 3, 1)
 RENEW_ROUNDS = 3
 FOREGROUND_TIMEOUT = 65.0             # whole foreground flight, including discovery
 HEALTH_TIMEOUT = 60.0
+MARKER_RETRY = 60                # s between attempts to write the subscription marker of a login that already succeeded
 HEALTH_DELAY = float(os.environ.get("AGENTJ_TEST_AUTH_HEALTH_DELAY") or 600)   # s after serve start before the first one
 ALERT_GAP = 600                      # one phone alert per harness per 10 minutes
 CODE_WAIT = 600                      # the Claude flow keeps its PTY (and PKCE verifier) for 10 minutes
@@ -1429,6 +1430,7 @@ class Rescue:
         self.health_generation = 0
         self.invalid_health = False
         self.claude_task_warning = None
+        self.marker_told = False               # the log already says that a subscription marker is still to be written
         self.pending_login = None              # 0269-login: (hit, monotonic) → the next notice page gets 「重新登录」
         self.mcp_told: set = set()             # 0312: MCP servers this serve process already told the owner about
         self.mcp_ran: set = set()              # 0312: servers a phone flow authorized (→ 「已连上」 on the next connected init)
@@ -1868,7 +1870,7 @@ class Rescue:
         reason = res.get('reason') if isinstance(res, dict) else None
         failure['why'] = {'device':'denied', 'timeout':'expired', 'agent_gone':'expired',
             'no_device':'no_device', 'estop':'estop', 'serve_stop':'serve_stop',
-            'group_source':'source_unavailable', 'unverified_trigger':'source_unavailable',
+            'group_source':'source_unavailable',
             'authority_changed':'session_changed', 'native_context_changed':'session_changed',
             'session_changed':'session_changed', 'passkey_required':'passkey', 'question':'questioned'}.get(reason, 'approval_unavailable')
         if context:
@@ -2047,11 +2049,8 @@ class Rescue:
                 if outcome.get("item"):
                     return self._account_added("claude", outcome["item"])
                 if route == "login":
-                    from .claude_auth import select_subscription
-                    try:
-                        await asyncio.to_thread(select_subscription, self.host.st.root)
-                    except OSError:
-                        return self._end("claude", "failed", "io")
+                    from . import claude_auth
+                    await asyncio.to_thread(claude_auth.due, self.host.st.root)   # recover() writes the marker; it never undoes the login
                 return await self.recover("claude", route=route)
             why = outcome.get("why") or (res.get("why") if res.get("why") == "no_card_source" else
                                          "expired" if res.get("result") in ("expired", "gone") else
@@ -2296,14 +2295,16 @@ class Rescue:
             h = meta.get("health") if isinstance(meta.get("health"), dict) else {}
             h["claude"] = {"at": int(time.time()), "ok": True}
             meta["health"] = h
-            write_meta(self.host.st, meta)
-            # The service token is committed. Keep the process and health in sync even if the marker needs a retry.
-            from .claude_auth import select_subscription
+            # The service token is committed: from here on the login has succeeded, whatever the disk does. The due note goes
+            # first; _settle_subscription clears it once the marker is there, or tries again (recover, loop, a restart).
+            from .claude_auth import DUE, DUE_KEY, select_subscription
+            DUE[self.host.st.root] = meta["claude"]
+            meta[DUE_KEY] = True
             try:
+                write_meta(self.host.st, meta)
                 select_subscription(self.host.st.root)
             except OSError:
-                outcome["why"] = "io"
-                return {"result": "failed", "why": "io"}
+                pass
             outcome["ok"] = True
             return {"result": "saved", "receipt": {"name": "CLAUDE_CODE_OAUTH_TOKEN", "dest": "service env", "length": len(tok),
                                                    "fingerprint": elevate.fingerprint(tok), "verify": "ok"}}
@@ -2355,6 +2356,7 @@ class Rescue:
                 return {"ok": False, "why": "session_changed"}
         if kind == "claude":
             from . import claude_auth
+            await asyncio.to_thread(self._settle_subscription)
             bad = []
             if claude_auth.subscription_selected(self.host.st.root):
                 sources = await asyncio.to_thread(claude_auth.conflict_sources, self.host.st.root, login=route == "login")
@@ -2602,7 +2604,8 @@ class Rescue:
         h[kind] = {"at": int(time.time()), "ok": bool(res.get("ok")), **({"cls": res["cls"]} if res.get("cls") else {}),
                    **({"why": res["why"]} if not res.get("ok") and res.get("why") in HEALTH_WHY else {})}
         meta["health"] = h
-        write_meta(self.host.st, meta)
+        with contextlib.suppress(OSError):       # a note about the result; a full disk must not turn a success into a failure
+            write_meta(self.host.st, meta)
 
     def _credential_stamp(self):
         # Only a memory-local digest. Login files contribute inode/timestamp metadata, never their contents.
@@ -2761,6 +2764,18 @@ class Rescue:
             self.broadcast()
         return out
 
+    def _settle_subscription(self) -> bool:
+        """The marker of a finished subscription login: only the log hears about a failure. → still due."""
+        from . import claude_auth
+        done = claude_auth.settle_subscription(self.host.st)
+        if done is None or done is False and self.marker_told:
+            return done is False
+        if not done or self.marker_told:              # one line when it starts, one when it is over
+            with contextlib.suppress(Exception):
+                self.host.st.log("subscription_marker", status="written" if done else "pending")
+        self.marker_told = not done
+        return not done
+
     async def loop(self, every: float = 3600):
         """Hourly. Reminders and the health check wait for daytime (browser_login's quiet hours): a push at 00:05 helps no
         one, and a day's mark / check is still sent the same day once the morning comes."""
@@ -2768,8 +2783,13 @@ class Rescue:
         started = time.monotonic()
         while True:
             wait = every
+            try:
+                if await asyncio.to_thread(self._settle_subscription):
+                    wait = min(every, MARKER_RETRY)
+            except Exception:  # noqa: BLE001
+                pass
             if quiet():
-                await asyncio.sleep(every)
+                await asyncio.sleep(wait)
                 continue
             try:
                 await asyncio.to_thread(self.daily)
@@ -2782,5 +2802,5 @@ class Rescue:
                 except Exception:  # noqa: BLE001
                     pass
             else:
-                wait = min(every, left + 1)
+                wait = min(wait, left + 1)
             await asyncio.sleep(wait)

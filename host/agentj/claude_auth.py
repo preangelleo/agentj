@@ -1,7 +1,9 @@
 """Shared desktop auth is independent from service auth; never copy shell secrets."""
+import contextlib
 import json
 import os
 import re
+import threading
 from pathlib import Path
 
 from . import harness, service
@@ -45,6 +47,85 @@ def select_subscription(root):
     _write_private(Path(root) / SUBSCRIPTION, b"1\n")
 
 
+# State folder -> the login's auth-rescue record (or None): a subscription login succeeded and its marker (or that record)
+# is not on disk yet. auth-rescue.json carries DUE_KEY for the same thing across a restart.
+DUE = {}
+DUE_KEY = "subscription_due"
+_AT = {}                    # state folder -> (what was due, when the active account had last been switched then)
+_SETTLE = threading.Lock()
+
+
+def _still_due(root):
+    """The caller holds _SETTLE. What `agentj account` in another process has made void by a switch is dropped here."""
+    root = Path(root)                    # as State.root, the key everywhere
+    if root not in DUE:
+        return False
+    from . import accounts
+
+    now, (what, at) = accounts.load(root)["harness"]["claude"].get("switched"), _AT.get(root, (_AT, None))
+    if what is DUE[root] and at != now:
+        DUE.pop(root)
+        return False
+    _AT[root] = DUE[root], now
+    return True
+
+
+def due(root):
+    """A subscription login without a new token has just succeeded."""
+    root = Path(root)
+    with _SETTLE:
+        if not _still_due(root):
+            _AT.pop(root, None)
+            DUE[root] = None
+            _still_due(root)
+
+
+def switched(st, change):
+    """Another account is the active one now, and its switch has kept the subscription choice: what the login before it still
+    had to write is void. change(meta) sets the new account's record in the same step."""
+    from . import auth_rescue
+
+    with _SETTLE:
+        DUE.pop(st.root, None)
+        meta = auth_rescue.read_meta(st)
+        meta.pop(DUE_KEY, None)
+        change(meta)
+        auth_rescue.write_meta(st, meta)
+
+
+def settle_subscription(st):
+    """Write the marker of a login that already succeeded. None: nothing was due; True: written now; False: still due.
+    A failure is not the login's: the choice holds in memory meanwhile and the next call tries again."""
+    from . import auth_rescue
+
+    with _SETTLE:
+        meta = auth_rescue.read_meta(st)
+        if not _still_due(st.root) and not meta.get(DUE_KEY):
+            return None
+        if st.root not in DUE:
+            _AT.pop(st.root, None)
+            DUE[st.root] = None
+            _still_due(st.root)
+        record = DUE[st.root]
+        lost = record is not None and meta.get("claude") != record
+        try:
+            if not (st.root / SUBSCRIPTION).is_file():
+                select_subscription(st.root)
+        except OSError:
+            if lost or not meta.get(DUE_KEY):
+                with contextlib.suppress(OSError):
+                    auth_rescue.write_meta(st, {**meta, **({"claude": record} if lost else {}), DUE_KEY: True})
+            return False
+        if lost or meta.pop(DUE_KEY, None):
+            meta.pop(DUE_KEY, None)
+            try:
+                auth_rescue.write_meta(st, {**meta, **({"claude": record} if lost else {})})
+            except OSError:
+                return False
+        DUE.pop(st.root)
+        return True
+
+
 def subscription_selected(root=None):
     from . import accounts, auth_rescue
     from .state import State
@@ -54,7 +135,7 @@ def subscription_selected(root=None):
     except TypeError:
         return False
     st = State(root)
-    if (st.root / SUBSCRIPTION).is_file():
+    if (st.root / SUBSCRIPTION).is_file() or st.root in DUE or auth_rescue.read_meta(st).get(DUE_KEY):
         return True
     account = accounts.load(st.root)["harness"]["claude"]
     if "subscription" in account:

@@ -74,7 +74,7 @@ export const newSid = () => newId();
 
 /** P286: this computer takes several quotes in one say (`quote_more`, §10.6). */
 export const multiQuote = () => !!(peer.p33 && peer.mq);
-export async function say({ sid, text, att = [], reply_to = null, excerpt = null, more = null, form = null }) {
+export async function say({ sid, text, att = [], reply_to = null, excerpt = null, more = null, form = null, card = null }) {
   const g = gen();
   if (!g) return { ok: false, why: 'offline' };
   text = cleanText(text);
@@ -87,7 +87,8 @@ export async function say({ sid, text, att = [], reply_to = null, excerpt = null
   const m = { t: 'say', sid, text, ts: Date.now() };
   if (att.length) m.att = att.slice(0, 10);
   if (form) m.form = form;                           // P212 (§29): a form's answers (the host re-checks them)
-  if (Number.isInteger(reply_to)) {
+  if (card && peer.cardform1) m.card = card;         // §29.4: a form of a reply; an older host gets its words, quoting the reply
+  else if (Number.isInteger(reply_to)) {
     m.reply_to = reply_to;
     if (typeof excerpt === 'string' && excerpt) m.excerpt = cleanText(excerpt).slice(0, 2000);
     const mq = Array.isArray(more) ? more.filter((q) => q && Number.isInteger(q.id)).slice(0, 4) : [];
@@ -356,13 +357,18 @@ export async function initSign() { signReady = !!(await signKey()); return signR
 
 
 const speechWait = new Map();
-export function speechAudio(id, { shared = false, text, signal, cardKind, trigger, command } = {}) {
+/** onScript: the spoken script the host read (or tried to read) for a reply, when it already had one. */
+export function speechAudio(id, { shared = false, text, signal, cardKind, trigger, command, onScript } = {}) {
   const r=newId(), g=gen();
   if (!g) return Promise.reject(new Error('offline'));
-  return new Promise((resolve,reject)=>{
+  return new Promise((yes,no)=>{
     const timeout = shared && typeof text !== 'string' ? 190000 : 90000;
+    // The connection this request went out on is gone: no answer can come, so do not sit out the timeout.
+    const off = onGenEnd(g, () => { if (speechWait.delete(r)) reject(new Error('offline')); });
+    const settle = done => value => { clearTimeout(timer); off(); done(value); };
+    const resolve = settle(yes), reject = settle(no);
     const timer=setTimeout(()=>{speechWait.delete(r);reject(new Error('timeout'));},timeout);
-    speechWait.set(r,{parts:[],size:0,g,resolve,reject,timer});
+    speechWait.set(r,{parts:[],size:0,g,resolve,reject,timer,onScript});
     // Drop buffered chunks immediately. A late Host frame no longer has a listener.
     signal?.addEventListener('abort', () => {
       clearTimeout(timer);
@@ -392,6 +398,7 @@ function routeSpeech(m) {
     if(m.i!==w.parts.length || typeof m.data!=='string' || m.data.length>32768)return fail();
     try{const bytes=Uint8Array.from(atob(m.data),c=>c.charCodeAt(0));w.size+=bytes.length;if(w.size>8*1024*1024)return fail();w.parts.push(bytes);}catch{return fail();}
   }else{
+    if(typeof m.text==='string'&&m.text.trim())w.onScript?.(m.text.slice(0,8000));
     if(m.ok===false)return fail(['custom_tts','unsafe_text','missing_key','provider_rejected','provider_busy','provider_unavailable','network','busy','not_ready','missing','too_long'].includes(m.why)?m.why:'engine');
     if(!m.ok || m.bytes!==w.size || m.mime!=='audio/wav')return fail();
     clearTimeout(w.timer);speechWait.delete(m.r);w.resolve(new Blob(w.parts,{type:'audio/wav'}));

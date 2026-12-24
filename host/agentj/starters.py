@@ -125,27 +125,3 @@ def status(root):
             state = 'removed'
         out.append({'name': name, 'state': state, 'why': rec.get('why'), 'company': titles['zh']})
     return out
-
-
-def take_announcement(root, lang='zh'):
-    root = Path(root)
-    try:
-        with wz._locked(root):
-            m = wz.read_manifest(root)
-            recs = m.get('starters') or {}
-            names = [n for n in STARTERS if isinstance(recs.get(n), dict) and recs[n].get('state') == 'installed'
-                     and recs[n].get('announced') is False and (root/n).is_dir() and not (root/n).is_symlink()]
-            if not names:
-                return ''
-            for n in names:
-                recs[n]['announced'] = True
-            wz._write_manifest(root, m)
-    except (OSError, wz.WizardError):
-        return ''
-    labels = ', '.join(STARTERS[n]['en' if lang == 'en' else 'zh'] + ' (`' + n + '`)' for n in names)
-    if lang == 'en':
-        return ('Installed plaza examples in your working folder: ' + labels +
-                '. Open Workflows to try one. Tell Agent J: organise my other folders to this spec. '
-                'Delete any example you do not need; it will not return automatically.')
-    return ('已从广场预装示例工作流：' + labels + '。在「工作流」页开始第一步。交给 Agent J：帮我按这个规格整理我的其他文件夹。'
-            '用不上可以删除，不会自动回来。')

@@ -51,17 +51,26 @@ function when(reset) {
 
 const hhmm = (at) => { const d = new Date(at * 1000); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
 
+/** 12-19 14:05 */
+function dayTime(sec) {
+  const at = Number.isFinite(sec) && sec > 0 ? new Date(sec * 1000) : null;
+  return at ? String(at.getMonth() + 1).padStart(2, '0') + '-' + String(at.getDate()).padStart(2, '0') + ' ' + hhmm(sec) : '—';
+}
+/** vr-1224: the main chat and new tasks use different accounts (or the main chat's is not known, and the number is `account`'s). */
+export function usingNote(w) {
+  return w.tasks ? t(w.session ? 'quota.mainOn' : 'quota.mainUnknown', { a: w.session || w.account, b: w.tasks }) : '';
+}
 /** An old reading of the account in use: whose it is, when it was read, and the account this conversation still runs on. */
 export function accountNote(w) {
-  const at = Number.isFinite(w.at) && w.at > 0 ? new Date(w.at * 1000) : null;
-  const day = at ? String(at.getMonth() + 1).padStart(2, '0') + '-' + String(at.getDate()).padStart(2, '0') + ' ' + hhmm(w.at) : '—';
-  const v = { a: w.account, t: day, s: w.session };
-  if (typeof w.session !== 'string') return t('quota.staleAcct', v);
+  const v = { a: w.account, t: dayTime(w.at), s: w.session };
+  if (w.tasks || typeof w.session !== 'string') return t('quota.staleAcct', v);
   return t(w.session ? 'quota.staleSession' : 'quota.staleSessionOther', v);
 }
 
 /** One quota window → its row + (weekly with a known reset) the 「重置周期」 row right under it. */
 export function quotaRows(w, now = Date.now()) {
+  // vr-1224: its week is over — the last number read, said as such, with no bar of its own
+  if (w.passed && !w.expired) return [row(w.label, null, t('quota.passedWait'), '', [...(w.tasks ? [usingNote(w)] : []), t('quota.lastRead', { p: Math.round(w.pct), t: dayTime(w.at) })])];
   const c = w.stale || w.expired ? null : cycle(w.window, w.reset, now, w.at);
   const glow = tier(w.pct, c, { pace: w.window === 'weekly' });
   const sub = [];
@@ -78,6 +87,7 @@ export function quotaRows(w, now = Date.now()) {
   else if (w.stale && w.account) sub.unshift(accountNote(w));
   else if (w.stale) sub.unshift(t('p433.staleWhy'));
   else if (Number.isFinite(w.at) && w.at > 0) sub.push(t('p433.updated', { t: hhmm(w.at) }));
+  if (w.tasks) sub.unshift(usingNote(w));
   const out = [row(w.label, w.pct, null, glow, sub)];
   if (c && w.window === 'weekly') {
     const at = when(w.reset);

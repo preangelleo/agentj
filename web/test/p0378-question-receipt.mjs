@@ -9,7 +9,9 @@ const web = await startWebServer(), host = await startFakeHost(), browser = awai
 const first = '#qs .opt[data-q="0"][data-n="1"]';
 const pending = '#pending541:not([hidden]),#pendTag:not([hidden])';
 const displayed = 'document.body.dataset.sheet==="1"';
-const activeQuestion = title => `${displayed} && document.getElementById("sheetTitle").textContent===${JSON.stringify(title)}`;
+// The sheet title counts the questions; the asked words stand in the card body.
+const activeQuestion = text => `${displayed} && document.getElementById("sheetTitle").textContent==='Answer a question' &&
+  document.querySelector('#qs > p[data-question="0"]')?.textContent===${JSON.stringify(text)}`;
 const ack = id => host.log.filter(frame => frame.t === 'card_receipt' && frame.id === id);
 const phases = id => ack(id).map(frame => frame.phase);
 const card = (id, nonce, extra = {}) => ({

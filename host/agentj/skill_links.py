@@ -143,6 +143,15 @@ def managed(source, target):
         return target.is_dir() and all(installed_logic(target/rel,source/rel) for rel in logic_files(source))
     except (OSError, RuntimeError):return False
 
+def _folder(path):
+    """Create a harness skill folder and its missing parents as 0755. Path.mkdir(parents=True) follows the umask, and under
+    002 the result is group-writable, which `agentj local relink` refuses. A folder that already exists is left as it is."""
+    for part in (*reversed(path.parents),path):
+        if not part.is_dir():
+            try:part.mkdir(mode=0o755)
+            except FileExistsError:
+                if not part.is_dir():raise
+
 def _seed(source,target):
     """Durable local root: package deletion must never delete future user configuration."""
     target.mkdir(mode=0o700)
@@ -212,7 +221,7 @@ def link(name,source,target,replace=False):
         row={**receipt,'source':str(source),'digest':fingerprint(source)}
         if row!=receipt:_save(target.parent,name,row)
         return False
-    target.parent.mkdir(parents=True,exist_ok=True)
+    _folder(target.parent)
     if before=='installed':before='legacy';digest=fingerprint(target)
     if before=='missing':
         _seed(source,target)

@@ -100,7 +100,7 @@ def ready(st, purpose: str) -> bool:
 
 # ------------------------------------------------------------------ files (the Agent's folder only, no keys, no links)
 def open_file(st, workdir, path: str, video: bool):
-    """→ ((fd, name, size, mime), None) or (None, why). Video: any size up to YouTube's limit, typed by its leading bytes;
+    """→ ((fd, name, size, mime, mtime), None) or (None, why). Video: any size up to YouTube's limit, typed by its leading bytes;
     other files: media.Media.check (its caps and secret scan), re-opened no-follow and matched to the checked inode."""
     from . import media as M
     from . import privacy
@@ -151,7 +151,7 @@ def open_file(st, workdir, path: str, video: bool):
     except (ValueError, OSError) as e:
         os.close(fd)
         return None, str(e) if isinstance(e, ValueError) else "gone"
-    return (fd, parts[-1][:255], s.st_size, mime), None
+    return (fd, parts[-1][:255], s.st_size, mime, s.st_mtime_ns), None
 
 
 def _secret(index, *texts) -> bool:
@@ -403,9 +403,10 @@ def _fail(st, purpose, status, rh, doc) -> dict:
 
 def _youtube_upload(st, req: dict, f) -> dict:
     """videos.insert, resumable: POST the metadata → session URL (must be Google's upload host) → PUT the bytes from the
-    fd we opened; after a dropped connection, ask the session how far it got and send the rest (≤ 3 tries)."""
+    fd we opened; after a dropped connection, ask the session how far it got and send the rest (≤ 3 tries).
+    Written to since the check: the rest is not sent, so no video comes of it."""
     from . import google_oauth as go
-    fd, _name, size, mime = f
+    fd, _name, size, mime, mtime = f
     status_ = {"privacyStatus": req.get("privacy") or "private"}     # "made for kids" stays the owner's own answer in Studio
     if req.get("publish_at"):
         status_["publishAt"] = req["publish_at"]
@@ -427,10 +428,14 @@ def _youtube_upload(st, req: dict, f) -> dict:
         hdr = {**auth, "Content-Type": mime, "Content-Length": str(size - done)}
         if done:
             hdr["Content-Range"] = f"bytes {done}-{size - 1}/{size}"
+        data = _Reader(fd, size - done, (size, mtime))
         try:
-            code, headers, raw = go.call("PUT", loc, data=_Reader(fd, size - done), headers=hdr, timeout=600)
+            code, headers, raw = go.call("PUT", loc, data=data, headers=hdr, timeout=600)
         except http.client.IncompleteRead:
             code, headers, raw = -1, {}, b""
+        if data.changed:
+            return {"ok": False, "why": "file_changed", "detail": "The file was written to during the upload, so it was stopped and there is "
+                                                                  "no video. Upload again once the file is finished."}
         if code in (-1, 308, 500, 502, 503, 504):
             # The last data PUT may have committed. A completed upload returns
             # its original result. Only explicit incomplete status permits more bytes.
@@ -474,13 +479,17 @@ def _youtube_upload(st, req: dict, f) -> dict:
 class _Reader:
     """A file-like view of `n` bytes from fd's current offset (urllib streams it; nothing is held in memory)."""
 
-    def __init__(self, fd: int, n: int):
-        self.fd, self.left = fd, n
+    def __init__(self, fd: int, n: int, was: tuple):
+        self.fd, self.left, self.was, self.changed = fd, n, was, False
 
     def read(self, k: int = 1 << 20) -> bytes:
         if self.left <= 0:
             return b""
         b = os.read(self.fd, min(k if k and k > 0 else 1 << 20, self.left, 1 << 20))
+        s = os.fstat(self.fd)
+        if (s.st_size, s.st_mtime_ns) != self.was:       # before these bytes go out: the last piece never does
+            self.changed = True
+            raise OSError("changed")
         self.left -= len(b)
         return b
 

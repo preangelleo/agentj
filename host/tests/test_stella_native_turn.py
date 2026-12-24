@@ -43,7 +43,8 @@ class NativeTurn(unittest.IsolatedAsyncioTestCase):
         a._on_request({'id': 100, 'method': 'item/commandExecution/requestApproval', 'params': {
             'threadId': child, 'turnId': turn, 'command': 'ls /tmp', 'cwd': '/tmp', 'itemId': 'synthetic'}})
         while a.tasks:
-            await asyncio.gather(*list(a.tasks))
+            for t in (await asyncio.wait(a.tasks))[0]:   # gather of finished tasks never yields (3.12+): their clean-up could not run
+                t.result()
         return a._answer.call_args.args[1]['decision']
 
     async def test_first_request_never_assigns_unknown_turn(self):

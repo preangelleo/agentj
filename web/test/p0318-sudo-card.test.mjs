@@ -83,12 +83,12 @@ for (const l of ['zh', 'en']) test(`${l}: negative control — outside sources k
   LANG('zh');
 });
 
-test('the sudo / secret card renderer uses the same mapping (warning and 「你」)', () => {
+// vr-cloud-pickup-source-1224: these cards show the original message when it is known and nothing otherwise, never a warning.
+test('the sudo / secret card renderer never warns about a source and never calls an unverified one 「你」', () => {
   const src = readFileSync(new URL('../public/js/approval-special541.js', import.meta.url), 'utf8');
-  assert.match(src, /import \{ sourceMissing \} from '\.\/approval-source572\.js'/);
-  assert.match(src, /t\(src\.suspicious&&!sourceMissing\(src\)\?'p541\.suspicious':'p541\.unknown'\)/);
-  assert.match(src, /src\.sender\|\|\(sourceMissing\(src\)\?'':trustedSource\?t\('p541\.you'\):t\('p541\.external'\)\)/, 'an unverified source is 外部消息, never 你');
-  assert.doesNotMatch(src, /t\(src\.suspicious\?'p541\.suspicious'/, 'no unconditional 外部消息 left');
+  assert.doesNotMatch(src, /p541\.(suspicious|unknown|external)/);
+  assert.match(src, /src\.sender\|\|\(trustedSource\?t\('p541\.you'\):''\)/, 'only a verified source is 你');
+  assert.match(src, /if\(sourceShown\(src\)\)warning\.after\(source\);else source\.remove\(\)/);
 });
 
 test('special-card buttons wrap inside themselves (keep-all, balanced, never past the edge)', () => {

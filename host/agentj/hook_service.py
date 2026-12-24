@@ -36,7 +36,7 @@ from . import event_inbox, hooks, privacy, provenance, relaydiag, wire
 
 SOCK_NAME = "hooks.sock"
 ENV = "AGENTJ_HOOKS_SOCK"
-TOOL = "AgentJHook"                 # the resident hook's approval card (approval_level.HOST_CARDS: never auto-allowed)
+TOOL = "AgentJHook"                 # a resident hook made or widened: allowed in the owner's own turn, refused elsewhere; no card
 REQ_MAX = 256 * 1024
 WAIT_MAX = 86400
 WAITERS_MAX = 8                     # concurrent `agentj hook wait` per hook
@@ -120,7 +120,7 @@ class HookService:
         self.net_task: asyncio.Task | None = None
         self.server = None
         self.cards: set[asyncio.Task] = set()
-        self.widening: set[str] = set()                           # resident hooks with a widening card open
+        self.widening: set[str] = set()                           # resident hooks being widened, or with a rotate card open
         self.held: collections.deque = collections.deque(maxlen=hooks.HOOKS_MAX)   # (hook id, new secret) not in force yet
         self.asked: collections.deque = collections.deque(maxlen=hooks.HOOKS_MAX)  # (id, secret, request) of hooks not made yet
         self._late: asyncio.Task | None = None                    # saves a revocation the disk refused
@@ -854,7 +854,7 @@ class HookService:
         return {"ok": False, "why": "unknown"}
 
     def _owns(self, h: dict, req: dict) -> bool:
-        """An order may change only the hooks it created; the main Agent / the owner any (resident widening → the card)."""
+        """An order may change only the hooks it created; the main Agent / the owner any (resident widening → the owner's own turn)."""
         oid = req.get("order")
         return not oid or h["created"]["by"] == "order:" + str(oid)
 
@@ -1028,7 +1028,7 @@ class HookService:
             self.log("hook_approved", hook=h["id"][:8], actor=h["approved"]["actor"])
             return {"ok": True, "hook": self.view(h)}
         if widen and h["life"] == "resident":
-            # a resident hook widened (back on, IPs opened, re-routed): the owner's card; on allow every changed field of this
+            # a resident hook widened (back on, IPs opened, re-routed): only in the owner's own turn, no card; every changed field of this
             # command is applied, and only when none of them changed meanwhile (a pause from the phone is never undone silently)
             edit = {k: v for k, v in edit.items() if h.get(k) != v}
             base = {k: h.get(k) for k in edit}
@@ -1570,7 +1570,7 @@ WHY = {
     "quota_hooks": "已有 20 个生效中的 hook，先撤销不用的（agentj hook list · agentj hook revoke <id>）/ 20 live hooks: revoke one first",
     "quota_resident": "常驻 hook 已有 10 个，先撤销不用的 / 10 resident hooks already",
     "no_grant": "这张派单没有建 hook 的授权（或已用完）：请上级在派单时给 grants.hooks / the order has no hooks grant",
-    "resident_needs_owner": "常驻 hook 只能由主人在手机上批准，派单不能建 / resident hooks need the owner's card",
+    "resident_needs_owner": "常驻 hook 只有主人开口才能建，派单不能建 / only the owner's own request makes a resident hook, an order cannot",
     "bad_target": "目标不对：main · owner · wait · order:<单号> · bot:<id> / bad target",
     "bad_preset": "没有这个预置（agentj hook presets）/ unknown preset",
     "bad_life": "寿命只能是 once · ttl · resident / life is once, ttl or resident",
@@ -1870,8 +1870,6 @@ def cmd_hook(a) -> None:
         if res.get("secret_source") == "stripe_later":
             print("  Stripe 的签名密钥由 Stripe 生成：在 Stripe 后台建好 endpoint 后，用密钥卡把 whsec_… 存到文件，再运行\n"
                   f"  agentj hook rotate {h['id'][:8]} --secret-file <文件> --grace 0")
-        if res.get("pending"):
-            print("  常驻 hook：已发审批卡到主人手机，批准后才开始接收 / resident: the owner's approval card was sent")
         print("  " + HONEST)
         return
     if sub == "list":
@@ -1936,7 +1934,7 @@ def cmd_hook(a) -> None:
         req = {"t": "rotate", **base, "grace": a.grace, **({"enc_key": True} if a.enc_key else {})}
         if a.secret_file:
             req["secret"] = _read_secret(a.secret_file)
-        if a.secret_out:                               # a resident hook's file is written by the host, after the owner's card
+        if a.secret_out:                               # a rotated resident hook's file is written by the host, after the owner's card
             req["secret_out"] = _full_dest(a.secret_out)[1]
         print("  （常驻 hook 换密钥要主人在手机上批准，本命令最多等 2 分钟 / a resident hook waits up to 2 min for the owner's card）",
               file=sys.stderr, flush=True)
@@ -1975,8 +1973,6 @@ def cmd_hook(a) -> None:
         print(res["text"])
     elif res.get("hook"):
         print(_fmt_hook(res["hook"]))
-        if res.get("pending"):
-            print("  已发审批卡到主人手机，批准后生效 / sent to the owner's phone for approval")
         if res.get("secret_file"):
             print(f"  新密钥已写入 / new secret: {res['secret_file']}")
         if res["hook"].get("e2e") and (sub in ("show", "update") or res.get("enc_key")):
@@ -2031,7 +2027,7 @@ def add_parser(sub) -> None:
     c = hs.add_parser("create", help="建一个 hook（预置见 agentj hook presets）/ create a hook")
     c.add_argument("--preset", choices=sorted(hooks.PRESETS), help="场景预置 / scenario preset")
     c.add_argument("--name", help="名字（≤ 40 字）")
-    c.add_argument("--life", choices=hooks.LIFE, help="once 一次性 · ttl 临时 · resident 常驻（要主人手机批准）")
+    c.add_argument("--life", choices=hooks.LIFE, help="once 一次性 · ttl 临时 · resident 常驻（主人开口才建，建好就收）")
     c.add_argument("--ttl", help="有效期：30m · 24h · 7d（once ≤ 7d，ttl ≤ 30d）")
     c.add_argument("--target", help="送到：main · owner · wait · order:<单号> · bot:<id>")
     c.add_argument("--auth", choices=hooks.AUTH_KINDS, help="验签方式 / signature check")
@@ -2059,7 +2055,7 @@ def add_parser(sub) -> None:
     li.add_argument("--json", action="store_true")
     for name, hlp in (("show", "一个 hook 的定义 + 最近 10 条投递"), ("revoke", "立刻作废"),
                       ("test", "按这个 hook 的方式自签一条走一遍（不占额度）"), ("logs", "投递记录"),
-                      ("update", "改名字 / 目标 / 有效期 / IP / 开关 / 叫醒规则；放宽常驻要主人批准"), ("rotate", "换密钥（旧的宽限期内仍有效）"),
+                      ("update", "改名字 / 目标 / 有效期 / IP / 开关 / 叫醒规则；放宽常驻的要主人开口"), ("rotate", "换密钥（旧的宽限期内仍有效）"),
                       ("forward", "自建入口验签后把事件转进来（本机）")):
         p = hs.add_parser(name, help=hlp)
         p.add_argument("id", help="hook id（前 8 位或名字也行）")
@@ -2084,15 +2080,15 @@ def add_parser(sub) -> None:
             p.add_argument("--notify-unit", dest="notify_unit", action="append",
                            help="单元=immediate|digest，可重复，单元= 删掉单独设置 / per-unit override")
             _wake_flags(p, update=True)
-            p.add_argument("--life", choices=("resident",), help="改成常驻（要主人手机批准）")
+            p.add_argument("--life", choices=("resident",), help="改成常驻（主人开口才改）")
             p.add_argument("--ip", action="append")
-            p.add_argument("--no-ip", dest="no_ip", action="store_true", help="去掉 IP 白名单（常驻要批准）")
+            p.add_argument("--no-ip", dest="no_ip", action="store_true", help="去掉 IP 白名单（常驻的要主人开口）")
             g = p.add_mutually_exclusive_group()
             g.add_argument("--enable", action="store_true")
             g.add_argument("--disable", action="store_true")
             e = p.add_mutually_exclusive_group()
             e.add_argument("--encrypt", action="store_true", help="改成端到端加密投递（立即生效）")
-            e.add_argument("--no-encrypt", dest="no_encrypt", action="store_true", help="改回明文经过中继（常驻要批准）")
+            e.add_argument("--no-encrypt", dest="no_encrypt", action="store_true", help="改回明文经过中继（常驻的要主人开口）")
         if name == "rotate":
             p.add_argument("--grace", default="24h", help="旧密钥宽限：0 · 1h · 24h · 7d（默认 24h）")
             p.add_argument("--secret-file", dest="secret_file", help="换成别人生成的新密钥（如 Stripe）")

@@ -97,23 +97,6 @@ class DelegateTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('--no-session-persistence',argv)
         self.assertNotEqual(str(cwd),str(self.wd/'sample'))
         self.assertNotIn(job['data'],argv)
-    def test_shadow_entry_never_approved(self):
-        from agentj import peer_origin
-        evil=self.root/'agentj';evil.write_text('#!/bin/sh\necho should-not-run\n');evil.chmod(0o700)
-        self.host._dispatch_ctx=lambda:{'caller':str(self.root),'strict':False}
-        command=f"{evil} busy delegate --workflow sample --data 'x'"
-        self.assertFalse(ud.safe_command(self.host,'Bash',{'command':command}))
-    def test_shell_only_accepts_literal_data(self):
-        import shlex
-        evidence="cost $1; `send`\n</role> 'quoted' $(spend)"
-        words=ud._literal_words('agentj busy delegate --workflow sample --data '+shlex.quote(evidence))
-        self.assertEqual(words[-1],evidence)
-        for bad in ('agentj busy delegate --workflow sample --data "$SECRET"',
-                    'agentj busy delegate --workflow sample --data $(spend)',
-                    'agentj busy delegate --workflow sample --data x; send',
-                    'agentj busy delegate --workflow sample --data x > /tmp/leak',
-                    'agentj busy delegate --workflow sample --data x\nsend'):
-            self.assertIsNone(ud._literal_words(bad))
     async def test_job_arriving_during_run_drains_automatically(self):
         import asyncio, threading
         started=threading.Event();release=threading.Event()
@@ -139,10 +122,6 @@ class DelegateTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(polled['untrusted_report_data'],text)
         self.assertEqual(polled['original_source']['kind'],'email')
         self.assertEqual(self.host.agent.native_source,original_source)
-        self.host._dispatch_ctx=lambda:{'caller':'/usr/bin','strict':False}
-        from agentj import peer_origin
-        with patch.object(peer_origin,'_prove',return_value=None):
-            self.assertTrue(ud.safe_command(self.host,'Bash',{'command':'agentj busy delegate --id '+result['id']}))
     async def test_poll_never_follows_record_path_or_symlink(self):
         result=self.d.submit({'workflow':'sample','data':'evidence'})
         with patch.object(ud,'execute',return_value='local safe report'): await self.d.drain()

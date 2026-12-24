@@ -4,11 +4,15 @@ P321: a host that never kept a mark (the first P247+ start, or a fresh install) 
 already in the history — what was there before is read, as P207's first run on a remote — instead of 0, which painted
 「99+」 on every remote until one of them caught up."""
 import json
+import threading
+
+from . import diskq
 
 
 class ReadMark:
     def __init__(self, st, hist=None):
         self.st = st
+        self._lk = threading.Lock()
         self.path = st.root / "history-read.json"
         self.epoch, self.mark = -1, 0
         try:
@@ -31,7 +35,7 @@ class ReadMark:
         tid = next((i for i, t in reversed(list(hist.turns.items())) if self.visible(t)), 0)
         self.epoch, self.mark = hist.epoch, tid
         try:
-            self.st.write_private(self.path, json.dumps({"epoch": hist.epoch, "read": tid}).encode())
+            diskq.save(self.path, json.dumps({"epoch": hist.epoch, "read": tid}).encode(), write=self.st.write_private)
         except OSError:
             pass
 
@@ -43,10 +47,10 @@ class ReadMark:
             return False
         if not self.visible(hist.get(tid)):
             return False
-        old = self.value(hist)
-        if tid <= old:
-            return False
-        # Persist before publishing: a failed disk write cannot announce a durable receipt.
-        self.st.write_private(self.path, json.dumps({"epoch": epoch, "read": tid}).encode())
-        self.epoch, self.mark = epoch, tid
-        return True
+        with self._lk:                      # serve calls this in a thread; two phones may read at once
+            if tid <= self.value(hist):
+                return False
+            # Persist before publishing: a failed disk write cannot announce a durable receipt.
+            self.st.write_private(self.path, json.dumps({"epoch": epoch, "read": tid}).encode())
+            self.epoch, self.mark = epoch, tid
+            return True

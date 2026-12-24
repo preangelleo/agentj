@@ -254,6 +254,13 @@ _FORWARDED = frozenset(('ref_msg', 'forward', 'forwarded', 'is_forwarded', 'forw
                         'forward_from', 'forwarded_from', 'forward_origin'))
 
 
+def forwarded(msg, items):
+    """WeChat marks the message, or a part of it, as passed on. A quote (ref_msg) is not: those words are the owner's own."""
+    def marked(x):
+        return isinstance(x, dict) and any(x.get(k) for k in _FORWARDED - {'ref_msg'})
+    return marked(msg) or any(marked(i) or isinstance(i, dict) and any(marked(v) for v in i.values()) for i in items)
+
+
 def inbound_file_binding(wc, msg, generation, items):
     """After sender authentication, attest only an original inbound request with its own reply context."""
     d = wc.store.data

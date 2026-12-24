@@ -215,11 +215,21 @@ class State:
         self._devices_cache = (key, d, time.monotonic())
         return self._live_devices(copy.deepcopy(d))
 
+    @contextlib.contextmanager
+    def denied(self, dids):
+        """While a thread writes that these remotes are gone: refused at once by this process, not when a busy disk is done.
+        If the write fails, they stay refused until a later one of the same kind succeeds (or the service restarts)."""
+        deny = self.__dict__.setdefault("_denied", {})
+        deny.update(dict.fromkeys(dids))
+        yield
+        for did in dids:
+            deny.pop(did, None)
+
     def _live_devices(self, devices):
         from . import credential_revoke
         try:
-            journal = credential_revoke.read(self)
-            return {k:v for k,v in devices.items() if not credential_revoke.blocked(self,k,v,journal)}
+            journal, deny = credential_revoke.read(self), self.__dict__.get("_denied", ())
+            return {k:v for k,v in devices.items() if k not in deny and not credential_revoke.blocked(self,k,v,journal)}
         except (OSError, ValueError, TypeError):
             return {}  # damaged tombstone journal fails closed
 
@@ -429,9 +439,9 @@ class State:
     def remove_device(self, did: str, why: str = "revoked") -> bool:
         with self.devices_lock():
             d = self.devices()
-            if did not in d:
+            if did not in d and did not in self.__dict__.get("_denied", ()):     # `revoke` refuses it already, hence filtered
                 return False
-            del d[did]
+            d.pop(did, None)
             _write_private(self.devices_path, json.dumps(d, indent=1, ensure_ascii=False).encode())
         self.note_removed(did, why)
         return True
@@ -745,15 +755,11 @@ class State:
             if docker:
                 entry["docker"] = True
             # An explicit folder is a human/API root selection, not a legacy fallback. Record it in the one JSON5 owner
-            # first: agent.working_root is a listed security setting, and a refused (or failed) record must leave
-            # config.json byte-for-byte as it was — agent.dir is what agent_config() falls back to without a stored root.
+            # first: a refused (or failed) record must leave config.json byte-for-byte as it was — agent.dir is what
+            # agent_config() falls back to without a stored root.
             if record_root and directory is not None:
                 from . import working_root
-                self._pending_agent_dir = d    # process-private: the entry this same call writes right below
-                try:
-                    working_root.record(self, pathlib.Path(d))
-                finally:
-                    self._pending_agent_dir = None
+                working_root.record(self, pathlib.Path(d))
         with self.config_lock():
             cfg = self.config()
             if expected is not None and cfg.get("agent") != expected:
@@ -841,19 +847,19 @@ class State:
     def set_agent_session(self, kind: str, sid: str | None) -> None:
         try:
             d = json.loads(self.agent_path.read_text())
-            d = d if isinstance(d, dict) else {}
+            d = d if isinstance(d, dict) else None
         except (FileNotFoundError, ValueError, UnicodeDecodeError):
-            d = {}
-        if sid:
-            d[kind] = sid
-        else:
-            d.pop(kind, None)
-        _write_private(self.agent_path, json.dumps(d).encode())
+            d = None
+        new = {k: v for k, v in (d or {}).items() if k != kind} | ({kind: sid} if sid else {})
+        if new != d:                                     # every turn names its session again; mostly it is the same one
+            _write_private(self.agent_path, json.dumps(new).encode())
 
     def append_private(self, path: pathlib.Path, line: str) -> None:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         try:
-            os.write(fd, (line + "\n").encode())
+            data = (line + "\n").encode()
+            while data:                              # a nearly full disk may take only the first part
+                data = data[os.write(fd, data):]
         finally:
             os.close(fd)
 
@@ -907,6 +913,7 @@ class State:
                   "detail", "backup",   # learn: the backup folder's own name
                   "upgrade_stage", "errno", "program",   # vr-update-air-fnf-1209: update_launch_failed / update_check_failed step word, errno, fixed program name; their `detail` is the exception's own text, redacted twice, ≤ 300 chars — host-local only, never forwarded off the machine
                   "stage", "behind", "turn_age_s", "idle_s", "asking", "children", "steer", "waited_s",
+                  "wait_ms", "phone_sent_ms", "phone_recv_ms", "phone_res_ms", "recorded_ms", "answered_ms", "queued_ms", "handed_ms",   # say_path: steps of one message, ms from its arrival
                   "busy_key", "busy_refusal",   # st_oxUoy: fixed codes / ints / ids
                   "rule",   # 0.31.19 shadow mode: fixed PreToolUse rule id for would_block
                   "entry_clause", "send_device", "send_device_online", "online_approvers", "checked", "online", "mail",

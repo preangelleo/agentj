@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import time
 
+from . import diskq
 from .text import pick
 
 NAME = "phone-unanswered.json"
@@ -26,24 +27,33 @@ def note(host, send, sid) -> None:
     turn = getattr(send, "turn", None)
     if type(turn) is not int or not isinstance(sid, str) or provenance.normalize(getattr(send, "source", None))["kind"] != "phone":
         return
+    _keep(host, {"turn": turn, "sid": sid, "at": time.time(), "ts": _made(_page(host, turn))})
+
+
+def _keep(host, row) -> None:
+    """Known here at once; the file (None = none) follows on its own thread: a busy disk held serve's loop for seconds."""
+    host.phone_unanswered = row
     try:
-        host.st.write_private(host.st.root / NAME, json.dumps({"turn": turn, "sid": sid, "at": time.time(),
-                                                               "ts": _made(_page(host, turn))}).encode())
+        diskq.save(host.st.root / NAME, None if row is None else json.dumps(row).encode(), write=host.st.write_private)
     except (OSError, AttributeError, TypeError):        # a bookkeeping note never fails the turn it is about
-        host.st.log("phone_unanswered", result="unwritable")
+        if row is not None:
+            host.st.log("phone_unanswered", result="unwritable")
+
+
+def _row(host):
+    """What this process noted last, else what an earlier one left in the file."""
+    return host.phone_unanswered if "phone_unanswered" in vars(host) else json.loads((host.st.root / NAME).read_text())
 
 
 def clear(host) -> None:
-    try:
-        (host.st.root / NAME).unlink(missing_ok=True)
-    except (OSError, AttributeError, TypeError):
-        pass
+    if vars(host).get("phone_unanswered", True) is not None:       # nothing noted: no file to delete after every reply
+        _keep(host, None)
 
 
 def moved(host, sid) -> bool:
     """The phone is attached to `sid` now: say so once when the last message went to another session unanswered."""
     try:
-        row = json.loads((host.st.root / NAME).read_text())
+        row = _row(host)
         turn, old, at = row["turn"], row["sid"], float(row["at"])
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False

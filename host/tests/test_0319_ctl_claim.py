@@ -353,7 +353,7 @@ class ClaimOverSocket(unittest.IsolatedAsyncioTestCase):
         out, = await self.run_client([{"cmd": "claim"}], ["env", "-i", "PATH=/usr/bin:/bin"])
         self.assertEqual((out.get("error"), out.get("why")), ("claim_refused", "detached"))
         self.host.ask = AsyncMock(return_value={"behavior": "deny"})
-        raw = self.p.edit(self.p.read()[0], "agent.high_risk_warnings", True)
+        raw = self.p.edit(self.p.read()[0], "agent.allow_docker", True)
         out, = await self.run_client([{"cmd": "config_apply", "raw": raw}], ["env", "-i", "PATH=/usr/bin:/bin"])
         self.assertEqual(out.get("code"), "owner_approval", out)
         for _ in range(50):
@@ -361,7 +361,7 @@ class ClaimOverSocket(unittest.IsolatedAsyncioTestCase):
                 break
             await asyncio.sleep(.05)
         self.host.ask.assert_awaited_once()
-        self.assertFalse(self.p.get(self.host.preferences, "agent.high_risk_warnings"))
+        self.assertFalse(self.p.get(self.host.preferences, "agent.allow_docker"))
         self.assertEqual(self.refused().count("detached"), 2)
 
     async def test_owner_terminal_client_still_claims(self):

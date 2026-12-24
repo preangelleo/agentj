@@ -40,6 +40,10 @@ MAX_TEXT = 64 * 1024            # bytes of a text value
 MAX_FILE = 256 * 1024           # bytes of a file
 MAX_OPEN = 8
 NAME_MAX, PURPOSE_MAX, FILE_NAME_MAX = 80, 300, 128
+# Outbox._check reason → `secret_out_err.why`: the page tells the owner what really happened (web/public/js/secretout.js).
+# Only a WebAuthn assertion that failed to verify is `passkey` (「没认出」).
+TOLD = {"withdrawn": "gone", "handled": "gone", "questioned": "questioned", "replay": "replay",
+        "no_passkey": "no_passkey", "passkey_missing": "shape", "passkey_bad": "passkey"}
 
 
 def _h(s: str) -> str:
@@ -190,15 +194,19 @@ class Outbox:
     async def on_phone(self, s, obj: dict) -> None:
         from . import approval_special
         rid = obj.get("id")
-        c = self.cards.get(rid) if isinstance(rid, str) and elevate._ID.fullmatch(rid) else None
+        known = isinstance(rid, str) and elevate._ID.fullmatch(rid) is not None
+        c = self.cards.get(rid) if known else None
         if c is None or time.monotonic() > c["deadline"]:
-            self.st.log("sout_refused", id=rid if isinstance(rid, str) else None, device=s.device, reason="unknown")
-            return await self.host.send_app(s, {"t": "secret_out_err", "id": rid if isinstance(rid, str) else "", "why": "gone"})
+            late = c is not None or (known and elevate.read_results(self.st).get(rid, {}).get("result") == "expired")
+            self.st.log("sout_refused", id=rid if isinstance(rid, str) else None, device=s.device,
+                        reason="expired" if late else "unknown")
+            return await self.host.send_app(s, {"t": "secret_out_err", "id": rid if isinstance(rid, str) else "",
+                                                "why": "expired" if late else "gone"})
         if (not self.st.sign_key(s.device) or
                 c.get('pickup_keys', {}).get(s.device) != self.st.sign_key(s.device)):
             # Only original recipients with unchanged pairing keys may answer this card.
             self.st.log("sout_refused", id=rid, device=s.device, reason="no_key")
-            return
+            return await self.host.send_app(s, {"t": "secret_out_err", "id": rid, "why": "pairing"})
         if obj["t"] == "secret_out_decline":
             # Legacy bare declines do not bind the shown revision. New UI uses signed approval_review(op=deny).
             return await self.host.send_app(s, {'t': 'secret_out_err', 'id': rid, 'why': 'stale_revision'})
@@ -206,8 +214,7 @@ class Outbox:
         if why:
             self.st.log("sout_refused", id=rid, device=s.device, reason=why)
             self._audit(c, "refused", reason=why, device=s.device)
-            return await self.host.send_app(s, {"t": "secret_out_err", "id": rid,
-                                                "why": "no_passkey" if why == "no_passkey" else "passkey"})
+            return await self.host.send_app(s, {"t": "secret_out_err", "id": rid, "why": TOLD[why]})
         nonce, c["nonce"] = c["nonce"], None        # one attempt per nonce while this delivery is under way
         c['busy'] = True
         c['delivery_authority']=(s,self.st.sign_key(s.device))
@@ -228,7 +235,7 @@ class Outbox:
             ok = False
         finally:
             msg = None  # noqa: F841 — drop the reference; str cannot be wiped
-        if not approval_special.source_allows(c,self.host):
+        if not approval_special.pickup_context_allows(c, self.host):
             ok=False
         if not ok:
             # A failed transport write may already have delivered bytes. Never issue a new nonce or offer it to A.
@@ -240,10 +247,10 @@ class Outbox:
 
     def _check(self, s, c: dict, obj: dict) -> str | None:
         from . import approval_special
-        if not approval_special.source_allows(c,self.host):
-            return 'unverified_trigger'
+        if not approval_special.pickup_context_allows(c, self.host):
+            return 'withdrawn'          # the owner withdrew it, or everything was stopped; never the card's source
         if not approval_special.pending(c):
-            return 'questioned'
+            return 'questioned' if c.get('review_state') == 'questioned' else 'handled'
         if obj.get("n") != c["nonce"] or not c["nonce"]:
             return "replay"
         pk = self.st.passkey_of_device(s.device)

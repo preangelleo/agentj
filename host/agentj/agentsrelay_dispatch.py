@@ -210,7 +210,7 @@ async def run_queued(host, cfg, text, mode, it):
         row.update(status='refused' if it.get('_relay_refused') is True else 'exit_zero' if code == 0 else 'cancelled' if code == 130 else 'failed' if type(code) is int else 'unknown', exit_code=code)
         host.st.log('relay_terminal', key=it['key'], status=row['status'], exit_code=code)
         if not ran:
-            busy.write_finished(host.st.root, it, code)
+            busy.write_finished(host.st.root, it, code, cfg.get('dir'))
             busy.remove_item(host.st.root, it['key'])
 
 

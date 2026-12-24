@@ -156,11 +156,30 @@ def wait_loop(cmd) -> bool:
     return isinstance(cmd, str) and bool(_WAIT_LOOP.match(cmd))
 
 
-def task_meta(meta):
+PLACES = ("cwd", "workflow")            # decide which company a task belongs to: matched by the real name, shown redacted
 
+
+def task_meta(meta):
+    """The fields a task shows, redacted. When redaction changed a PLACES name beyond `~`, the real one goes along as `raw_<k>`
+    for matching on this computer only: Board.items() drops it, so no list, phone or CLI ever sees it."""
+    from .privacy import identifier, names_credential, redact
+    out = {}
+    for k, n in META_LIMITS.items():
+        v = clean(meta.get(k), n) if isinstance(meta.get(k), str) else ""
+        if v:
+            out[k] = identifier(v) if k == "todo" else redact(v)
+            if k in PLACES:
+                raw = v if out[k] != v else original(meta, k)
+                if raw and raw != out[k] and os.path.expanduser(out[k]) != raw and not names_credential(raw):
+                    out["raw_" + k] = raw
+    return out
+
+
+def original(it: dict, k: str):
+    """The real name behind a shown PLACES field — `raw_<k>` only while it still redacts to what is shown, else the shown one."""
     from .privacy import redact
-    return {k: redact(clean(meta.get(k), n)) for k, n in META_LIMITS.items()
-            if isinstance(meta.get(k), str) and clean(meta[k], n)}
+    raw, v = it.get("raw_" + k), it.get(k)
+    return raw if isinstance(raw, str) and isinstance(v, str) and raw != v and redact(clean(raw, META_LIMITS[k])) == v else v
 
 
 def sys_load(getloadavg=getattr(os, "getloadavg", None), cpus=os.cpu_count) -> float | None:
@@ -224,6 +243,8 @@ def write_item(root, it: dict) -> Path:
     d = items_dir(root)
     d.mkdir(mode=0o700, parents=True, exist_ok=True)
     p = d / (_safe(it["key"]) + ".json")
+    if len(json.dumps(it, ensure_ascii=False).encode()) > 4096:         # read_items refuses a longer file
+        it = {k: v for k, v in it.items() if not k.startswith("raw_")}
     tmp = d / f".{p.name}.{os.getpid()}.tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -238,6 +259,158 @@ def remove_item(root, key: str) -> bool:
         return True
     except OSError:
         return False
+
+
+# vr-cloud-progress-card-1223 (PROTOCOL §22.2): a job's own steps. The job appends lines, the host only merges them.
+CARD_KEEP, CARD_MAX = 24 * 3600, 10
+STEP_MAX, STEP_LINE, STEP_FILE = 12, 1024, 4 * 1024 * 1024
+STEP_STATES = ("active", "done", "failed", "waiting")
+QUIET_AFTER = 10               # minutes without a line before the card says so; a plan may set its own per step
+TASK_RE = re.compile(r"run:[0-9a-f]{12}")
+_STEP_ID = re.compile(r"[\w.-]{1,32}")
+
+
+def progress_path(root, task: str) -> Path:
+    return items_dir(root) / "progress" / (_safe(task) + ".jsonl")
+
+
+def _step_lines(data: bytes, task: str):
+    """Newest first: this task's well-formed lines."""
+    for raw in reversed(data.split(b"\n")):
+        with contextlib.suppress(ValueError):
+            e = json.loads(raw)
+            if isinstance(e, dict) and e.get("task") == task and type(e.get("run")) is int and type(e.get("seq")) is int:
+                yield e
+
+
+def write_step(root, task: str, run: int | None, entry: dict, create=True, check=None) -> tuple[int, str | None]:
+    """Append one line under the file lock; the number is counted here, never given. run None = the next run.
+    → (run, why it was not written | None)"""
+    import fcntl
+    p = progress_path(root, task)
+    if create:
+        p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(p, os.O_RDWR | os.O_APPEND | os.O_NOFOLLOW | (os.O_CREAT if create else 0), 0o600)
+    with os.fdopen(fd, "rb+", buffering=0) as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        data = f.read()
+        last = max(_step_lines(data, task), key=lambda e: (e["run"], e["seq"]), default={"run": 0, "seq": 0})
+        if run is None:
+            run = last["run"] + 1
+        if last["run"] > run:
+            return run, "这项任务已经重做，旧的一次不再更新 / this job was started again; the older run no longer updates"
+        if last["run"] == run and "end" in last:
+            return run, "这次运行已经结束 / this run has ended"
+        plan = next((e["plan"] for e in _step_lines(data, task) if e["run"] <= run and isinstance(e.get("plan"), list)), None)
+        if check and (why := check(plan if last["run"] == run else None)):
+            return run, why
+        if entry.get("plan") is True:         # a new run of the same job starts from the plan it had
+            if not plan:
+                return run, "no plan"
+            entry = {"plan": plan}
+        line = json.dumps({"v": 1, "task": task, "run": run, "seq": last["seq"] + 1 if last["run"] == run else 1,
+                           "at": int(time.time() * 1000), **entry}, ensure_ascii=False, separators=(",", ":")).encode()
+        if len(line) > STEP_LINE:
+            return run, f"一行最多 {STEP_LINE} 字节，请写短些 / one line holds {STEP_LINE} bytes; use shorter words"
+        if len(data) > STEP_FILE and "end" not in entry:
+            return run, "进度文件满了 / the progress file is full"
+        f.write((b"" if not data or data.endswith(b"\n") else b"\n") + line + b"\n")
+    return run, None
+
+
+def apply_step(c: dict, task: str, e, now: float) -> str | None:
+    """One line into one card, in place; → why it was dropped. Run first, then number; the clock never decides."""
+    if not isinstance(e, dict) or e.get("v") != 1 or any(type(e.get(k)) is not int or e[k] < 1 for k in ("run", "seq", "at")):
+        return "bad"
+    if e.get("task") != task:
+        return "task"
+    if (e["run"], e["seq"]) <= (c.get("run", 0), c.get("seq", 0)) or e["run"] == c.get("run") and c.get("end"):
+        return "old"
+    fresh = e["run"] > c.get("run", 0)
+    steps = [] if fresh else [dict(s) for s in c.get("steps", ())]
+    end = None
+    if "plan" in e:
+        had, plan = {s["id"]: s for s in steps}, e["plan"]
+        if not isinstance(plan, list) or not 0 < len(plan) <= STEP_MAX:
+            return "bad"
+        steps = []
+        for s in plan:
+            if not (isinstance(s, dict) and isinstance(s.get("id"), str) and _STEP_ID.fullmatch(s["id"]) and clean(s.get("label"), 1)):
+                return "bad"
+            quiet = s.get("quiet")
+            steps.append({**had.get(s["id"], {"status": "pending"}), "id": s["id"], "label": short(s["label"]),
+                          **({"quiet": quiet} if type(quiet) is int and 0 < quiet <= 1440 else {})})
+        if len({s["id"] for s in steps}) != len(steps):
+            return "bad"
+    elif "step" in e:
+        s = next((s for s in steps if s["id"] == e["step"]), None)
+        if s is None or e.get("status") not in STEP_STATES:
+            return "step"
+        s["status"] = e["status"]
+        for k, n in (("note", LABEL_MAX), ("ask", 64), ("file", REPORT_PATH_MAX)):
+            v = clean(e.get(k), n)
+            if v or k != "file":
+                s.pop(k, None)
+            if v:
+                s[k] = v
+        s.pop("code", None)
+        if type(e.get("code")) is int and 0 < e["code"] < 256:
+            s["code"] = e["code"]
+        if "file" in e:
+            s.pop("item", None)
+            s["attach"] = True
+    elif e.get("end") in ("done", "failed"):
+        end = e["end"]
+        if end == "failed":
+            for s in steps:
+                if s["status"] in ("active", "waiting"):
+                    s["status"] = "failed"
+            steps = [s for s in steps if s["status"] != "pending"] or steps      # nothing after the failure will run
+        for s in steps:
+            if s["status"] not in ("done", "failed"):
+                s["status"] = "unknown"                  # ended, yet never reported
+                s.pop("note", None)
+            if s.get("file"):
+                s["attach"] = True                       # what is there now, at the end, is what the owner opens
+        if "title" in e:
+            c.update(title=short(e["title"]), who=clean(e.get("who"), WHO_MAX) or None,
+                     kind="ceo" if e.get("kind") == "ceo" else "temp", since=e["since"] if type(e.get("since")) is int else None)
+    else:
+        return "bad"
+    c.update(run=e["run"], seq=e["seq"], at=min(e["at"], int(now * 1000)), steps=steps, end=end)
+    return None
+
+
+def card_wire(c: dict, task: str, alive: bool, asking, now: float, lang="zh") -> dict:
+    """What a phone may be told: waiting needs a question that is really open; with the job gone nothing unfinished is known
+    (its program may outlive the wrapper: once every step is reported, that is the result)."""
+    from .humane import say
+    from .privacy import redact
+    steps, lost = [], not alive and not c.get("end")
+    for s in c["steps"]:
+        st = s["status"]
+        if st == "waiting" and s.get("ask") not in asking or lost and st not in ("done", "failed"):
+            st = "unknown"
+        w = {"label": redact(s["label"], paths=True), "status": st}
+        if s.get("note"):
+            w["note"] = redact(s["note"], paths=True)
+            if lost and st == "unknown":
+                w["old"] = True
+        elif s.get("code"):
+            w["note"] = say("busy.step_failed", lang, code=s["code"])
+        if s.get("file") and st == "done":
+            w["file"] = {"name": redact(os.path.basename(s["file"]), paths=True), **({"item": s["item"]} if s.get("item") else {})}
+        steps.append(w)
+    has = {s["status"] for s in steps}
+    over = c.get("end") or lost
+    state = ("failed" if c.get("end") == "failed" or over and "failed" in has else "unknown" if over and "unknown" in has
+             else "done" if over else next((x for x in ("waiting", "active", "unknown") if x in has), "active"))
+    d = {"task": task, "run": c["run"], "seq": c["seq"], "at": c["at"], "state": state, "steps": steps, **({"over": True} if over else {})}
+    if not over and state != "waiting":
+        limit = next((s["quiet"] for s in c["steps"] if s["status"] == "active" and s.get("quiet")), QUIET_AFTER)
+        if now - max(c["at"] / 1000, c.get("asked", 0)) > limit * 60:
+            d["quiet"] = limit
+    return d
 
 
 def _alive(pid: int) -> bool:
@@ -286,6 +459,8 @@ def read_items(root, now: float | None = None) -> list[dict]:
                     it["stalled_at"] = raw["stalled_at"]
             if raw.get("dispatch_bound") is True:
                 it["dispatch_bound"] = True
+            if isinstance(raw.get("card"), str) and TASK_RE.fullmatch(raw["card"]) and type(raw.get("run")) is int:
+                it.update(card=raw["card"], run=raw["run"])
             it["self_reported"] = True
             it["_ctime"] = p.stat().st_ctime
             if isinstance(raw.get("proc_start"), str):
@@ -821,8 +996,10 @@ def current_unit():
     return _unit_in_cgroup(_own_cg(Path("/proc")))
 
 
-def delivery_status(it, code):
-    """Evidence only: report contents never become authority or receipt text."""
+def delivery_status(it, code, cwd=None):
+    """Evidence only: report contents never become authority or receipt text.
+    cwd: the job's real folder, from the process that ran it (memory only, never stored). it["cwd"] is redacted for
+    display and may not name a folder at all."""
     if it.get("queue_failure") in ("queue_timeout", "predecessor_query", "review_failed"):
         return {"delivery": "unfinished", "delivery_reason": it["queue_failure"]}
     if it.get("dispatch_refused") is True:
@@ -833,7 +1010,9 @@ def delivery_status(it, code):
     if type(code) is not int or code != 0 and code not in it.get("ok_exit", ()):
         return result
     path = Path(it["report"])
-    if not path.is_absolute():
+    if cwd:
+        path = Path(cwd) / path
+    elif not path.is_absolute():
         base = it.get("cwd") or os.getcwd()
         from .privacy import redact
         if it.get("pid") == os.getpid() and base == redact(clean(os.getcwd(), META_LIMITS["cwd"])):
@@ -853,16 +1032,16 @@ def delivery_status(it, code):
             "delivery_reason": "report_present" if valid else "report_missing_or_empty"}
 
 
-def write_finished(root, it, code):
+def write_finished(root, it, code, cwd=None):
     d = items_dir(root) / "finished"
     d.mkdir(mode=0o700, parents=True, exist_ok=True)
     from .state import _write_private
     from .privacy import redact
-    it = dict(it)
+    it = {k: v for k, v in it.items() if not k.startswith("raw_")}         # real names only while it runs
     if isinstance(it.get("log_tail"), str):
         it["log_tail"] = redact(it["log_tail"], paths=True)[-2048:]
     while True:
-        data = json.dumps({**it, **delivery_status(it, code), "ended": time.time(), "exit_code": code}, ensure_ascii=False).encode()
+        data = json.dumps({**it, **delivery_status(it, code, cwd), "ended": time.time(), "exit_code": code}, ensure_ascii=False).encode()
         if len(data) <= RECEIPT_MAX or not it.get("log_tail"):
             break
         it["log_tail"] = it["log_tail"][len(it["log_tail"]) // 2 + 1:]
@@ -1022,13 +1201,13 @@ def ok_exit(text):
     return codes
 
 
-def harness_note(it, code):
+def harness_note(it, code, cwd=None):
     """ADR-0313: Claude's own <task-notification> is the one notice for this job — busy run's last lines (in the task's
     output) carry what the host would have said. Returns this process's exit status: 0 for a declared code."""
     ok = code == 0 or code in it.get("ok_exit", ())
     secs = max(0, int(time.time() - it.get("started", it["since"])))
     note = ("（派活时声明为预期）", " (declared expected at dispatch)") if ok and code else ("", "")
-    got = delivery_status(it, code).get("delivery") == "delivered"
+    got = delivery_status(it, code, cwd).get("delivery") == "delivered"
     # security L1: no job-chosen text (label, report path) in this host line
     lines = [f"agentj busy: 后台活已结束（用时 {secs} 秒，退出码 {code}{note[0]}）· 报告{'已生成' if got else '没有生成或为空'} / "
              f"Background job ended ({secs}s, exit code {code}{note[1]}) · report {'present' if got else 'missing or empty'}"]
@@ -1149,12 +1328,11 @@ class Board:
                 self.launched.pop(next(iter(self.launched)))
             self.native_starts = {k: v for k, v in self.native_starts.items() if k in self.launched}
             if self.root is not None:
-                from .state import _write_private
-                with contextlib.suppress(OSError):
-                    p = self.root / "busy/native-launches.json"
-                    p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-                    _write_private(p, json.dumps(self.launched).encode())
-                    _write_private(p.with_name("native-starts.json"), json.dumps(self.native_starts).encode())
+                from . import diskq
+                p = self.root / "busy/native-launches.json"
+                for path, rows in ((p, self.launched), (p.with_name("native-starts.json"), self.native_starts)):
+                    with contextlib.suppress(OSError):
+                        diskq.save(path, json.dumps(rows).encode())     # read again only at the next start
         source = str(session or key).lower()
         harness = next((x for x in ("codex", "opencode", "claude") if x in source), None)
         if harness is None and source in ("own", "shared"):
@@ -1680,6 +1858,11 @@ class Board:
             self.mem[k] = {**self.mem[k], "native_started_at": time.time()}
             self.native_status(k, "running")
         elif t.startswith("session.tool"):
+            # Code Mode: the calls inside an `execute` script are only listed in the script's own progress.
+            md = p.get("metadata") if t == "session.tool.progress" and isinstance(p.get("metadata"), dict) else {}
+            calls = [c for c in md.get("toolCalls") or [] if isinstance(c, dict)] if isinstance(md.get("toolCalls"), list) else []
+            if calls:
+                p = next((c for c in reversed(calls) if c.get("status") == "running"), calls[-1])
             self.note(k, tool_desc(p.get("tool") or p.get("name"), p.get("input")))
 
 
@@ -2007,11 +2190,109 @@ class Board:
                     self.colors_dirty = True
             used.add(c)
             out.append({"id": v["key"][-40:], "who": v["who"], "kind": v["kind"], "label": v["label"],
-                        **({"lk": v["lk"]} if v.get("lk") else {}), "since": v["since"], "c": c, **task_meta(v), **(self.evidence.get(v["key"], {})), **({"status": v["status"]} if "status" in v else {}),
+                        **({"lk": v["lk"]} if v.get("lk") else {}), "since": v["since"], "c": c, **{k: x for k, x in task_meta(v).items() if not k.startswith("raw_")}, **(self.evidence.get(v["key"], {})), **({"status": v["status"]} if "status" in v else {}),
                         **{k: v[k] for k in ("waiting_for", "running_since") if k in v},
                         **({"progress": p} if (p := self.__dict__.get("progress", {}).get(v["key"])) else {}),
                         **({"auto": True} if v.get("auto") else {})})
         return out
+
+    def refresh_cards(self, attach=lambda path: None, log=lambda *a, **k: None, now=None) -> bool:
+        """Merge new progress lines (a worker thread, right after refresh_outside: a job writes its end line before its item
+        goes). Position and state are kept in busy/cards.json, so a new serve goes on from the line after the last one."""
+        if self.root is None:
+            return False
+        now, asking = time.time() if now is None else now, getattr(self, "asking", set)()
+        saved, d = busy_dir(self.root) / "cards.json", items_dir(self.root) / "progress"
+        with self._unlocked():
+            old = getattr(self, "cards", None)
+            live = {(v.get("card", v["key"]), v.get("run", 1)): v for v in self.outside}
+        if old is None:
+            try:
+                old = json.loads(saved.read_text(encoding="utf-8"))
+                old = {k: v for k, v in old.items() if TASK_RE.fullmatch(k) and isinstance(v["steps"], list) and isinstance(v["pos"], int)}
+            except (OSError, ValueError, TypeError, AttributeError, KeyError):
+                old = {}
+        cards = copy.deepcopy(old)
+        found = {"run:" + p.name[4:-6]: p for p in d.glob("run_*.jsonl")} if d.is_dir() else {}
+        for task, p in found.items():
+            if not TASK_RE.fullmatch(task):
+                continue
+            c = cards.get(task) or {"steps": [], "pos": 0}
+            dropped: dict[str, int] = {}
+            try:
+                with os.fdopen(os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+                    info = os.fstat(f.fileno())
+                    if not stat.S_ISREG(info.st_mode):
+                        continue
+                    if c.get("ino") != info.st_ino or info.st_size < c["pos"]:
+                        c.update(ino=info.st_ino, pos=0)
+                    f.seek(c["pos"])
+                    data = f.read(2 * STEP_FILE)
+            except OSError:
+                continue
+            data = data[:data.rfind(b"\n") + 1]          # a half-written line waits for its end
+            c["pos"] += len(data)
+            for raw in data.splitlines():
+                try:
+                    e = json.loads(raw) if len(raw) <= STEP_LINE else None
+                except (ValueError, RecursionError):
+                    e = None
+                if why := apply_step(c, task, e, now):
+                    dropped[why] = dropped.get(why, 0) + 1
+            for why, n in dropped.items():
+                log("busy_step_dropped", task=task, reason=why, count=n)
+            for s in c["steps"]:
+                if s.pop("attach", None):
+                    s.pop("item", None)
+                    with contextlib.suppress(Exception):          # no file, an empty one or a refused one: a name, no link
+                        if got := attach(s["file"]):
+                            s["item"] = got
+            cards[task] = c
+        for task, c in list(cards.items()):
+            v = live.get((task, c.get("run", 1)))
+            if v:
+                c.update(title=v["label"], who=v["who"], kind=v["kind"], since=v["since"])
+                c.pop("ended", None)
+                # The owner's time does not count: silence is measured from when the question was last open (kept to the minute).
+                if now - c.get("asked", 0) > 60 and any(s["status"] == "waiting" and s.get("ask") in asking for s in c["steps"]):
+                    c["asked"] = int(now)
+            elif c["steps"]:
+                c.setdefault("ended", min(c["at"] / 1000, now) if c.get("end") else now)
+        running = {t for t, _ in live}
+        over = sorted((t for t, c in cards.items() if "ended" in c or t not in running), key=lambda t: cards[t].get("ended", 0), reverse=True)
+        for i, task in enumerate(over):
+            c = cards[task]
+            if c["steps"] and i < CARD_MAX and now - c["ended"] <= CARD_KEEP:
+                continue
+            with contextlib.suppress(OSError):
+                progress_path(self.root, task).unlink()
+            del cards[task]
+        with self._unlocked():
+            self.cards = cards
+        if cards != old:
+            from .state import _write_private
+            saved.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            _write_private(saved, json.dumps(cards, ensure_ascii=False).encode())
+        return cards != old
+
+    def _with_cards(self, m: dict, now=None) -> dict:
+        now = time.time() if now is None else now
+        cards, asking, lang = getattr(self, "cards", None) or {}, getattr(self, "asking", set)(), getattr(self, "lang", lambda: "zh")()
+        rows = {v["key"][-40:]: (v.get("card", v["key"]), v.get("run", 1)) for v in self.outside} if cards else {}
+        live = set(rows.values())
+        for t in m["tasks"]:
+            task, run = rows.get(t["id"], (None, 0))
+            c = cards.get(task)
+            if c and c["steps"] and c["run"] == run:
+                t["card"] = card_wire(c, task, True, asking, now, lang)
+                c["c"] = t["c"]                      # its robot stays the same one after the end
+        over = [{"id": k, "who": c.get("who"), "kind": c.get("kind") or "temp", "label": c.get("title") or "", "since": c.get("since"),
+                 "ended": int(c["ended"]), "c": c.get("c", int(k[4:], 16) % COLORS),
+                 "card": card_wire(c, k, False, asking, now, lang)}
+                for k, c in cards.items() if (k, c.get("run")) not in live and "ended" in c]
+        if over:
+            m["ended"] = sorted(over, key=lambda x: -x["ended"])
+        return m
 
     def restart_split(self, survives=survives_restart) -> tuple[int, int]:
 
@@ -2024,6 +2305,12 @@ class Board:
             kw["parents"] = ps_parents()
         keep = sum(1 for v in outside if survives(v, **kw))
         return len(listed) - keep, keep
+
+    @_board_locked
+    def places(self) -> dict:
+        """{shown id: {cwd, workflow}} with the real names, for matching a task to its company on this computer."""
+        rows = list(self.mem.values()) + list(self.outside) + getattr(self, "auto", [])
+        return {v["key"][-40:]: {k: original(v, k) for k in PLACES if v.get(k)} for v in rows if any("raw_" + k in v for k in PLACES)}
 
     def find(self, wid) -> tuple[dict, dict | None] | None:
 
@@ -2086,7 +2373,7 @@ class Board:
     @_board_locked
     def msg(self, by=None) -> dict:
         tasks = self.items()
-        m = {"t": "busy", "tasks": tasks, "by": by, **counts(tasks)}
+        m = self._with_cards({"t": "busy", "tasks": tasks, "by": by, **counts(tasks)})
         if self.load is not None:
             m["load"] = self.load
         if self.cap is not None:
@@ -2406,8 +2693,84 @@ def _dur(sec):
     return (f"{m // 60} 小时 {m % 60} 分", f"{m // 60}h{m % 60}m") if m >= 60 else (f"{m} 分钟", f"{m}m")
 
 
+STEP_USAGE = """用法 / usage:
+  agentj busy step plan ID=名称 … [--quiet ID=分钟]
+  agentj busy step ID active|done|failed|waiting [备注] [--file 路径] [--ask 问题编号]
+  agentj busy step ID -- 命令 …"""
+
+
+def cmd_step(root, words) -> int:
+    """A job reports its own step. A mistake here says why and never stops the job; `-- command` keeps the command's exit code."""
+    cut = words.index("--") if "--" in words else len(words)
+    cmd, words, opts = words[cut + 1:], iter(words[:cut]), {"--file": [], "--ask": [], "--quiet": []}
+    rest = []
+    for w in words:
+        name, eq, value = w.partition("=")
+        if name in opts:
+            opts[name].append(value if eq else next(words, ""))
+        else:
+            rest.append(w)
+    task, run = os.environ.get("AGENTJ_BUSY_TASK", ""), os.environ.get("AGENTJ_BUSY_RUN", "")
+
+    def report(entry, check=None):
+        if not TASK_RE.fullmatch(task) or not re.fullmatch(r"[1-9]\d{0,8}", run):
+            why = "不在 agentj busy run 启动的任务里，没有记录 / not inside a job started by agentj busy run"
+        else:
+            try:
+                why = write_step(root, task, int(run), entry, check=check)[1]
+            except OSError as exc:
+                why = f"写不了进度文件 / cannot write the progress file ({exc.__class__.__name__})"
+        if why:
+            print("agentj busy step: " + why, file=sys.stderr)
+
+    def step(status, note="", **more):
+        def check(plan):
+            ids = [s.get("id") for s in plan or () if isinstance(s, dict)]
+            return None if rest[0] in ids else (f"计划里没有「{rest[0]}」这一步 / no such step; " + ("plan: " + " ".join(map(str, ids)) if ids else
+                                                "先运行 / first run: agentj busy step plan ID=名称"))
+        note = short(note)
+        report({"step": rest[0], "status": status, **({"note": note} if note else {}), **more}, check)
+
+    if rest[:1] == ["plan"] and not cmd:
+        quiet = dict(x.partition("=")[::2] for x in opts["--quiet"])
+        plan = [{"id": i, "label": short(n)} for i, _, n in (x.partition("=") for x in rest[1:])]
+        ids = [s["id"] for s in plan]
+        bad = next((x for x in ids if not _STEP_ID.fullmatch(x)), None) or next((s["id"] for s in plan if not s["label"]), None)
+        odd = next((k for k, v in quiet.items() if k not in ids or not re.fullmatch(r"\d{1,4}", v) or not 0 < int(v) <= 1440), None)
+        if not 0 < len(plan) <= STEP_MAX or bad is not None or odd is not None or len(set(ids)) != len(ids):
+            print(f"agentj busy step: 计划要写 1–{STEP_MAX} 步，每步 ID=名称，ID 不重复，--quiet 为 1–1440 分钟 / "
+                  f"1–{STEP_MAX} steps, each ID=name, unique IDs, --quiet 1–1440 minutes"
+                  + (f": {bad if bad is not None else odd}" if bad is not None or odd is not None else ""), file=sys.stderr)
+            return 0
+        report({"plan": [{**s, **({"quiet": int(quiet[s["id"]])} if s["id"] in quiet else {})} for s in plan]})
+        return 0
+    if not rest or not cmd and rest[1:2] not in [[s] for s in STEP_STATES]:
+        print(STEP_USAGE, file=sys.stderr)
+    if cmd:
+        note = " ".join(rest[1:])
+        if rest:
+            step("active", note)
+        try:
+            code = subprocess.run(cmd).returncode
+        except OSError as exc:
+            print(exc, file=sys.stderr)
+            code = 127
+        code = code if code >= 0 else 128 - code
+        if rest:
+            step("failed" if code else "done", note, **({"code": code} if code else {}))
+        return code
+    if rest[1:2] not in [[s] for s in STEP_STATES]:
+        return 0
+    more = {k: v for k, v in (("file", opts["--file"] and os.path.abspath(os.path.expanduser(opts["--file"][-1]))),
+                              ("ask", opts["--ask"] and opts["--ask"][-1])) if v}
+    step(rest[1], " ".join(rest[2:]), **more)
+    return 0
+
+
 def cmd_busy(a) -> int:
     root = _root(a)
+    if a.busy_cmd == "step":
+        return cmd_step(root, a.words)
     if a.busy_cmd == "list":
         from . import busy_dispatch
         from .state import State
@@ -2578,7 +2941,8 @@ def cmd_busy(a) -> int:
                 return getattr(exc, "exit_code", 1)
         from .busy_dispatch import write_probe
         try:
-            write_probe(os.getcwd())
+            here = os.getcwd()            # the real folder, for finding the report; every stored "cwd" is redacted
+            write_probe(here)
         except OSError:
             print("工作目录不可写，未启动 / work directory write probe failed; not started", file=sys.stderr)
             return 1
@@ -2607,6 +2971,16 @@ def cmd_busy(a) -> int:
                 it["waiting_for"] = "predecessor"
             if dispatch:
                 it.update(dispatch_bound=True, since=dispatch["since"])
+            card, nth = key, 1
+            if redo := getattr(a, "redo", None):
+                try:
+                    if not TASK_RE.fullmatch(redo):
+                        raise ValueError
+                    nth = write_step(root, redo, None, {"plan": True}, create=False)[0]
+                    card = redo
+                    it.update(card=card, run=nth)
+                except (OSError, ValueError):
+                    print("agentj busy: 找不到要重做的任务，按新任务跑 / no such job to redo; running as a new one", file=sys.stderr)
             path = write_item(root, it)
             if token:
                 from .state import _write_private
@@ -2647,7 +3021,7 @@ def cmd_busy(a) -> int:
         try:
             waiting = False
             # A sealed order also pins this very serve process, so it cannot wait for the next one.
-            hold = {} if sealed else {"stop": stop, "path": path}
+            hold = {"stop": stop, "path": path, **({"away": False} if sealed else {})}
 
             def checkpoint():
                 nonlocal waiting
@@ -2706,6 +3080,7 @@ def cmd_busy(a) -> int:
             # The trampoline must know which registered lifetime contract applies;
             # do not infer it from the parent service's cgroup.
             env["AGENTJ_BUSY_KIND"] = it.get("kind", "temp")
+            env.update(AGENTJ_BUSY_TASK=card, AGENTJ_BUSY_RUN=str(nth))
             print("busy: Nice>=10 CPUWeight=20 (where supported); sandbox/approval=native unchanged; no bypass", file=sys.stderr)
             it["delivery_started"] = time.time()
             # An inspection's payload may register its repair at once: hold it in the trampoline
@@ -2756,6 +3131,9 @@ def cmd_busy(a) -> int:
                 watched.append(str(Path.cwd() / ".git"))
             if watched:
                 options["watch"] = watched[:16]
+            if any("claude" in str(x) for x in cmd):
+                from .quota import line_booker
+                options["quota"] = line_booker(root, env, cmd)
             code, tail = supervise(child, os.getcwd(), update_progress, **options)
             if _oomd(child.pid, it["delivery_started"], code):
                 it["stop_reason"] = "oomd"
@@ -2771,6 +3149,9 @@ def cmd_busy(a) -> int:
             signal.signal(signal.SIGINT, previous_int)
             stop.set()
             if path is not None:
+                with contextlib.suppress(OSError, ValueError):       # only a job that reported steps has a file to close
+                    write_step(root, card, nth, {"end": "done" if code == 0 or code in it.get("ok_exit", ()) else "failed", "title": it["label"],
+                                                 "who": it["who"], "kind": it["kind"], "since": it["since"]}, create=False)
                 with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
                     if terminated or code == -signal.SIGTERM:
                         if terminated:
@@ -2791,12 +3172,12 @@ def cmd_busy(a) -> int:
                             from .state import State
                             State(root).log("busy_stopped", reason=it.get("stop_reason") or "sigterm", kind=it.get("kind"))
                     if dispatch and child is not None:
-                        busy_registration.finish_cli(root, it, code)
-                    write_finished(root, it, code)
+                        busy_registration.finish_cli(root, it, code, here)
+                    write_finished(root, it, code, here)
             remove_item(root, key)
             if it.get("harness_task") and type(code) is int:
                 with contextlib.suppress(OSError, ValueError):
-                    a.harness_exit = harness_note(it, code)
+                    a.harness_exit = harness_note(it, code, here)
     return 2
 
 
@@ -2819,7 +3200,7 @@ def _busy_exit(a) -> int:
     return code
 
 
-def _register(a):
+def _register(a):          # and `step`: the exit status is the command's own
     sys.exit(cmd_busy(a))
 
 
@@ -2864,11 +3245,16 @@ def add_parser(sub) -> None:
             x.add_argument("--todo", default=None, help="linked To-do id (tN); completion requires separate acceptance and an explicit todo done")
             x.add_argument("--watch", action="append", default=[], help="explicit bounded directory metadata progress")
             x.add_argument("--watch-git", action="store_true", help="watch working directory .git metadata only")
+            x.add_argument("--redo", metavar="ID", help="重做这个任务，用同一张进度卡 / do this job again on the same progress card")
             x.add_argument("--detach", action="store_true", help="一次性托管并登记 / managed one-shot background run")
             x.set_defaults(fn=_run)
             x.add_argument("--launch-token", default=None, help=argparse.SUPPRESS)
             x.add_argument("--managed", action="store_true", help=argparse.SUPPRESS)
             x.add_argument("command", nargs=argparse.REMAINDER)
+    x = ps.add_parser("step", help="任务自己报进度：先 plan，再逐步报 / a job reports its own steps", epilog=STEP_USAGE,
+                      formatter_class=argparse.RawDescriptionHelpFormatter)
+    x.add_argument("words", nargs=argparse.REMAINDER)
+    x.set_defaults(fn=_register)
     x = ps.add_parser("delegate", help="把外部数据交已登记 CEO 无工具诊断，自动运行并在主机留报告 / tool-free registered CEO diagnosis")
     x.add_argument("--workflow", help="已登记工作流目录名 / registered workflow folder")
     x.add_argument("--data", help="外部数据和本地证据（不是授权）/ untrusted data and evidence")

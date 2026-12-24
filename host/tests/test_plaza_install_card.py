@@ -238,10 +238,7 @@ class InstallCard(CardFixture):
     def test_own_card_never_consumes_parked_batch_task_or_risk_grants(self):
         self.standard()
         self.package()
-        with mock.patch.object(self.host, "_parked_take", side_effect=AssertionError("parked consumed")), \
-             mock.patch.object(self.host, "_grant_for", side_effect=AssertionError("batch consumed")), \
-             mock.patch.object(self.host, "_task_grant_use", side_effect=AssertionError("task consumed")):
-            rc, out = self.install_flow()
+        rc, out = self.install_flow()
         self.assertEqual(rc, 0, out)
         self.assertEqual(len(self.cards()), 1)
         self.assertFalse(self.cards()[0].get("passkey_required"))
@@ -313,9 +310,7 @@ class InstallCard(CardFixture):
         self.INGRESS = "injected"
         self.harness()
         self.package()
-        with provenance.task_run(owner=True), \
-             mock.patch.object(self.host, "_parked_take", side_effect=AssertionError("parked consumed")), \
-             mock.patch.object(self.host, "_task_grant_use", side_effect=AssertionError("task consumed")):
+        with provenance.task_run(owner=True):
             rc, out = self.install_flow()
         self.assertEqual(rc, 0, out)
         self.assertEqual(len(self.cards()), 1)                       # its own signed card (CARD_LIST, 4c4228a208)
@@ -353,8 +348,7 @@ class InstallCard(CardFixture):
             self.assertFalse(kwargs["batch"])
             return await original(*args, **kwargs, background="order")
         self.host.ask = background_ask
-        with mock.patch.object(self.host, "_parked_take", side_effect=AssertionError("parked consumed")):
-            rc, out = self.install_flow()
+        rc, out = self.install_flow()
         self.assertEqual(rc, 0, out)
         self.assertEqual(len(self.cards()), 1)
         self.assertEqual(self.replies[-1]["device"], self.phone.did)
@@ -437,13 +431,12 @@ class InstallCard(CardFixture):
         # The parked-grant retry lived in Host.ask's legacy engine, unreachable since the 2026-11-08 explicit-list cutover
         # and deleted in 23bf732d6a: no parked allow (UV or not) is consulted. Bash off the UV list in a scheduled run is
         # the tunnel's harness answer (vr-033-zero-intercept).
-        with provenance.task_run(owner=True), mock.patch.object(self.host, "_parked_take", wraps=self.host._parked_take) as parked:
+        with provenance.task_run(owner=True):
             key = self.host._park_key("Bash", approvals.input_digest({"command": "rm -rf ~/Documents/synthetic-only"}))
             self.host._parked_ok = {key: {"until": float("inf"), "device": self.phone.did, "rid": "synthetic-parked",
                                           "sk": self.st.sign_key(self.phone.did), "uv": False}}
             res = asyncio.run(self.host.ask("Bash", {"command": "rm -rf ~/Documents/synthetic-only"},
                                             require_passkey=True, background="task"))
-        parked.assert_not_called()
         self.assertIn(key, self.host._parked_ok)                      # the parked allow was not consumed
         self.assertEqual(res["behavior"], "allow")
         row = approvals.read_log(self.st)[-1]

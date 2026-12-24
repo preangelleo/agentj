@@ -48,10 +48,6 @@ class Starters(unittest.TestCase):
         (self.root/'old-code').mkdir();(self.root/'old-code/user.txt').write_text('keep')
         self.ensure()
         self.assertEqual((self.root/'old-code/user.txt').read_text(),'keep')
-        line=starters.take_announcement(self.root,'en')
-        for n in starters.STARTERS:self.assertIn(n,line)
-        self.assertIn('organise my other folders',line)
-        self.assertEqual(starters.take_announcement(self.root),'')
 
     def test_collision_and_deleted_stay_gone(self):
         import shutil
@@ -113,17 +109,6 @@ class Starters(unittest.TestCase):
             with self.assertRaises(market.PlazaError):
                 market.run_install('ebook-writing',_starter=True,harness='claude_code',
                                    workspace=str(self.root),out=io.StringIO(),**opts,**self.kw)
-
-    def test_upgrade_phone_line_lists_installed_examples_once(self):
-        import asyncio
-        from types import SimpleNamespace
-        from agentj.serve import Host
-        self.ensure()
-        host=SimpleNamespace(agent_cfg={'working_root':str(self.root)},preferences={})
-        line=asyncio.run(Host._starters_line(host))
-        self.assertIn('已从广场预装示例工作流',line)
-        for n in starters.STARTERS:self.assertIn(n,line)
-        self.assertEqual(asyncio.run(Host._starters_line(host)),'')
 
     def test_symlink_target_untouched_and_disable(self):
         outside=self.e.root/'outside';outside.mkdir();(self.root/'llm-wiki').symlink_to(outside)

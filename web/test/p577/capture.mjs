@@ -1227,9 +1227,9 @@ try {
           await p.waitForFunction(kind=>document.querySelector('#words .reply-component[data-component="'+kind+'"]'),fixture.value.component);
           await capture('inline-'+fixture.name,'#words .reply-component');
           if(fixture.name==='form'){
-            await p.locator('#words .reply-component input[type=text]').fill('Public fixed draft');await p.locator('#words .reply-component select').selectOption('Second');await p.locator('#words .reply-component input[type=date]').fill('2026-11-07');await p.locator('#words .reply-component input[type=checkbox]').check();
+            await p.locator('#words .reply-component input[type=text]').fill('Public fixed draft');await p.locator('#words .reply-component').getByText('Second',{exact:true}).click();await p.locator('#words .reply-component input[type=date]').fill('2026-11-07');await p.locator('#words .reply-component input[type=checkbox]').check();
             await capture('inline-form-filled','#words .reply-component');
-            await p.locator('#words .reply-component .rc-draft').click();await capture('inline-form-draft','#input');await p.locator('#clr').click();
+            await p.locator('#words .reply-component .rc-submit').click({button:'right'});await capture('inline-form-draft','#input');await p.locator('#clr').click();
             await p.locator('#readBtn').click();await p.waitForFunction(()=>!document.getElementById('rd').hidden&&document.querySelector('#rd .reply-component input[disabled]'));await capture('inline-form-readonly','#rd');await p.keyboard.press('Escape');await p.evaluate(()=>import('./js/media.js').then(m=>m.afterPop()));
           }
         }

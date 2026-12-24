@@ -1,0 +1,84 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.33.4",
+ "items": [
+  {
+   "zh": {
+    "what": "改工作目录、默认 AI、代理、更新方式、朗读、登记通知都直接生效；关隔离、允许 Docker、审批等级、配对、消息通道仍要指纹。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Changing the working folder, default AI, proxy, update mode or read-aloud, and registering a notification, now take effect at once. Turning isolation off, allowing Docker, the approval level, pairing and message channels still need your fingerprint.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "后台长任务有进度面板，能看到做到第几步、哪一步没通过，只显示任务自己报的步骤。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Long background tasks have a progress panel: which step they are on and which step did not pass. It shows only the steps the task itself reports.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "回复里的表单填完可以直接提交，不用贴回输入框；一张表单只能提交一次。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Fill in a form inside a reply and submit it directly, without pasting it back into the message box. Each form can be submitted once.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "任务进行中插话默认关闭，打开后 Claude Code 干活时你发的话会直接插进当前任务，不用排队；只对共享会话的 Claude Code 有效。",
+    "action": "打开：跟 Agent 说「打开任务进行中插话」，或在 Agent J 主机上运行 `agentj config set agent.insert_while_busy true`；关闭：说「关闭任务进行中插话」，或把 `true` 换成 `false`。开关立即生效，不用重启。"
+   },
+   "en": {
+    "what": "Messages into a running task are off by default. When on, what you write while Claude Code works goes straight into the current task instead of waiting. Only for Claude Code in the shared session.",
+    "action": "Turn on: tell the Agent “turn on insert while busy”, or run `agentj config set agent.insert_while_busy true` on the Agent J host. Turn off: say “turn off …”, or use `false`. Works at once, no restart."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "已知限制：从 0.30.22 升级会先报一次错。",
+    "action": "在 Agent J 主机上运行一次 `agentj service restart`。"
+   },
+   "en": {
+    "what": "Known limit: upgrading from 0.30.22 reports an error once.",
+    "action": "Run `agentj service restart` once on the Agent J host."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "已知限制：几百 MB 的大文件下载完，保存时限是两分钟。",
+    "action": "下载完两分钟内点「保存」，超时就让 Agent 重发。"
+   },
+   "en": {
+    "what": "Known limit: after a file of several hundred MB has downloaded, you have two minutes to save it.",
+    "action": "Tap Save within two minutes. If it is too late, ask the Agent to send it again."
+   },
+   "applies_to": [
+    "all"
+   ]
+  }
+ ]
+}

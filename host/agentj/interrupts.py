@@ -63,8 +63,9 @@ class Counter:
             body = json.dumps(self.data, sort_keys=True).encode()
             self.dirty = False
         try:
+            from . import diskq
             from .state import _write_private
-            _write_private(_path(self.root), body)
+            diskq.save(_path(self.root), body, write=_write_private)
         except OSError:
             pass
 

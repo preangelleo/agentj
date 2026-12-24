@@ -19,6 +19,7 @@ import { t } from './t.js';
 import { RelayMD } from './md.js';
 import { copyable } from './copycode.js';   // P292
 import { upgrade } from './render.js';
+import { asset, integrity } from './release.js';
 import { PREVIEW, parseDelimited, codeLang, sandboxAttrs, FRAME_NOBAR } from './mediawire.js';
 
 const mk = (tag, cls, text, owner) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; if (owner) e.setAttribute('data-aj-owner', owner); return e; };
@@ -30,7 +31,7 @@ function script(src, global) {
   scripts[src] = new Promise((res, rej) => {
     if (window[global]) return res(window[global]);
     const s = document.createElement('script');
-    s.src = src; s.async = true;
+    s.integrity = integrity(src); s.src = asset(src); s.async = true;
     s.onload = () => (window[global] ? res(window[global]) : rej(new Error(global)));
     s.onerror = () => { scripts[src] = null; s.remove(); rej(new Error(global)); };
     document.head.appendChild(s);
@@ -40,17 +41,18 @@ function script(src, global) {
 export const LIBS = { pdf: 'vendor/pdfjs/pdf.min.mjs', pdfWorker: 'vendor/pdfjs/pdf.worker.min.mjs',
   docx: 'vendor/mammoth/mammoth.browser.min.js', sheet: 'vendor/xlsx/xlsx.core.min.js' };
 // pdf.js ships as an ES module that also sets globalThis.pdfjsLib: a <script type="module" src> from 'self' (our modules
-// never load code dynamically — static.test), the worker likewise a module worker from vendor/.
+// never load code dynamically — static.test), the worker likewise a module worker from vendor/. A Worker takes no integrity,
+// so its file is the one script of a release that worker.ts never lets the browser keep (UNKEPT there).
 let pdfLib = null;
 function pdfjs() {
   if (!pdfLib) pdfLib = new Promise((res, rej) => {
     if (window.pdfjsLib) return res(window.pdfjsLib);
     const s = document.createElement('script');
-    s.type = 'module'; s.src = LIBS.pdf;
+    s.type = 'module'; s.integrity = integrity(LIBS.pdf); s.src = asset(LIBS.pdf);
     s.onload = () => (window.pdfjsLib ? res(window.pdfjsLib) : rej(new Error('pdfjs')));
     s.onerror = () => { s.remove(); rej(new Error('pdfjs')); };
     document.head.appendChild(s);
-  }).then((m) => { m.GlobalWorkerOptions.workerSrc = new URL(LIBS.pdfWorker, document.baseURI).href; return m; },
+  }).then((m) => { m.GlobalWorkerOptions.workerSrc = new URL(asset(LIBS.pdfWorker), document.baseURI).href; return m; },
     (e) => { pdfLib = null; throw e; });
   return pdfLib;
 }

@@ -23,7 +23,12 @@ export function createReloadGuard({session = sessionStorage, local = localStorag
     if (!manual) { times.push(time); a[reason] = b[reason] = {times}; save(session,a); save(local,b); }
     const delay = manual ? 0 : DELAYS[times.length - 1];
     pending.add(reason);
-    wait(() => { pending.delete(reason); navigate(mode, url); }, delay);
+    wait(() => {
+      pending.delete(reason);
+      // 「更新并刷新」 uses nothing the browser kept of this release: release.js answers at once (ADR-A209; this module imports nothing).
+      if (reason === 'settings.manual') globalThis.dispatchEvent?.(new Event('aj:fresh-release'));
+      navigate(mode, url);
+    }, delay);
     return true;
   };
 }

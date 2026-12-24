@@ -18,7 +18,6 @@ the session and would block the next one). Nothing here adds a phone control.
 """
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import re
@@ -148,38 +147,25 @@ def explain(new: str, old: str | None = None, lang: str = "zh") -> dict:
             "restart": "agentj service restart"}
 
 
-def _lock(st):
-    st.root.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd = os.open(st.root / "preferences.lock", os.O_RDWR | os.O_CREAT, 0o600)
-    fcntl.flock(fd, fcntl.LOCK_EX)
-    return fd
-
-
 def set_mode(st, mode: str, via: str = "agent") -> None:
     """P174: write the owner's choice explicitly (also "independent", so it can never be read as an old install's shared
     default). Same path as `agentj config set`."""
-    fd = _lock(st)
-    try:
+    with preferences.write_lock(st, via_host=False):
         raw, _ = preferences.read()
         new = preferences.edit(raw, KEY, mode)
         if new != raw:
             preferences.transact(st, new)
-    finally:
-        os.close(fd)
     record(st, mode, via)
 
 
 def set_pin(st, sid: str) -> None:
     from . import shared_pin
-    shared_pin.forget_owner(st)
-    fd = _lock(st)
-    try:
+    with preferences.write_lock(st, via_host=False):
+        shared_pin.forget_owner(st)             # only once the pin can be written: a refused one leaves the old session named
         raw, _ = preferences.read()
         new = preferences.edit(raw, PIN, sid)
         if new != raw:
             preferences.transact(st, new)
-    finally:
-        os.close(fd)
 
 
 def interactive() -> bool:

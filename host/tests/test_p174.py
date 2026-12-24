@@ -81,15 +81,6 @@ class _Env(unittest.TestCase):
         self.st = State()
         self.st.init(relay="ws://127.0.0.1:1")
 
-    def approve_mode(self, value):
-        if not self.st.config().get("agent"):
-            self.st.set_agent_config("claude", str(self.work))
-        before = self.st.agent_config()["session_mode"]
-        raw = preferences.edit(preferences.read()[0], "agent.session_mode", value, remove=value is None)
-        with mock.patch("agentj.claude_auth.available", return_value=True):
-            _approve_preferences(self, self.st, raw)
-        return session_choice.explain(value or "independent", before, "zh")
-
     # an install as an earlier version left it
     def old_install(self, config_text=None, markers=OLD, log_modes=(), agent=True):
         if agent:
@@ -236,12 +227,9 @@ class Switching(_Env):
         self.migrate()
         self.st.set_agent_config("claude", str(self.work))
         for value, old in (("shared","independent"),("independent","shared")):
-            before = preferences.path().read_bytes()
             code, res = self.config("set", "agent.session_mode", value)
-            self.assertEqual(code, 3, res)
-            self.assertEqual(preferences.path().read_bytes(), before)
-            self.assertIn("fresh paired-device UV", res["error"])
-            notice = self.approve_mode(value)
+            self.assertEqual(code, 0, res)
+            notice = res["notice"]
             self.assertEqual(notice["rollback"], "agentj config set agent.session_mode " + old)
             self.assertEqual(notice["restart"], "agentj service restart")
             self.assertIn("advanced" if value=="shared" else "Independent", notice["text_en"])
@@ -253,9 +241,8 @@ class Switching(_Env):
     def test_alias_and_bad_value(self):
         self.migrate()
         code, res = self.config("set", "会话模式", "shared")
-        self.assertEqual((code, res["key"]), (3, "agent.session_mode"))
-        self.assertIsNone(self.file_mode())
-        self.approve_mode("shared")
+        self.assertEqual((code, res["key"]), (0, "agent.session_mode"))
+        self.assertEqual(self.file_mode(), "shared")
         code, res = self.config("set", "agent.session_mode", "attached")
         self.assertNotEqual(code, 0)
         self.assertEqual(self.file_mode(), "shared", "a rejected value changes nothing")
@@ -263,17 +250,10 @@ class Switching(_Env):
     def test_agent_flags_print_the_meaning_once(self):
         self.migrate()
         self.st.set_agent_config("claude", str(self.work))
-        # A protected mode switch now requires owner UV even for a CLI flag.
         for value in ("shared", "independent"):
-            before = preferences.path().read_bytes()
-            out = io.StringIO()
-            with mock.patch("agentj.claude_auth.available", return_value=True), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-                with self.assertRaises(SystemExit) as refused:
-                    cli.main(["agent", "claude", "--dir", str(self.work), "--"+value])
-            self.assertIn("fresh paired-device UV", str(refused.exception.code)+out.getvalue())
-            self.assertEqual(preferences.path().read_bytes(), before)
-            notice = self.approve_mode(value)
-            self.assertIn("agentj config set agent.session_mode", notice["text"])
+            text = self.agent("claude", "--dir", str(self.work), "--"+value)
+            self.assertIn("agentj config set agent.session_mode", text)
+            self.assertEqual(self.file_mode(), value)
             text = self.agent("claude", "--dir", str(self.work), "--"+value)
             self.assertNotIn("agentj config set agent.session_mode", text, "already selected: no repeated notice")
         self.assertEqual(self.file_mode(), "independent")
@@ -282,14 +262,11 @@ class Switching(_Env):
         self.old_install()
         self.migrate()
         code, res = self.config("unset", "agent.session_mode")
-        self.assertEqual(code, 3, res)
-        self.assertEqual(self.st.agent_config()["session_mode"], "shared")
-        notice = self.approve_mode(None)
+        self.assertEqual(code, 0, res)
         self.assertEqual(self.st.agent_config()["session_mode"], "independent", "unset = the new default, no legacy guard")
-        self.assertEqual(notice["rollback"], "agentj config set agent.session_mode shared")
+        self.assertEqual(res["notice"]["rollback"], "agentj config set agent.session_mode shared")
         code, res = self.config("set", "agent.session_mode", "shared")
-        self.assertEqual(code, 3, res)
-        self.approve_mode("shared")
+        self.assertEqual(code, 0, res)
         self.assertEqual(self.st.agent_config()["session_mode"], "shared")
 
 

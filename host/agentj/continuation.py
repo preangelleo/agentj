@@ -5,7 +5,6 @@ from . import preference_values, provenance
 
 TTL = 86400
 KEY = 'agent.background_continuation'
-TASK_READS = (('ps', '-p', 'PID'), ('systemctl', '--user', 'is-active', 'UNIT'))
 def enabled(agent):
     roster, host = agent.__dict__.get('claude_children'), getattr(agent, 'host', None)
     return (host is not None and not (roster is not None and roster.fused)
@@ -130,14 +129,6 @@ class Tasks:
         return (getattr(host.agent, 'cur_send', None) is self.send and self.send.state not in ('cancelled', 'failed')
                 and self._gen() == self.gen and not host.stopped() and not host.stopping.is_set()
                 and all(launch.chain(row[1]) and launch.task(row[0]) == row[1:] for row in self.rows))
-
-
-def _alive_as(pid, start):
-    try:
-        with open('/proc/%d/stat' % pid) as f:
-            return f.read().rsplit(')', 1)[1].split()[19] == start
-    except (OSError, IndexError):
-        return None
 
 
 def _record(agent, cid, grant):

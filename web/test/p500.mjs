@@ -20,7 +20,7 @@ import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: plac
 const pw=guardPlaywright(createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const out=process.env.P500_OUT||fileURLToPath(new URL('../../../reports/qa/p500/visual',import.meta.url));mkdirSync(out,{recursive:true});
 const SOOTY=[20,20,20],NOIR=[44,43,38],INSET=68,KEYBOARD=510;
-const web=await startWebServer(),fake=await startFakeHost(),wk=await pw.webkit.launch(),ch=await pw.chromium.launch({...(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{}),args:['--no-sandbox','--disable-gpu','--force-color-profile=srgb']}),rows=[],recoveries=[];
+const web=await startWebServer(),fake=await startFakeHost(),wk=await pw.webkit.launch(),ch=await pw.chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox','--disable-gpu','--force-color-profile=srgb']}),rows=[],recoveries=[];
 let checks=0;const ok=(v,label)=>{assert.ok(v,label);checks++;};
 // WebKitGTK (libgcrypt) rejects about 1 in 256 X25519 generateKey calls with OperationError (measured 18 of 5000; Chromium 0 of 5000),
 // and the page rightly treats a failed handshake as a protocol error. Engine noise, not what this file judges: ask again.

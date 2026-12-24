@@ -7,10 +7,12 @@
 // after encryption, so nothing queued before a reset can ever be encrypted under — or reach the socket of — the next
 // session; `hello` is always the first message of a generation; app messages go only on a `ready` generation.
 import { hostKind } from './offhint.js';
+import { SayTimes } from './saytime.js';
 import { IK, IKPSK2, Handshake } from '../proto/noise.js';
 import { KIND, MAX_JSON, MAX_JSON_P33, MAX_TEXT_P33, padJson, unpadJson, Defrag, pairPrologue, resumePrologue, safetyCode, frame, b64u } from '../proto/wire.js';
-import { deviceKey, signKey, installId, isStorageError } from './store.js';
+import { deviceKey, signKey, installId, isStorageError, handshakeKeypair } from './store.js';
 
+const says = new SayTimes();
 const enc = new TextEncoder();
 const EMPTY = new Uint8Array(0);
 
@@ -22,6 +24,7 @@ export const P33_TEXT = MAX_TEXT_P33;
 export const OLD_TEXT = 4000;
 
 class ProtocolError extends Error {}
+class SocketGone extends Error {}   // our own send found the socket closed: a lost connection, not a bad peer
 
 // ---------------------------------------------------------------- pacing (§10.3 / §10.13)
 // ≤ 50 frames per 10 s from this socket, or — once the relay said {"t":"rate","n":240,"w":10} — ≤ 220 per 10 s and
@@ -101,9 +104,13 @@ let refusals = 0, removalProbe = false;
 // A transport refusal may offer an owner-initiated passkey check; only an authenticated frame can revoke access.
 export const repeatedRefusals = () => refusals >= 2;
 export const peer = { heartbeat: false, p33: false, asr: 'off', hist: 'off', tgfwd: false, wxfwd: false, wxbound: false, tgbound: false, wxknown: false, tgknown: false, pair1: false, tgfile: false, busyget: false, contacts: false, hfind: false, systasks: false, plat: null, boot: null };
-const CLIENT_CAPS = Object.freeze(['p33', 'lt1', 'pair1', 'card_receipt1', 'card_ask_receipt1', 'card_special_receipt1', 'gray_edit1']);
+const CLIENT_CAPS = Object.freeze(['p33', 'lt1', 'pair1', 'card_receipt1', 'card_ask_receipt1', 'card_special_receipt1', 'gray_edit1', 'cardform1']);
 export function configure(hooks) { H = hooks; }
 export const current = () => sess;
+/** A session, or the wait before its next socket (current() is null then): somebody is connecting or pairing. */
+export const underway = () => !!(sess || pairTimer || reconnectTimer);
+/** A pairing or a passkey sign-in that is not through yet (approved and saved, or ended). */
+export const pairing = () => !!pairTimer || !!sess && sess.mode !== 'resume';
 export const isReady = () => !!sess && sess.phase === 'ready';
 /** The current ready generation (null when not ready): a caller that must not send to a later session pins it. */
 export const gen = () => (isReady() && sess.gen && sess.gen.live ? sess.gen : null);
@@ -116,6 +123,7 @@ export const textMax = () => (peer.p33 ? P33_TEXT : OLD_TEXT);
 export function closeSession() {
   clearTimeout(heartbeatTimer); heartbeatTimer = null; heartbeatRun++;
   clearTimeout(reconnectTimer); reconnectTimer = null; nextAt = null;
+  clearTimeout(pairTimer); pairTimer = null;
   const s = sess; sess = null;
   if (s) { stopProbes(s); clearTimeout(s.connectTimer); endGen(s); s.closedByUs = true; try { s.ws.close(1000); } catch { /* already closed */ } }
 }
@@ -143,7 +151,7 @@ export function openSession(mode, ctx) {
   const ws = new WebSocket(ctx.relay + '/v1/dev/' + ctx.channel);
   ws.binaryType = 'arraybuffer';
   const s = { ws, mode, ctx, phase: 'wait-host', hs: null, gen: null, recv: null, chain: Promise.resolve(),
-    closedByUs: false, frag: new Defrag(), pacer: new Pacer(), removed: null, rxAt: 0, foreground: globalThis.document?.visibilityState !== 'hidden', heardAt: Date.now(),
+    closedByUs: false, pairTry: 0, frag: new Defrag(), pacer: new Pacer(), removed: null, rxAt: 0, foreground: globalThis.document?.visibilityState !== 'hidden', heardAt: Date.now(),
     linkAt: 0, openedAt: performance.now(), connectTimer: null, echo: false, srtt: null, rttvar: null, pings: [], probe: null, probeAt: -Infinity, probeFails: 0, tick: null, watch: null };
   if (mode === 'pair') { refusals = 0; removalProbe = false; }
   sess = s;
@@ -278,6 +286,7 @@ function readCaps(m) {
   peer.cardReceipt1 = peer.p33 && m.mode !== 'rescue' && m.caps.includes('card_receipt1');
   peer.cardAskReceipt1 = peer.p33 && m.mode !== 'rescue' && m.caps.includes('card_ask_receipt1');
   peer.cardSpecialReceipt1 = peer.cardReceipt1 && m.caps.includes('card_special_receipt1');
+  peer.cardform1 = peer.p33 && m.caps.includes('cardform1');   // §29.4: takes `say.card`
   peer.wxbound = peer.p33 && Array.isArray(m.caps) && m.caps.includes('wxbound');
   peer.tgbound = peer.p33 && Array.isArray(m.caps) && (m.caps.includes('tgbound') || m.caps.includes('tgfwd'));
   peer.wxknown = peer.tgknown = false;   // P569: caps are a guess; only the channel's own status (wechat.js) says it is unbound
@@ -310,6 +319,7 @@ async function onApp(s, m) {
     if (m.t !== 'ready' || s.phase !== 'pk-wait') throw new ProtocolError('unexpected ' + m.t);
     readCaps(m);
     const host = await H.onApproved(s.ctx);           // the same record a pairing stores; nothing else is wiped
+    if (s !== sess) return;
     s.mode = 'resume'; s.ctx = host;
     return enterReady(s);
   }
@@ -326,6 +336,7 @@ async function onApp(s, m) {
     if (s.mode !== 'pair' || s.phase !== 'approval') throw new ProtocolError('unexpected approved');
     readCaps(m);
     const host = await H.onApproved(s.ctx);
+    if (s !== sess) return;                           // saving took its time and the owner has moved on: not this one's ready
     s.mode = 'resume'; s.ctx = host;                  // drop the PSK; a later host restart resumes on this socket
     return enterReady(s);
   }
@@ -340,6 +351,8 @@ async function onApp(s, m) {
   }
   if (m.t === 'msg' && (typeof m.text !== 'string' || m.text.length > textMax())) throw new ProtocolError('bad msg');
   H.onLive?.();                                       // R-0103: a ready session heard its computer (any frame, the pong too)
+  const took = says.heard(m);
+  if (took) sendApp(took).catch(() => {});
   // A bug in the page's own rendering must cost a screen update, never the session (it is not the peer's fault).
   try {
     if (typeof m.r === 'string' && pending.has(m.r)) return pending.get(m.r)(m);
@@ -375,14 +388,14 @@ async function hostUp(s) {
   if (s.mode === 'pair') {
     const p = s.ctx;
     if (p.expires < Math.floor(Date.now() / 1000)) { closeSession(); return H.onPairFailed(); }
-    s.hs = await new Handshake({ protocol: IKPSK2, initiator: true, prologue: pairPrologue(p.channel, p.pairingId), s: dev, rs: p.hostPub, psk: p.psk }).init();
+    s.hs = await new Handshake({ protocol: IKPSK2, initiator: true, prologue: pairPrologue(p.channel, p.pairingId), s: dev, rs: p.hostPub, psk: p.psk, e: await handshakeKeypair() }).init();
     const sk = await signKey();
     const info = sk ? { v: 1, name: H.deviceLabel(), sk: b64u(sk.pub) } : { v: 1, name: H.deviceLabel() };
     try { info.iid = await installId(p.channel); } catch { /* no storage: the host simply cannot match it */ }
     msg1 = frame(KIND.PAIR_INIT, p.pairingId, await s.hs.writeMessage(enc.encode(JSON.stringify(info))));
     H.setStatus('pairing', 'st.pairing');
   } else {
-    s.hs = await new Handshake({ protocol: IK, initiator: true, prologue: resumePrologue(s.ctx.channel), s: dev, rs: s.ctx.hostPub }).init();
+    s.hs = await new Handshake({ protocol: IK, initiator: true, prologue: resumePrologue(s.ctx.channel), s: dev, rs: s.ctx.hostPub, e: await handshakeKeypair() }).init();
     const sk = await signKey();                       // a device paired before L1 registers its approval key here (host keeps the first)
     const info = sk ? { v: 1, sk: b64u(sk.pub) } : { v: 1 };
     if (s.mode === 'restore') info.pk = 1;   // F20 / P122: inside the encrypted msg1 — the relay sees a plain RESUME
@@ -429,6 +442,7 @@ function onClose(s, ev) {
   sess = null; endGen(s);
   dropped('close', ev && ev.code);
   if (s.mode === 'restore') return H.onRestoreFailed?.(s.pkFail || 'bad');   // F20: never "removed", never a retry loop
+  if (s.mode === 'pair' && retryPair(s, ev)) return;
   if (s.mode === 'pair') return H.onPairFailed();     // a pairing that ended (refused, timed out, …) never means "removed"
   if (s.removed) {
     refusals = 0;
@@ -445,13 +459,29 @@ function onClose(s, ev) {
   scheduleReconnect();
 }
 
+// coldstart-1222: a pairing whose socket was lost (reset, relay restarting) BEFORE its first frame went out has used nothing:
+// the one-time link is still whole, so the same link goes on a new socket, a few times. Once PAIR_INIT is out the computer has
+// spent the link, and a close code of the relay's own (4xxx) is an answer: both end the pairing as before.
+const PAIR_RETRIES = 6, SOCKET_LOST = [1001, 1005, 1006, 1011, 1012, 1013];
+let pairTimer = null;
+function retryPair(s, ev) {
+  const n = s.pairTry;
+  if (s.phase !== 'wait-host' || !SOCKET_LOST.includes(ev?.code) || n >= PAIR_RETRIES || s.ctx.expires < Math.floor(Date.now() / 1000)) return false;
+  H.setStatus('connecting', 'st.connecting');
+  pairTimer = setTimeout(() => { pairTimer = null; openSession('pair', s.ctx).pairTry = n + 1; }, Math.min(BACKOFF_FIRST * 2 ** n, BACKOFF_MAX));
+  return true;
+}
+
 function protocolFail(s, e) {
   if (s !== sess) return;
+  // coldstart-1222: the socket went away while an answer was being worked on: a lost connection, handled as one (a resume
+  // reconnects) instead of the 「无法校验」 error page. Now, not at its close event: a closing handshake can take its time.
+  if (e instanceof SocketGone) { stopProbes(s); return onClose(s, { code: 1006 }); }
   dropped('error');
-  const wasPair = s.mode === 'pair';
+  const wasPair = s.mode === 'pair', phase = s.phase;
   closeSession();
   if (s.mode === 'restore') return H.onRestoreFailed?.('bad');
-  H.onProtocolFail(wasPair, e);
+  H.onProtocolFail(wasPair, e, phase);
 }
 
 function armStall(s) {
@@ -541,7 +571,11 @@ export function sendApp(obj, g = gen(), w = null, observe = null) {
   const s = sess;
   if (!s || !g || s.gen !== g || s.phase !== 'ready') return Promise.reject(new StaleSend('no session'));
   if (w && !w.live) return Promise.reject(new StaleSend('writer closed'));
-  return sendOn(s, g, obj, jsonMax(), w, observe);
+  if (obj.t !== 'say') return sendOn(s, g, obj, jsonMax(), w, observe);
+  says.start(obj.sid);
+  const p = sendOn(s, g, obj, jsonMax(), w, observe);
+  p.then(() => says.mark(obj.sid, 'sent'), () => {});
+  return p;
 }
 function sendOn(s, g, obj, max, w = null, observe = null) {
   const alive = () => g.live && s.gen === g && sess === s && (!w || w.live);
@@ -555,7 +589,7 @@ function sendOn(s, g, obj, max, w = null, observe = null) {
     if (observe && !observe()) throw new StaleSend('observation ended');
     const ct = await g.send.encrypt(EMPTY, pt);     // g.send: this generation's CipherState, never a later one
     if (!alive()) throw new StaleSend('session reset');
-    if (s.ws.readyState !== WebSocket.OPEN) throw new Error('socket closed');
+    if (s.ws.readyState !== WebSocket.OPEN) throw new SocketGone('socket closed');
     s.ws.send(frame(KIND.DATA, ct));
     s.pacer.mark();
     if (s.phase === 'ready') watchSend(s, performance.now());

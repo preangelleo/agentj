@@ -697,12 +697,13 @@ def _remember_reg(st, root: str, folders, now: float, key: str = "reg") -> None:
 def busy_folders(items, root: str, ceos: dict) -> set:
     """Folders with a 「在办事项」 entry inside them: the entry's cwd (its pid's working directory), report path or a path in
     its command; or its `who` is that WDB folder's CEO name."""
+    from .busy import original
     out = set()
     by_ceo = {v.lower(): f for f, v in ceos.items() if v}
     for it in items or ():
         if not isinstance(it, dict):
             continue
-        paths = [it.get("cwd"), it.get("report")] + [t for t in str(it.get("cmd") or "").split() if t[:1] in "/~"]
+        paths = [original(it, "cwd"), it.get("report")] + [t for t in str(it.get("cmd") or "").split() if t[:1] in "/~"]
         if isinstance(it.get("pid"), int):
             try:
                 paths.append(os.readlink(f"/proc/{it['pid']}/cwd"))
@@ -1034,7 +1035,8 @@ __all__ = ["Scanner", "messages", "busy_folders", "colours", "common_skills", "a
 def task_assignment(task, pic):
     """P244: bounded organisational metadata, only when an actual folder / unique named role matches."""
     ws = [w for w in pic["items"] if w["wdb"]]
-    folder, cwd, who = task.get("workflow"), task.get("cwd"), task.get("who")
+    from .busy import original
+    folder, cwd, who = original(task, "workflow"), original(task, "cwd"), task.get("who")
     matches = [w for w in ws if folder == w["folder"]] if folder else []
     if not matches and isinstance(cwd, str):
         real = os.path.realpath(os.path.expanduser(cwd))
@@ -1052,6 +1054,11 @@ def task_assignment(task, pic):
         h = ((h ^ int.from_bytes(raw[i:i+2], "little")) * 16777619) & 0xffffffff
     pool = [i for i in range(16) if i not in (w.get("robot", 0), 14)]
     robot = w.get("robot", 0) if ceo else pool[h % len(pool)]
-    return {"robot": robot, "workflow": w["folder"], "company": w.get("company") or w["folder"],
+    from .privacy import redact
+    shown = redact(w["folder"])         # matched by the real name; two folders that redact alike stay two groups on the phone
+    if shown != w["folder"]:
+        alike = [x["folder"] for x in ws if redact(x["folder"]) == shown]
+        shown += f" #{alike.index(w['folder']) + 1}" if len(alike) > 1 else ""
+    return {"robot": robot, "workflow": shown, "company": w.get("company") or shown,
             "role": "CEO" if ceo else task.get("role") or who or "helper",
             "parent": "Agent J" if ceo else task.get("parent") or w.get("ceo") or "CEO"}

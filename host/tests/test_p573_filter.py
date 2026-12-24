@@ -19,7 +19,6 @@ from test_p71_peer_service import Base, pmsg, settle
 from test_support import FakeAPI, FakeJev, OR_KEY, HOST, USER, Clock as SupportClock
 from agentj import controls, jev, peer_guard, peer_service, privacy, report_actions, support
 from agentj import wechat_protocol as p
-from agentj.peer_session import TurnResult
 from agentj.state import State
 from agentj.wechat import WeChat
 
@@ -197,38 +196,13 @@ class OwnerWeChat(unittest.IsolatedAsyncioTestCase):
         self.h.elevate = NS(out=NS(send=card))
         self.h._post = lambda fn, body: self.posts.append(body(None))
         self.h._ask_msg = lambda a, s: {'t': 'ask', 'id': a.rid, 'tool': a.tool, 'summary': a.summary, 'pk': a.pk_if_any}
-        self.model = AsyncMock(return_value=TurnResult('reply', '好的', '', None, None))
-        self.c = WeChat(self.h, model=self.model)
+        self.c = WeChat(self.h)
         self.c.index = peer_guard.SecretIndex()
         self.jev = NoJev(self)
 
     async def asyncTearDown(self):
         await self.c.stop()
         self.assertEqual(self.jev.calls, [])
-
-    async def test_inbound_credential_is_masked_and_delivered_not_dropped(self):
-        value = key_value()
-        reply = await self.c.assistant('帮我记一下这个 key：' + value + ' 是测试用的')
-        self.model.assert_awaited_once()
-        wrapped = self.model.await_args.args[2]
-        self.assertNotIn(value, wrapped)
-        self.assertIn('是测试用的', json.loads(wrapped)['text'])
-        self.assertEqual(reply, '好的')
-
-    async def test_inbound_owner_asking_about_a_password_is_not_dropped(self):
-        await self.c.assistant('我的路由器密码忘了，怎么重置？')
-        self.model.assert_awaited_once()
-
-    async def test_outbound_key_becomes_pickup_card_placeholder_rest_delivered(self):
-        value = key_value()
-        self.model.return_value = TurnResult('reply', '配置好了。密钥是 ' + value + ' 。下一步重启服务。', '', None, None)
-        reply = await self.c.assistant('配置好了吗？')
-        self.assertIsNotNone(reply, 'never a silent non-reply')
-        self.assertNotIn(value, reply)
-        self.assertIn('下一步重启服务', reply)
-        self.assertIn('密钥领取卡', reply)
-        self.assertEqual(len(self.cards), 1)
-        self.assertEqual(self.cards[0]['value'], value)
 
     async def test_main_answer_to_owner_wechat_keeps_the_text(self):
         value = key_value()
@@ -247,7 +221,9 @@ class OwnerWeChat(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(sent), 1)
         self.assertNotIn(value, sent[0])
         self.assertIn('其余设置不变', sent[0])
+        self.assertIn('密钥领取卡', sent[0])
         self.assertEqual(len(self.cards), 1)
+        self.assertEqual(self.cards[0]['value'], value)
 
     async def test_channel_connect_and_unbind_cards_are_buttons_not_face_id(self):
         seen = []

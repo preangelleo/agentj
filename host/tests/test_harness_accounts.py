@@ -255,7 +255,7 @@ class Switch(Base):
     def test_last_quota_saved_on_switch(self):
         (pathlib.Path(self.root) / "claude-statusline").mkdir()
         (pathlib.Path(self.root) / "claude-statusline" / "s1.json").write_text(json.dumps(
-            {"session_id": "s1", "week": {"pct": 61, "reset": time.time() + 3 * 86400}}))
+            {"session_id": "s1", "week": {"pct": 61, "reset": time.time() + 3 * 86400}, "account": self.main["id"]}))   # 1224: read by a session on 主号; without it the account is unknown
         with mock.patch("agentj.claude_statusline.stale", return_value=False):
             accounts.switch_sync(self.root, "claude", "备用")
             v = accounts.view(self.root)["claude"]

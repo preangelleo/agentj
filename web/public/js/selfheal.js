@@ -94,7 +94,8 @@ const HELD_STAGE = { waiting_turn_end: 'waiting_turn_end', waiting_task: 'waitin
   delivering: 'delivering', agent_unresponsive: 'agent_unresponsive' };
 const HELD_ALONE = ['transcribing', 'delivering'];   // not a wait: their own word leads, no 「排队中」
 const HELD_WHY = { behind_queue: 'behind_queue', no_turn: 'no_turn', turn_not_owner: 'no_turn', not_plain: 'not_plain', unsupported: 'unsupported',
-  refused: 'retry', gone: 'retry', timeout: 'uncertain', uncertain: 'uncertain', not_tried: 'not_tried' };
+  refused: 'retry', gone: 'retry', timeout: 'uncertain', uncertain: 'uncertain', not_tried: 'not_tried',
+  menu: 'menu', compacting: 'compacting', inbound_hold: 'inbound_hold', claude_gone: 'claude_gone' };   // vr-cloud-claude-steer-1222: Claude Code
 const own = (m, k) => Object.prototype.hasOwnProperty.call(m, k);
 /** {stage, why} (each a known code or null) from a held say_state, or null. */
 export function heldOf(m) {

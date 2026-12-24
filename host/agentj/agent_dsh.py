@@ -478,9 +478,6 @@ class DshAgent(AcpAgent):
         return login_text(getattr(self.host, "lang", "zh"), routed=bool(route()))
 
     # ---- the model option: values are '["provider","model"]'; the phone and config.json see the plain model id
-    def _raw_values(self) -> list[dict]:
-        return super()._values("model")
-
     def _values(self, cid: str) -> list[dict]:
         vals = super()._values(cid)
         if cid != "model":

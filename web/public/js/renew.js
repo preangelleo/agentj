@@ -8,6 +8,7 @@
 import { sha256, concat } from '../proto/noise.js';
 import { b64u, unb64u } from '../proto/wire.js';
 import { encodeHandle } from './faceid.js';
+import { forgetFresh } from './release.js';
 
 export const RESTORE_LABEL = 'agentjarvis/rt/restore/v1\n';
 const ENDPOINT = (globalThis.AJSeat ? globalThis.AJSeat.base : '/') + '.aj/rt';   // P545: a seat's page keeps its own ticket (/<seat id>/.aj/rt)
@@ -41,8 +42,9 @@ export async function has() {
   try { const r = await call({ op: 'has' }); return r.status === 200 ? (await r.json()).has === true : null; } catch { return null; }
 }
 
-/** Unpair / removed: the cookie goes too. Never throws. */
+/** Unpair / removed: the cookie goes too, and the number of 「更新并刷新」 (ADR-A209). Never throws. */
 export async function clear() {
+  forgetFresh();
   try { await call({ op: 'clear' }); } catch { /* offline: the host refuses the dead ticket anyway */ }
 }
 

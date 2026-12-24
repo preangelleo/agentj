@@ -1018,6 +1018,20 @@
    "verify": "agentj config get agent.background_continuation",
    "since": "0.31.1"
   },
+  "agent.insert_while_busy": {
+   "type": "boolean",
+   "default": false,
+   "description": "A message you send while Claude Code is working goes into that task instead of waiting (shared session), off by default / 任务进行中插话：Claude Code 干活时你发的话直接插进当前任务，不排队（共享会话），默认关闭",
+   "aliases": [
+    "insert while busy",
+    "插话",
+    "任务进行中插话"
+   ],
+   "tier": "user",
+   "apply": "hot",
+   "verify": "agentj config get agent.insert_while_busy",
+   "since": "0.33.4"
+  },
   "agent.default_agent": {
    "type": "boolean",
    "default": true,

@@ -14,7 +14,6 @@ class CommandsHost(IsolatedAsyncioTestCase):
     send = OwnerHostsHost.send
     with_uv = OwnerHostsHost.with_uv
     bind = OwnerHostsHost.bind
-    classify = OwnerHostsHost.classify
 
     def request(self, **kw):
         return oh.handle_commands(self.host, {'cmd': 'owner_hosts_commands', **kw})
@@ -24,10 +23,6 @@ class CommandsHost(IsolatedAsyncioTestCase):
         with mock.patch.object(oh, 'discover_config', side_effect=AssertionError('discovery')):
             out = self.request()
         self.assertTrue(out['ok'])
-        self.assertIsNone(self.host.owner_hosts._receipt)
-        for remote, cat in [('rm -rf /srv/code', 'delete'), ('cat .env', 'credentials')]:
-            text = self.request(remote=remote)['rows'][0]['ssh']
-            self.assertIn(cat, self.classify(text).cats)
         self.st.remove_device(self.phone.did)
         self.assertFalse(self.request()['ok'])
 

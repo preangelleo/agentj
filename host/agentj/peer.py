@@ -289,6 +289,7 @@ class PeerNet:
         self.ws = None
         self.up = False
         self.last_down: dict | None = None
+        self.recorded = None                           # async () -> bool: the owner's own files are written
         self._stopped = False
         self._stopping = asyncio.Event()
         self._wake: asyncio.Event | None = None
@@ -879,6 +880,9 @@ class PeerNet:
             self.db.execute("UPDATE outbox SET state='sent' WHERE id=?", (r["id"],))
             self._log("peer_req_sent", rid=r["mid"])   # local log only: never a cb / outbox_rows difference
         if self._stopped or not self.up:
+            return
+        # What a message here answers or reports is on the disk before the other side hears of it (FriendStore.settled).
+        if self.recorded is not None and not await self.recorded():
             return
         # requests: XX msg1 with backoff
         for r in self.db.execute("SELECT * FROM outbox WHERE kind='req' AND state='queued' AND msg3_at IS NULL AND "

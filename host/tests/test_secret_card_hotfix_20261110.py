@@ -214,18 +214,26 @@ class SecretCardAfterTurn(unittest.TestCase):
         self.assertEqual(res['result'], 'denied', res)
         self.assertTrue(self.of('approval_review_result')[-1]['ok'])
 
-    def test_unverified_card_does_not_outlive_its_turn(self):
-        """Security review R1: an unknown / external-source card is not savable in the owner's next turn."""
-        async def run():
-            task, shown, _ = await self.ask_card(origin={})          # 「找不到是谁发起的」
+    def test_unknown_source_card_is_savable_after_its_turn_until_withdrawn(self):
+        """vr-cloud-pickup-source-1224: the owner's signed save is not refused for an unknown source; a withdrawal is."""
+        from agentj import card_turn
+        async def run(withdrawn):
+            task, shown, _ = await self.ask_card(origin={})
             self.assertFalse(shown['envelope']['source'].get('verified'))
             self.next_owner_turn()
+            if withdrawn:
+                self.assertTrue(card_turn.owner_said(self.host, '撤回那张卡'))
             await self.host._app(self.s, answer(self.ph, shown, True, 'ark-' + 'z' * 28))
             return await asyncio.wait_for(task, 10)
-        res = asyncio.run(run())
+        res = asyncio.run(run(True))
         self.assertEqual(res['result'], 'refused')
         self.assertEqual([r['why'] for r in self.of('elev_refused')], ['context'])
         self.assertNotIn('ARK_API_KEY=', self.dest.read_text())
+        self.sent.clear()
+        res = asyncio.run(run(False))
+        self.assertEqual(res['result'], 'saved', res)
+        self.assertEqual(self.of('elev_refused'), [])
+        self.assertIn('ARK_API_KEY=', self.dest.read_text())
 
     def test_unsigned_answer_cannot_retire_a_card(self):
         """Security review S3: retirement needs this device's real signature."""
@@ -242,7 +250,7 @@ class SecretCardAfterTurn(unittest.TestCase):
         self.assertEqual(asyncio.run(run())['result'], 'denied')
 
     def test_refused_word_maps_authority_to_context(self):
-        self.assertEqual(elevate.refused_word('unverified_trigger'), 'context')
+        self.assertEqual(elevate.refused_word('context_changed'), 'context')
         self.assertEqual(elevate.refused_word('something_else'), 'shape')
 
 

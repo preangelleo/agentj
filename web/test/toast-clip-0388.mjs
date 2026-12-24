@@ -71,11 +71,20 @@ const MEASURE = (sel) => {
   const corners = {tl: own(r.left + .5, r.top + .5), tr: own(r.right - .5, r.top + .5), br: own(r.right - .5, r.bottom - .5), bl: own(r.left + .5, r.bottom - .5)};
   lifted.forEach(([e, v]) => { e.style.pointerEvents = v; });
   // gaps inside the reply card
+  // where the reply text ends to the eye: the bottom of #main. Under a receipt without a button #main reaches on behind it (ui.js
+  // reachBehind) and that part counts as empty only when it is: the fade ends above it, or the last line does. Otherwise: the box.
+  const textEnd = () => {
+    const m = slot.parentElement.querySelector(':scope>main'), end = m.getBoundingClientRect().bottom, cs = getComputedStyle(m), reach = -parseFloat(cs.marginBottom) || 0;
+    if (reach <= 0) return end;
+    const fade = (cs.maskImage || cs.webkitMaskImage || '').match(/(-?[\d.]+)px[^p]*$/), last = document.querySelector('#words')?.lastElementChild?.getBoundingClientRect();
+    const empty = m.closest('.rm').classList.contains('more') ? !!fade && Math.abs(Math.abs(+fade[1]) - reach) < .6 : !!last && last.bottom <= end - reach + .5;
+    return empty ? end - reach : end;
+  };
   let gap = null;
   const slot = n.closest('#reply-notices');
   if (slot) {
     const bar = document.getElementById('rmbar')?.getBoundingClientRect(), main = slot.parentElement.querySelector(':scope>main')?.getBoundingClientRect();
-    gap = {toBar: bar ? +(bar.top - r.bottom).toFixed(1) : null, fromText: main ? +(r.top - main.bottom).toFixed(1) : null,
+    gap = {toBar: bar ? +(bar.top - r.bottom).toFixed(1) : null, fromText: main ? +(r.top - textEnd()).toFixed(1) : null,
       slotScroll: slot.scrollHeight - slot.clientHeight,
       room: +(slot.clientHeight - parseFloat(getComputedStyle(slot).paddingTop) - parseFloat(getComputedStyle(slot).paddingBottom)).toFixed(1)};
   }

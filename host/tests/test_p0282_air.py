@@ -74,15 +74,16 @@ class DarwinOrigin(unittest.TestCase):
         self.agent.phone_seen=False
         self.assertIsNone(approval_material.verified_caller_origin(self.h,102))
 
-    def test_darwin_pickup_retains_external_taint_only_in_the_same_harness(self):
+    def test_darwin_unproven_caller_has_no_origin_and_is_never_rewritten_as_external(self):
+        """vr-cloud-pickup-source-1224: pickup_caller_origin, which relabelled this caller as external material, is gone."""
         self.send.approval_origin = {**self.origin, 'channel': 'support', 'verified': False, 'suspicious': True}
         self.rows[101] = (100, time.time() - 20, 'earlier-helper')
         self.rows[103] = (1, time.time() - 2, 'independent')
-        self.assertIsNone(approval_material.verified_caller_origin(self.h, 102))
-        self.assertEqual(approval_material.pickup_caller_origin(self.h, 102)['role'], 'unknown_external')
-        self.assertIsNone(approval_material.pickup_caller_origin(self.h, 103))
+        for peer in (102, 103):
+            self.assertIsNone(approval_material.verified_caller_origin(self.h, peer))
         self.agent.phone_seen = False
-        self.assertIsNone(approval_material.pickup_caller_origin(self.h, 102))
+        self.assertIsNone(approval_material.verified_caller_origin(self.h, 102))
+        self.assertFalse(hasattr(approval_material, 'pickup_caller_origin'))
 
 
 class AirPickup(Special):
@@ -104,17 +105,21 @@ class AirPickup(Special):
             self.assertEqual(self.host.elevate.out.cards,{})
         asyncio.run(run())
 
-    def test_external_origin_never_releases_secret(self):
+    def test_external_origin_releases_only_to_the_owner_fingerprint(self):
+        """vr-cloud-pickup-source-1224: the source is shown, the owner's own fingerprint decides."""
         async def run():
             origin={**approval_review.snapshot(self.host),'verified':False,'suspicious':True,'channel':'support'}
             with approval_review.origin_scope(origin):card=await self.pickup()
+            self.assertEqual(card['envelope']['source']['channel'],'support')
+            await self.host._app(self.sa,{'t':'secret_out_open','id':card['id'],'n':card['n']})
+            self.assertEqual(self.messages('secret_out_val'),[])
             await self.host._app(self.sa,{'t':'secret_out_open','id':card['id'],'n':card['n'],
                 'fa':fa_out(self.a.auth,self.a,card)})
-            self.assertEqual(self.messages('secret_out_val'),[])
+            self.assertEqual([m['id'] for m in self.messages('secret_out_val')],[card['id']])
             self.host.elevate.out.end_all('stopped')
         asyncio.run(run())
 
-    def test_owner_quote_of_external_message_never_releases_secret(self):
+    def test_owner_quote_of_external_message_is_shown_and_releases_with_uv(self):
         async def run():
             owner = approval_review.snapshot(self.host)
             external = self.host.hist_add({'k': 'support', 'text': 'Synthetic advice'}, '', 'done')
@@ -127,11 +132,13 @@ class AirPickup(Special):
             self.assertTrue(card['envelope']['source']['verified'])
             self.assertEqual(card['envelope']['source']['root']['channel'], 'phone')
             self.assertEqual(card['envelope']['source']['channel'], 'support')
-            self.assertFalse(card['envelope']['special']['pickup_uv_allowed'])
-            self.assertFalse(card['pickup_uv_allowed'])
+            self.assertTrue(card['envelope']['source']['suspicious'])          # still recorded as quoted material
+            self.assertTrue(card['pickup_uv_allowed'])
+            await self.host._app(self.sa, {'t': 'secret_out_open', 'id': card['id'], 'n': card['n']})
+            self.assertEqual(self.messages('secret_out_val'), [])
             await self.host._app(self.sa, {'t': 'secret_out_open', 'id': card['id'], 'n': card['n'],
                                           'fa': fa_out(self.a.auth, self.a, card)})
-            self.assertEqual(self.messages('secret_out_val'), [])
+            self.assertEqual([m['id'] for m in self.messages('secret_out_val')], [card['id']])
             self.host.elevate.out.end_all('stopped')
         asyncio.run(run())
 
@@ -203,7 +210,7 @@ class UnknownPickup(Special):
 
 class ExternalMaterialPickup(Special):
     @unittest.skipUnless(sys.platform.startswith('linux'), 'uses real Linux Unix-socket peer credentials')
-    def test_ambiguous_native_external_caller_is_distinct_from_independent_unknown(self):
+    def test_unproven_native_caller_is_plain_unknown_like_an_independent_one(self):
         async def run():
             path = Path(self.tmp.name) / 'pickup.sock'
             server = await asyncio.start_unix_server(self.host.elevate.on_client, path=str(path))
@@ -230,11 +237,14 @@ class ExternalMaterialPickup(Special):
                 stdout = await asyncio.wait_for(proc.stdout.readline(), 10)
                 self.assertEqual(json.loads(stdout)['result'], 'sent')
                 known = self.messages('secret_out')[-1]
-                self.assertEqual(known['envelope']['source']['role'], 'unknown_external')
-                self.assertFalse(known['pickup_uv_allowed'])
+                self.assertEqual(known['envelope']['source']['channel'], 'unknown')
+                self.assertIsNone(known['envelope']['source'].get('role'))
+                self.assertEqual(known['envelope']['source']['text'], '')
+                await self.host._app(self.sa, {'t': 'secret_out_open', 'id': known['id'], 'n': known['n']})
+                self.assertEqual(self.messages('secret_out_val'), [])
                 await self.host._app(self.sa, {'t': 'secret_out_open', 'id': known['id'], 'n': known['n'],
                                              'fa': fa_out(self.a.auth, self.a, known)})
-                self.assertEqual(self.messages('secret_out_val'), [])
+                self.assertEqual([item['id'] for item in self.messages('secret_out_val')], [known['id']])
 
                 reader, writer = await asyncio.open_unix_connection(str(path))
                 try:
@@ -248,7 +258,7 @@ class ExternalMaterialPickup(Special):
                 self.assertTrue(unknown['pickup_uv_allowed'])
                 await self.host._app(self.sa, {'t': 'secret_out_open', 'id': unknown['id'], 'n': unknown['n'],
                                              'fa': fa_out(self.a.auth, self.a, unknown)})
-                self.assertEqual([item['id'] for item in self.messages('secret_out_val')], [unknown['id']])
+                self.assertEqual([item['id'] for item in self.messages('secret_out_val')], [known['id'], unknown['id']])
                 _, stderr = await asyncio.wait_for(proc.communicate(b'exit\n'), 10)
                 self.assertEqual(proc.returncode, 0, stderr.decode())
             finally:
@@ -260,18 +270,22 @@ class ExternalMaterialPickup(Special):
                 await server.wait_closed()
         asyncio.run(run())
 
-    def test_unknown_label_with_a_recorded_message_remains_refused(self):
+    def test_unknown_label_with_a_recorded_message_needs_only_the_fingerprint(self):
         async def run():
+            opened = []
             for record in ({'trigger_message_id': 12}, {'root': {'channel': 'unknown', 'message_id': 12}}):
                 with self.subTest(record=record):
                     source = {'session': str(self.host.hist.epoch), 'channel': 'unknown',
                               'verified': False, 'suspicious': True, **record}
                     with approval_review.origin_scope(source):
                         card = await self.pickup()
-                    self.assertFalse(card['pickup_uv_allowed'])
+                    self.assertTrue(card['pickup_uv_allowed'])
+                    await self.host._app(self.sa, {'t': 'secret_out_open', 'id': card['id'], 'n': card['n']})
+                    self.assertEqual([m['id'] for m in self.messages('secret_out_val')], opened)
                     await self.host._app(self.sa, {'t': 'secret_out_open', 'id': card['id'], 'n': card['n'],
                                                   'fa': fa_out(self.a.auth, self.a, card)})
-                    self.assertEqual(self.messages('secret_out_val'), [])
+                    opened.append(card['id'])
+                    self.assertEqual([m['id'] for m in self.messages('secret_out_val')], opened)
                     self.host.elevate.out.end_all('stopped')
         asyncio.run(run())
 
@@ -299,15 +313,17 @@ class ExternalMaterialPickup(Special):
             self.assertEqual([item['id'] for item in self.messages('secret_out_val')], [rid])
         asyncio.run(run())
 
-    def test_known_external_material_cannot_be_laundered_as_unknown_pickup(self):
+    def test_known_external_material_stays_recorded_and_opens_with_uv(self):
         async def run():
             origin=approval_material._unknown(approval_review.snapshot(self.host),'external-receipt-expired')
             with approval_review.origin_scope(origin):card=await self.pickup()
             self.assertEqual(card['envelope']['source']['role'],'unknown_external')
-            self.assertFalse(card['envelope']['special']['pickup_uv_allowed'])
-            self.assertFalse(card['pickup_uv_allowed'])
+            self.assertFalse(card['envelope']['source']['verified'])           # recorded, never upgraded to the owner's
+            self.assertTrue(card['pickup_uv_allowed'])
+            await self.host._app(self.sa,{'t':'secret_out_open','id':card['id'],'n':card['n']})
+            self.assertEqual(self.messages('secret_out_val'),[])
             await self.host._app(self.sa,{'t':'secret_out_open','id':card['id'],'n':card['n'],
                 'fa':fa_out(self.a.auth,self.a,card)})
-            self.assertEqual(self.messages('secret_out_val'),[])
+            self.assertEqual([m['id'] for m in self.messages('secret_out_val')],[card['id']])
             self.host.elevate.out.end_all('stopped')
         asyncio.run(run())

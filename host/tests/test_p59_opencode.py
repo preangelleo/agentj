@@ -72,26 +72,23 @@ class ProxyValues(unittest.TestCase):
         users = sorted(p.name for p in AGENTJ.glob("*.py")
                        if p.name != "proxy.py" and re.search(r"from \.proxy import environment", p.read_text()))
         # P71: friend turns · P175: doctor's OpenAI reach probe goes through the proxy the Codex launch would use
-        # P305: acp.py launches Kimi Code (`kimi acp`) · P543: owner_avatar.py launches the owner-channel avatar's Claude Code
+        # P305: acp.py launches Kimi Code (`kimi acp`)
         # #462: claude_live.py recomputes the owned Claude launch environment (ClaudeAgent._spawn's steps) to check the account
         self.assertEqual(users, ["acp.py", "agent.py", "agent_codex.py", "agent_opencode.py", "claude_live.py", "doctor.py",
-                                 "owner_avatar.py", "peer_session.py", "shared.py"])
+                                 "peer_session.py", "shared.py"])
         for name in ("asr.py", "asr_worker.py", "voice.py", "update.py", "service.py"):
             self.assertNotIn("proxy.https", (AGENTJ / name).read_text(), name)
 
     def test_cli_config_set_and_alias_without_serve(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": d + "/cfg",
                                                                              "AGENTJ_STATE_DIR": d + "/state"}):
-            # 230e3d150f (0.30.0 approved UV list): proxy.* is a security setting (ctl_auth.SECURITY_PREFIXES, uv_list
-            # "Redirect outbound authenticated service traffic"), so with no running host the alias still resolves to
-            # proxy.https but the offline write is refused (code 3) and nothing is written.
+            # 1223: proxy.* is an ordinary setting; with no running host the alias resolves and the value is written.
             out = io.StringIO()
             with redirect_stdout(out):
-                self.assertEqual(prefs.command(["set", "代理", "http://127.0.0.1:7890", "--json"]), 3)
+                self.assertEqual(prefs.command(["set", "代理", "http://127.0.0.1:7890", "--json"]), 0)
             res = json.loads(out.getvalue())
-            self.assertEqual((res["ok"], res["key"]), (False, "proxy.https"))
-            self.assertIn("no offline change was written", res["error"])
-            self.assertEqual(prefs.get(prefs.effective(), "proxy.https"), "")
+            self.assertEqual((res["ok"], res["key"]), (True, "proxy.https"))
+            self.assertEqual(prefs.get(prefs.effective(), "proxy.https"), "http://127.0.0.1:7890")
             secret = "pw-" + "z" * 12
             out = io.StringIO()
             with redirect_stdout(out):
@@ -99,7 +96,7 @@ class ProxyValues(unittest.TestCase):
             self.assertNotIn(secret, out.getvalue())
             self.assertIn("proxy.https_env", out.getvalue())
             self.assertFalse(prefs.path().exists() and secret in prefs.path().read_text())
-            self.assertEqual(prefs.get(prefs.effective(), "proxy.https"), "")
+            self.assertEqual(prefs.get(prefs.effective(), "proxy.https"), "http://127.0.0.1:7890")
             hist = pathlib.Path(d, "state", "config-history")
             self.assertFalse(any(secret in p.read_text() for p in hist.glob("*")) if hist.exists() else False)
 

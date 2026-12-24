@@ -99,10 +99,12 @@ class ControlledEntry(unittest.TestCase):
         self.assertEqual(sorted(seen["open_page"]), [
             ("attachment_retry", "attachment_delivery.py", "__init__"),
             ("busy_wait", "busy.py", "notify_queue"),
+            ("card_rewrite", "reply_cards.py", "__init__"),
             ("owner_file", "owner_channel.py", "notify")])
         self.assertEqual(sorted(seen["host_notice"]), [
             ("attachment_failed", "attachment_delivery.py", "finish"),
-            ("folder_wait", "mac_folders.py", "check")])
+            ("folder_wait", "mac_folders.py", "check"),
+            ("order_unread", "busy_registration.py", "_hold")])
         self.assertEqual({k for k, *_ in seen["open_page"]}, set(entry.PAGES))
         self.assertEqual({k for k, *_ in seen["host_notice"]}, set(entry.NOTICES))
 

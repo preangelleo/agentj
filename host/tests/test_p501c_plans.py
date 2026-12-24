@@ -12,15 +12,7 @@ class Plans(unittest.TestCase):
         with patch('agentj.channel_plans.profile_available',return_value=True):plans=discover(detected,profiles)
         ids=[p['id'] for p in plans]
         for pid in ('codex','profile:relay','profile:other','kimi','qwen','dsh'):self.assertIn(pid,ids)
-        self.assertTrue(avatar.choice({'kind':'claude'},{},plans)['ask'])
-        self.assertEqual(avatar.choice({}, {},plans)['recommend'],'codex')
         self.assertEqual(avatar.choose('profile:other',{},plans),{'kind':'codex','model':'fixture2','channel_profile':'other'})
-
-    def test_one_harness_with_two_profiles_still_asks_once(self):
-        plans=[{'id':'profile:a','kind':'claude','config':{'kind':'claude','channel_profile':'a'}},
-               {'id':'profile:b','kind':'claude','config':{'kind':'claude','channel_profile':'b'}}]
-        self.assertTrue(avatar.choice({}, {},plans)['ask'])
-        self.assertFalse(avatar.choice({}, {'asked':True},plans)['ask'])
 
     def test_missing_profile_never_silently_uses_main(self):
         with self.assertRaises(ValueError):avatar.choose('profile:missing',{'kind':'codex'},[])
@@ -28,59 +20,6 @@ class Plans(unittest.TestCase):
     def test_domestic_standalone_is_not_selectable(self):
         for kind in ('kimi','qwen','dsh'):
             with self.assertRaises(ValueError):avatar.choose(kind,{'kind':'codex'},[kind])
-
-class ProfileExecution(unittest.IsolatedAsyncioTestCase):
-    async def asyncSetUp(self):
-        import tempfile
-        from pathlib import Path
-        from types import SimpleNamespace as NS
-        from agentj import provider_profiles as profiles
-        from agentj.wechat import Sessions
-        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
-        self.root=Path(self.tmp.name)
-        patcher=patch.object(profiles,'root',return_value=self.root/'profiles')
-        patcher.start();self.addCleanup(patcher.stop)
-        self.cfg={'kind':'codex','model':'fixture','channel_profile':'a'}
-        self.host=NS(st=NS(),agent_cfg={'kind':'claude'},external_channels=NS(store=NS(data={'avatar':{'config':self.cfg}})))
-        self.session=Sessions(self.host,NS())
-        for kind,pid in (('codex','a'),('claude','b'),('opencode','c')):
-            profiles.define(pid,kind,'https://provider.example.test/v1','fixture')
-            profiles.atomic(profiles.profile(pid)/'key',b'fixture-profile-material')
-
-    async def test_selected_codex_profile_is_in_process_env_never_argv(self):
-        from agentj import peer_session
-        env=self.session.execution_env('codex',self.cfg)
-        self.assertEqual(env['AGENTJ_CHANNEL_PROFILE_KEY'],'fixture-profile-material')
-        with patch.object(peer_session,'codex_features',return_value=set(peer_session.CODEX_REQUIRED)):
-            cmd=self.session._codex_argv('fixture','prompt',None,self.cfg,env)
-        self.assertIn('model_provider="a"',cmd)
-        self.assertIn('model_providers.a.env_key="AGENTJ_CHANNEL_PROFILE_KEY"',cmd)
-        self.assertNotIn('fixture-profile-material',' '.join(cmd))
-        self.assertEqual(self.host.agent_cfg,{'kind':'claude'})
-
-    async def test_selected_claude_and_opencode_profiles_do_not_change_native_config(self):
-        for kind,pid in (('claude','b'),('opencode','c')):
-            self.cfg.update(kind=kind,channel_profile=pid,model='c/fixture' if kind=='opencode' else 'fixture')
-            env=self.session.execution_env(kind,self.cfg)
-            if kind=='claude':
-                self.assertEqual(env['ANTHROPIC_AUTH_TOKEN'],'fixture-profile-material')
-                self.assertEqual(env['ANTHROPIC_BASE_URL'],'https://provider.example.test')
-            else:
-                import json
-                conf=json.loads(self.session._opencode_config('policy',env))
-                self.assertEqual(conf['provider']['c']['options']['apiKey'],'fixture-profile-material')
-                self.assertEqual(conf['permission'],{'*':'deny'})
-                self.assertEqual(conf['tools'],{'*':False})
-                self.assertEqual(conf['plugin'],[])
-        self.assertEqual(self.host.agent_cfg,{'kind':'claude'})
-
-    async def test_deleted_or_changed_profile_fails_closed(self):
-        from agentj import provider_profiles as profiles
-        (profiles.profile('a')/'key').unlink()
-        with self.assertRaises(ValueError):self.session.execution_env('codex',self.cfg)
-        profiles.atomic(profiles.profile('a')/'key',b'fixture-profile-material')
-        self.cfg['model']='other'
-        with self.assertRaises(ValueError):self.session.execution_env('codex',self.cfg)
 
 class Onboarding(unittest.IsolatedAsyncioTestCase):
     async def test_telegram_bind_no_longer_asks_for_an_avatar_plan(self):
@@ -121,20 +60,6 @@ class Onboarding(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(manager.set_config(complete)['enabled'])
         await asyncio.gather(*tasks)
         avatar.offer_choice.assert_not_awaited()     # P562
-
-    async def test_three_channels_share_one_choice_and_recommend_codex(self):
-        from types import SimpleNamespace as NS
-        from unittest.mock import MagicMock
-        from agentj.external_channels import ExternalChannels
-        channel=object.__new__(ExternalChannels)
-        channel.h=NS(agent_cfg={'kind':'claude'},agent_notice=MagicMock())
-        channel.store=NS(data={},save=MagicMock())
-        plans=[{'id':'claude','kind':'claude','config':{'kind':'claude'}},
-               {'id':'profile:plan','kind':'codex','config':{'kind':'codex'}}]
-        with patch('agentj.channel_plans.inventory',return_value=plans):
-            for _ in range(3):await channel.offer_choice()
-        channel.h.agent_notice.assert_called_once()
-        self.assertIn('推荐 Codex',channel.h.agent_notice.call_args.args[0])
 
     async def test_signed_selection_changes_only_avatar_and_denial_preserves_it(self):
         # 4676679f3a (0.30.0 signed channel approvals): select() applies the plan only after consuming the held receipt of
@@ -346,44 +271,3 @@ class DomesticExecutablePlans(unittest.TestCase):
             self.assertEqual(cfg['channel_profile'], row['id'])
         with self.assertRaisesRegex(ValueError, 'harness_unavailable'):
             avatar.choose('shared', {'kind':'qwen'}, rows)
-
-class DomesticTurns(unittest.IsolatedAsyncioTestCase):
-    asyncSetUp = ProfileExecution.asyncSetUp
-
-    async def test_profiles_reach_supported_executor_with_own_provider(self):
-        import json
-        from unittest.mock import AsyncMock, MagicMock
-        self.session.store.session_id=MagicMock(return_value=None)
-        self.session.store.set_session_id=MagicMock()
-        self.session.st.log=MagicMock()
-        from agentj import peer_session, provider_profiles as profiles
-        for pid, kind in (('kimi', 'claude'), ('qwen', 'opencode'), ('deepseek-plan', 'opencode')):
-            profiles.define(pid, kind, 'https://provider.example.test/v1', 'fixture')
-            profiles.atomic(profiles.profile(pid)/'key', b'fixture-domestic-material')
-            self.cfg.update(kind=kind, channel_profile=pid, model=pid+'/fixture' if kind=='opencode' else 'fixture')
-            event = ({'type':'result', 'result':'{"decision":"reply","text":"OK","topic":""}'} if kind=='claude'
-                     else {'type':'text', 'part':{'type':'text','text':'{"decision":"reply","text":"OK","topic":""}'}})
-            async def run(argv, cwd, env, text, gen):
-                self.assertNotIn('fixture-domestic-material', ' '.join(argv))
-                if kind=='claude':
-                    self.assertEqual(env['ANTHROPIC_AUTH_TOKEN'], 'fixture-domestic-material')
-                    self.assertEqual(env['ANTHROPIC_BASE_URL'], 'https://provider.example.test')
-                else:
-                    conf=json.loads(env['OPENCODE_CONFIG_CONTENT'])
-                    self.assertEqual(conf['provider'][pid]['options']['apiKey'], 'fixture-domestic-material')
-                    self.assertEqual(conf['tools'], {'*':False})
-                return json.dumps(event), '', 0
-            self.session._run=AsyncMock(side_effect=run)
-            with patch.object(peer_session, 'sandbox_root', return_value=self.root/'scratch'), \
-                 patch.object(peer_session, 'sandbox_dir', return_value=self.root/'scratch'/'owner'), \
-                 patch.object(peer_session.fence, 'protected_paths', return_value=[]), \
-                 patch.object(peer_session.fence, 'problem', return_value=None), \
-                 patch.object(peer_session, 'fenced', side_effect=lambda st,argv,*args:argv), \
-                 patch.object(peer_session, 'claude_flags', return_value=set(peer_session.CLAUDE_REQUIRED)), \
-                 patch.object(peer_session, 'opencode_flags', return_value={'--agent','--format','--dir'}), \
-                 patch.object(self.session, '_exe', return_value='/fixture/'+kind):
-                result=await self.session.turn({'id':'owner'}, {'auto':{'mode':'on'}}, 'Reply OK')
-            self.assertIsNone(result.error)
-            self.assertEqual(result.text, 'OK')
-            self.session._run.assert_awaited_once()
-            self.assertEqual(self.host.agent_cfg, {'kind':'claude'})

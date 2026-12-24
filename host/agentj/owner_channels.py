@@ -34,6 +34,123 @@ _EN = re.compile(r"(?i)\b(?:draw|paint|sketch|illustrate|(?:generate|create|make
 _NOT = re.compile(r"(?:流程图|架构图|示意图|思维导图|导图|图表|表格|发给我|发我|找|搜|看看|识别|这张图|图里|截图|send me|find|search|what is in|look at)", re.I)
 
 
+class Unreadable(OSError):
+    """The binding could not be read this moment. That is not "unbound": ask again (review-1223 P3)."""
+
+
+class Damaged(Unreadable):
+    """It was read and makes no sense: nobody is the owner until it is repaired."""
+
+
+def read(host, kind) -> dict:
+    """{owner identity: digest of its binding} of this channel as it is on disk now; empty once the owner unbound it or
+    switched it off. Binding again, also the same account, gives another digest (vr-cloud-telegram-owner-1222).
+    Raises Unreadable when the disk does not tell."""
+    import hashlib
+    import json
+    import os
+    from . import mail, telegram, tg_cursor, wechat_store
+    rows, seen = {}, host.__dict__.setdefault("_channels_seen", {})
+    try:
+        if kind == "telegram":
+            cfg = telegram.configuration(host.st)
+            if cfg is None and telegram.polled_only(host.st.config()):
+                with contextlib.suppress(FileNotFoundError):     # the only copy of an old enrollment; its reader hides errors
+                    json.loads((host.st.root / tg_cursor.OFFSET).read_text())
+            if cfg and telegram.channel_on(host.preferences):
+                bot = os.environ.get(cfg["key_env"], "").partition(":")[0]       # the bot's public id, never the key
+                rows[cfg["owner_id"]] = [cfg["key_env"], cfg.get("generation"), bot if bot.isdigit() else None]
+        elif kind == "wechat":
+            with contextlib.suppress(FileNotFoundError):
+                info = (host.st.root / "wechat.bin").stat()
+                mark = info.st_mtime_ns, info.st_size, info.st_ino
+                if (last := seen.get("wechat_file")) and last[0] == mark:        # asked at every step of a turn
+                    seen[kind] = last[1]         # also when the file was away for a while and is back
+                    return last[1]
+                data = wechat_store.Store(host.st).data
+                if data.get("account"):
+                    rows[None] = [data.get("generation"), data["account"].get("ilink_user_id")]
+        elif kind == "email":
+            with contextlib.suppress(FileNotFoundError):         # mail.read_config hides errors
+                cfg = mail.validate({**mail.blank_config(), **json.loads((host.st.root / mail.DIR / mail.CONFIG).read_text())})
+                if cfg["enabled"]:
+                    rows = {r["addr"].lower(): [cfg["address"].lower(), cfg["generation"]] for r in cfg["allow"] if r["role"] == "owner"}
+    except OSError as error:
+        raise Unreadable(kind) from error
+    except (AttributeError, KeyError, TypeError, ValueError) as error:
+        raise Damaged(kind) from error
+    seen[kind] = {who: hashlib.sha256(json.dumps([kind, who, row]).encode()).hexdigest() for who, row in rows.items()}
+    if kind == "wechat" and rows:
+        seen["wechat_file"] = mark, seen[kind]
+    return seen[kind]
+
+
+def bindings(host, kind) -> dict:
+    """read(), with nobody bound when the disk does not tell."""
+    try:
+        return read(host, kind)
+    except Unreadable:
+        return {}
+
+
+def _of(rows, source):
+    who = source.get("sender")
+    return rows.get(who.lower() if isinstance(who, str) else who)
+
+
+def bound(host, source) -> str | None:
+    """The live binding behind an owner channel source, None when that identity is not (or no longer) the bound owner. While
+    the file cannot be read, what the last successful read said. For whose turn it is, never for starting a queued job:
+    that waits for a fresh read (busy_registration.Book)."""
+    kind = source.get("kind")
+    try:
+        return _of(read(host, kind), source)
+    except Damaged:
+        return None
+    except Unreadable:
+        return _of(host.__dict__.get("_channels_seen", {}).get(kind, {}), source)
+
+
+def received(host, turn, source) -> None:
+    """An owner's channel message was just taken in: keep the binding it came in under until its turn begins."""
+    from . import provenance
+    if provenance.owner_channel(source) not in NAME:
+        return
+    source, rows = provenance.normalize(source), host.__dict__.setdefault("_channel_received", {})
+    try:
+        now = _of(read(host, source["kind"]), source)
+    except Unreadable:
+        now = bound(host, source) or ""  # not known, which is not the same as none: equal to no later answer
+    rows.pop(turn, None)                 # `history off` counts pages from 1 again: the number may be an older message's
+    rows[turn] = now
+    while len(rows) > 2048:              # as approval_review.remember
+        rows.pop(next(iter(rows)))
+
+
+def still_bound(host, send, source) -> bool:
+    """The channel is bound as it was when the message `send` came in. If the owner unbound or bound again since, it is still
+    delivered, read and answered; it just gives no work any more."""
+    now = bound(host, source)            # a Telegram source is a user id: it is the owner's only while bound to that very id
+    return now == host.__dict__.get("_channel_received", {}).get(send.turn, "") and (now is not None or source["kind"] != "telegram")
+
+
+def unchanged_since(host, kind, at) -> list:
+    """For a queued order of 0.33.2, which did not write its binding down: today's bindings of the channel, if its own file
+    shows that they are the ones of the moment `at`. Empty when they are not, or when that cannot be told."""
+    from . import mail, wechat_store
+    rows = list(read(host, kind).values())
+    at += .001                           # a page's time is cut to the millisecond
+    try:
+        if kind == "wechat":             # each message is kept with the binding it came under, and no binding ever returns
+            data = wechat_store.Store(host.st).data
+            same = any(r.get("generation") == data.get("generation") and r["at"] <= at for r in data["records"].values())
+        else:
+            same = kind == "email" and (host.st.root / mail.DIR / mail.CONFIG).stat().st_ctime <= at
+    except (KeyError, TypeError, ValueError) as error:
+        raise Damaged(kind) from error
+    return rows if same else []
+
+
 def label(via: str, lang: str) -> str:
     zh, en = LABEL[via]
     return en if lang == "en" else zh

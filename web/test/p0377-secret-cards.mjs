@@ -151,9 +151,13 @@ async function checkActions(page) {
       top: rect.top, width: rect.width, height: rect.height };
   })`);
   assert.deepEqual(buttons.map(button => button.id), ['elev-allow', '', 'elev-deny']);
+  // 0.30.82: popup actions come in two solid styles. Save and Question are Lotion with Noir words; Cancel is the quiet one,
+  // Noir with Lotion words (app.css `#elev.secret #elev-deny`; popup-system.mjs solidAction).
+  const lotion = 'rgb(250, 249, 245)', noir = 'rgb(44, 43, 38)';
   for (const button of buttons) {
-    assert.equal(button.fill, 'rgb(250, 249, 245)');
-    assert.equal(button.color, 'rgb(44, 43, 38)');
+    const quiet = button.id === 'elev-deny';
+    assert.equal(button.fill, quiet ? noir : lotion);
+    assert.equal(button.color, quiet ? lotion : noir);
     assert.deepEqual(button.borders, ['0px', '0px', '0px', '0px']);
     assert.ok(button.width >= 44 && button.height >= 44);
   }
@@ -178,7 +182,11 @@ try {
       await open(page, batch.m);
       await evaluate(page, 'document.fonts.ready.then(()=>true)');
       assert.ok(await evaluate(page, fields + ".every(i=>i.type==='password'&&i.labels.length===1)"));
-      assert.equal(await evaluate(page, "getComputedStyle(document.querySelector('#elev-form')).backgroundColor"), 'rgb(44, 43, 38)', 'Noir card');
+      // 0.30.80 / 0.30.82: the key card is a growth sheet, so it rises as the page's own water in the state colour (never the centred Noir).
+      const [fill, water] = await evaluate(page, "['#elev-form', '#water'].map(s => getComputedStyle(document.querySelector(s)).backgroundColor)");
+      assert.equal(fill, water, 'the card continues the waterline colour');
+      assert.notEqual(fill, 'rgb(44, 43, 38)', 'a growth sheet is not a centred Noir card');
+      assert.equal(await evaluate(page, "document.querySelector('#elev').dataset.popupSystem"), 'grow');
       await checkFieldLabels(page, lang, names);
       await checkActions(page);
       await capture(page, `secret-after-${width}-${lang}-${theme}`);

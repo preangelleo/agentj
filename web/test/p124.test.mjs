@@ -7,7 +7,7 @@ const speech=readFileSync(new URL('../public/js/speak.js',import.meta.url),'utf8
 const reasons=['missing_key','provider_rejected','provider_busy','provider_unavailable','network','busy','not_ready'];
 function context(){
  let request;const events=[];
- const ctx=vm.createContext({gen:()=>1,newId:()=> 'request',sendApp:async m=>{request=m;},Audio:class {constructor(){this.paused=true;}play(){this.paused=false;return Promise.resolve();}pause(){this.paused=true;}removeAttribute(){this.src="";}},setTimeout,clearTimeout,Blob,btoa,atob,Uint8Array,URL,window:{speechSynthesis:{cancel(){}}},onState:(...args)=>events.push(args)});
+ const ctx=vm.createContext({gen:()=>1,onGenEnd:()=>()=>{},newId:()=> 'request',sendApp:async m=>{request=m;},Audio:class {constructor(){this.paused=true;}play(){this.paused=false;return Promise.resolve();}pause(){this.paused=true;}removeAttribute(){this.src="";}},setTimeout,clearTimeout,Blob,btoa,atob,Uint8Array,URL,window:{speechSynthesis:{cancel(){}}},onState:(...args)=>events.push(args)});
  vm.runInContext(src.slice(src.indexOf('const speechWait ='),src.indexOf('// P67:')).replaceAll('export function','function'),ctx);
  vm.runInContext(speech.replace(/^import .*;$/gm,'').replaceAll('export const','const').replaceAll('export function','function').replace('export class Speaker','class Speaker'),ctx);
  return {ctx,events,getRequest:()=>request};

@@ -14,7 +14,7 @@ const rec=parityRecorder('web/test/p273_scrollbars.mjs');let ok=false;
 const {chromium}=guardPlaywright(await import(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright/index.mjs'));
 const OUT='reports/qa/p273';mkdirSync(OUT,{recursive:true});
 const web=await startWebServer({port:0,relayCsp:'ws://127.0.0.1:*'}), fake=await startFakeHost();
-const browser=await chromium.launch({executablePath:'/usr/bin/chromium',headless:true,ignoreDefaultArgs:['--hide-scrollbars']});
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',headless:true,ignoreDefaultArgs:['--hide-scrollbars']});
 const LONG='长回复\n\n'+Array.from({length:60},(_,i)=>`第 ${i+1} 行：滚动但不画滚动条。`).join('\n\n');
 const CMD=Array.from({length:40},(_,i)=>`echo "step ${i}: copy part-${i}.json"`).join('\n');
 const MD=Buffer.from('# Preview\n\n'+Array.from({length:120},(_,i)=>`- line ${i+1}`).join('\n')+'\n'),mid='S'.repeat(22);

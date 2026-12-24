@@ -13,14 +13,12 @@ from difflib import get_close_matches
 from pathlib import Path
 from urllib.parse import quote
 
-from . import reply_choices as rc
+from . import reply_cards as cards, reply_choices as rc
 
 PAGE_ONLY = {'resume'}          # while everything is stopped no channel message reaches the Agent: only the page's tap helps
 LOCATOR = re.compile(r'do/([a-z][a-z0-9-]{0,39})(?:=([a-z0-9-]{1,24}))?')
-MAX_CHARS = 16000
 MARK = {'done': '✓', 'active': '▶', 'waiting': '●', 'failed': '✕', 'pending': '○'}
-STATE = {'zh': {'waiting': '等你', 'failed': '没成功', 'done': '已完成', 'active': '进行中', 'pending': '还没开始'},
-         'en': {'waiting': 'waiting for you', 'failed': 'did not work', 'done': 'done', 'active': 'in progress', 'pending': 'not started'}}
+STATE = cards.STATE
 T = {'zh': {'tap': '{n}：请在手机网页上点', 'say': '，或直接回复我『{n}』', 'end': '。', 'single': '单选', 'multi': '可多选', 'pick': '请用文字回复你的选择。',
             'or': '、', 'colon': '：', 'open': '（{x}）', 'stop': '。'},
      'en': {'tap': '{n}: tap it in the phone web app', 'say': ', or reply "{n}"', 'end': '.', 'single': 'pick one', 'multi': 'pick any', 'pick': 'Please reply with your choice in words.',
@@ -41,29 +39,7 @@ def lookup(ref: str):
     return (row, face) if face else None
 
 
-def _one(v) -> str:
-    """A card's string as one line of plain words: it can not become a link of its own."""
-    return re.sub(r'\s+', ' ', v).strip().replace('[', '［').replace(']', '］')
-
-
-def _card(src: str):
-    """The choose / steps object of one agentj block, or None (the page shows a malformed one as source too).
-    Same limits as the page (web/reply-components.json): an oversized card stays source and costs nothing here."""
-    try:
-        v = json.loads(src) if len(src) <= MAX_CHARS else None
-        kind = v.get('component') if isinstance(v, dict) else None
-        text = lambda cap, *xs: all(isinstance(x, str) and x.strip() and len(x) <= cap for x in xs)      # noqa: E731
-        if kind == 'steps':
-            ok = text(200, v['title']) and 0 < len(v['items']) <= 12 and all(text(120, x['label'], x.get('note', '-')) and x['status'] in MARK for x in v['items'])
-        elif kind == 'choose':
-            ok = text(200, v['title']) and 0 < len(v['questions']) <= 5 and all(
-                text(200, q['label']) and 1 < len(q['options']) <= 12 and text(100, *q['options']) and q['type'] in ('single', 'multi') for q in v['questions'])
-        else:
-            ok = False
-        json.dumps(v, ensure_ascii=False).encode()          # half an emoji can not be sent: such a card stays source
-        return v if ok else None
-    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
-        return None
+_one = cards.one
 
 
 def _steps(v, lang, speech):
@@ -110,9 +86,12 @@ def _convert(text, lang, speech=False, tap=True, cap=rc.WORDS_MAX):
             mark, end = f.group(1), i + 1
             while end < len(lines) and not re.fullmatch(r'\s{0,3}%s{%d,}\s*' % (re.escape(mark[0]), len(mark)), lines[end]):
                 end += 1
-            card = _card('\n'.join(lines[i + 1:end])) if end < len(lines) and lines[i].strip()[len(mark):].strip().lower() == 'agentj' else None
-            if card:
-                out.append(_steps(card, lang, speech) if card['component'] == 'steps' else _choose(card, lang, speech, tap, cap))
+            if lines[i].strip()[len(mark):].strip().lower() == 'agentj':      # never its JSON: a broken one says what it can
+                src = '\n'.join(lines[i + 1:end])
+                card = cards.read(src)[0] if end < len(lines) else None
+                kind = card['component'] if card else None
+                out.append(_steps(card, lang, speech) if kind == 'steps' else _choose(card, lang, speech, tap, cap) if kind == 'choose'
+                           else cards.words(card, lang, speech=speech, ask=tap and not speech) if card else cards.salvage(src, lang))
             else:
                 out += lines[i:end + 1]
             i = end + 1

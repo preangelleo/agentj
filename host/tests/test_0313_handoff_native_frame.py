@@ -273,7 +273,7 @@ class HandoffNativeFrame(unittest.IsolatedAsyncioTestCase):
         from agentj import mail as mail_mod, telegram
         tg = {'owner_id': 1, 'key_env': 'FIXTURE', 'generation': 'one'}
         mcfg = {'enabled': True, 'generation': 'g1', 'allow': [{'addr': 'me@example.com', 'role': 'owner'}]}
-        ext = ExternalChannels(self.h, model=mock.AsyncMock())
+        ext = ExternalChannels(self.h)
         self.h.external_channels = ext
         self.addCleanup(ext.store.close)
         record = ext.store.put('held-' + via, [], 'synthetic held request')

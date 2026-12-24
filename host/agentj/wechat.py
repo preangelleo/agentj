@@ -19,20 +19,8 @@ from . import approvals, confirm_tier, controls, peer_guard, peer_session, priva
 from .wechat_filename import file_name
 from .wechat_protocol import API, BASE, KINDS, MAX_MEDIA, Media, Failure, safe_url
 from .wechat_store import Store
-from .channel_avatar import KINDS as AVATAR_KINDS, attachments, handoff, public_reply, choice, choose
+from .channel_avatar import KINDS as AVATAR_KINDS, attachments, public_reply
 from .channel_policy import channel_forbidden
-from . import policy_registry
-from . import channel_images, owner_avatar
-
-from .text import agent_label
-WAITING_ERRORS = ('harness','no_harness','login','timeout','no_tool_off','fence','stopped','native_image_unavailable','native_profile_unavailable',
-                  'free_temporarily_unavailable','harness_unavailable','channel_profile_unavailable','vision_unsupported','internal')
-KIND_LABELS = {'claude': 'Claude Code', 'codex': 'Codex', 'opencode': 'OpenCode'}
-_WORD = re.compile(r'[A-Za-z0-9_]{1,40}')
-
-
-def _word(value):
-    return value if isinstance(value, str) and _WORD.fullmatch(value) else None
 
 
 def attachment_notice(words, reasons, lang):
@@ -67,9 +55,6 @@ def attachment_notice(words, reasons, lang):
         links = dict.fromkeys(link.rstrip(').,;!?。，；！？') for link in URL.findall(words))
         lines.extend(links)
     return '\n'.join(lines)
-
-
-HANDOFF = f'已转给 {agent_label(None)}，请回 Agent J 网页跟它确认'
 
 
 DRAW_HINT = ('Image requests: draw with headless `codex exec` (its own image tool, inside the owner\'s subscription) and send the '
@@ -171,14 +156,6 @@ class HandoffSend(Send):
 
 class Sessions(peer_session.PeerSessions):
     policy_layer = "channel"
-    on_card = None
-    source = None
-
-    def shared(self):
-        """No avatar plan of its own: the avatar is the main conversation's plan (P543 full tools)."""
-        controller = getattr(self.host, 'external_channels', None)
-        store = controller.store if controller is not None else self.store
-        return not (store.data.get('avatar', {}).get('config'))
 
     def cfg(self):
         main = super().cfg()
@@ -186,96 +163,7 @@ class Sessions(peer_session.PeerSessions):
         store = controller.store if controller is not None else self.store
         return dict(store.data.get('avatar', {}).get('config') or main)
 
-    def execution_env(self, kind, cfg):
-        from .channel_plans import environment
-        return environment(cfg, super().execution_env(kind, cfg))
-
-    def codex_settings(self, env):
-        from .channel_plans import codex_settings
-        return codex_settings(self.cfg()) if self.cfg().get('channel_profile') else super().codex_settings(env)
-
-    def opencode_settings(self, env):
-        from .channel_plans import opencode_settings
-        return opencode_settings(self.cfg()) if self.cfg().get('channel_profile') else super().opencode_settings(env)
-
-    async def _execute(self, exe, argv, cwd, env, text, gen, cfg, ro_dirs=(), sid=None):
-        images = channel_images.blocks(getattr(self, 'input_images', ()))
-        if not images:
-            return await super()._execute(exe, argv, cwd, env, text, gen, cfg, ro_dirs, sid)
-        kind = cfg['kind']
-        if kind == 'opencode':
-            return await channel_images.opencode_run(self, exe, cwd, env, text, gen, cfg, images, sid)
-        if kind == 'claude':
-            argv = [*argv, '--input-format', 'stream-json']
-            text = channel_images.claude_input(text, images)
-        else:
-            # Provider-profile Codex and native fallback use the same local-image CLI contract.
-            from pathlib import Path
-            for i, (mime, data) in enumerate(images):
-                path = Path(cwd) / ('image-' + str(i) + '.' + mime.split('/')[1])
-                self.st.write_private(path, data)
-                argv += ['--image', str(path)]
-        try:
-            out, err, rc = await super()._execute(exe, argv, cwd, env, text, gen, cfg, ro_dirs, sid)
-            if channel_images.unsupported(out + err):
-                raise channel_images.Unsupported()
-            return out, err, rc
-        finally:
-            if kind == 'codex':
-                for path in Path(cwd).glob('image-*'):
-                    path.unlink(missing_ok=True)
-
-    async def _turn(self, *args):
-        try:
-            return await super()._turn(*args)
-        except channel_images.Unsupported:
-            return peer_session._fail('vision_unsupported')
-        except (OSError, ValueError):
-            return peer_session._fail('channel_profile_unavailable')
-
-    async def turn(self, friend, group, wrapped):
-        cfg = self.cfg()
-        if cfg.get('kind') not in AVATAR_KINDS:
-            return peer_session._fail('harness_unavailable')
-        free = cfg.get('channel_free')
-        if not free and cfg.get('kind') == 'opencode' and str(cfg.get('model','')).startswith('opencode/') and not cfg.get('channel_profile'):
-            from . import opencode_free
-            exe = await asyncio.to_thread(self._exe, 'opencode')
-            free = free or cfg.get('model') in (await asyncio.to_thread(opencode_free.listed, exe) or [])
-        if free:
-            from .channel_free import NativeFree
-            if not hasattr(self, '_free'):
-                self._free = NativeFree(self)
-            result = await self._free.turn(friend, group, wrapped)
-        elif owner_avatar.eligible(self):
-            if not hasattr(self, '_owner'):
-                self._owner = owner_avatar.OwnerAvatar(self)
-            try:
-                images = channel_images.blocks(getattr(self, 'input_images', ()))
-            except channel_images.Unsupported:
-                return peer_session._fail('vision_unsupported')
-            result = await self._owner.turn(str(friend.get('id') or 'owner'), wrapped,
-                                            [d for _m, d in images] if cfg.get('kind') != 'claude' else images,
-                                            source=self.source, on_card=self.on_card)
-            if channel_forbidden("answer"):
-                result.decision, result.error = 'ask_owner', 'channel_forbidden'
-            return result
-        elif self.cfg().get('kind') == 'codex' and not self.cfg().get('channel_profile'):
-            from .channel_native import NativeCodex
-            if not hasattr(self, '_native'):
-                self._native = NativeCodex(self)
-            result = await self._native.turn(friend, group, wrapped)
-            if result.error == 'native_image_unavailable':
-                result = await super().turn(friend, group, wrapped)
-        else:
-            result = await super().turn(friend, group, wrapped)
-        # Current executor is tool-less: no model-provided safe/approved boolean
-        # can turn an unknown tool event into an allowed action.
-        if channel_forbidden("answer") or any(policy_registry.channel_tool_decision(t) != "allow" for t in result.tools):
-            result.decision, result.error = 'ask_owner', 'channel_forbidden'
-        return result
-
-    def system_prompt(self, friend, group):
+    def system_prompt(self, friend, group):   # read by channel_free.NativeFree (dormant, kept)
         return SYSTEM
 
     async def stop_all(self):
@@ -364,11 +252,10 @@ class _HeldChannelApproval:
 
 
 class WeChat:
-    def __init__(self, host, *, api_factory=API, model=None, clock=time.time, namespace="wechat"):
+    def __init__(self, host, *, api_factory=API, clock=time.time, namespace="wechat"):
         self.h, self.clock, self.api_factory = host, clock, api_factory
         self.store = Store(host.st, exclusive=True, namespace=namespace)
         self.sessions = Sessions(host, self.store, max_active=1)
-        self.model = model or self.sessions.turn
         self.qr = None
         self.login_task = None
         self.setup_deadline = None
@@ -378,7 +265,6 @@ class WeChat:
         self.error = self.store.data.get("binding_error")
         self.last_forward = self.store.data.get("last_forward")
         self.poll_timeout = 40
-        self.index = None
         self.handoff_lock = asyncio.Lock()
         self.setup_lock = asyncio.Lock()
         self.closed = False
@@ -401,18 +287,7 @@ class WeChat:
                 'pending': sum(r['state'] == 'pending' and r['until'] > self.clock() for r in d['records'].values()),
                 'login': self.qr['status'] if self.qr else None, 'error': self.error,
                 'hint': error_hint(self.error, getattr(self.h, 'lang', 'zh')), 'last_forward': self.last_forward,
-                'assistant': dict(getattr(self, 'last_assistant', None) or {}) or None}
-
-    def _avatar_kind(self):
-        try:
-            return _word(self.sessions.cfg().get('kind'))
-        except Exception:  # noqa: BLE001 — a label for status only
-            return None
-
-    def _record_assistant(self, error, detail=None):
-        """P540: the last avatar outcome for `agentj wechat status` and the phone card — fixed words and a time only."""
-        self.last_assistant = {'ok': error is None, 'error': _word(error), 'detail': _word(detail),
-                               'kind': self._avatar_kind(), 'at': int(self.clock() if callable(getattr(self, 'clock', None)) else time.time())}
+                'assistant': None}         # P562: no separate avatar any more; the field stays for the readers of this status
 
     def publish(self):
         self.h._post(self.h._send_ready, lambda s: self.view())
@@ -573,94 +448,13 @@ class WeChat:
             res = {'ok': bool(valid)}
         await self.h._ctl_res(s, obj.get('r'), 'wechat', res.get('ok') is True, why=res.get('why'))
 
-    async def assistant(self, text, input_images=(), interim=None, source='wechat'):
-        self.reply_images, self.reply_files, self.reply_paths, self.reply_made = [], [], [], []
-        self.assistant_error = None
-        self.assistant_waiting = False
-        if self.index is None:
-            self.index = await asyncio.to_thread(peer_guard.SecretIndex.build, None, (), None)
-        text = privacy.owner_text(text)
-        self.assistant_detail = None
-        self.sessions.input_images = tuple(input_images)
-        self.sessions.on_card, self.sessions.source = interim, source
-        try:
-            res = await self.model({'id': self.store.path.stem + '-owner'}, {'auto': {'mode': 'on'}},
-                                   peer_guard.wrap('wechat', 'WeChat', text))
-        except Exception as e:  # noqa: BLE001 — P540: an executor crash waits with a reason instead of a silent generic reply
-            name = _word(type(e).__name__) or 'other'
-            self.assistant_error, self.assistant_detail, self.assistant_waiting = 'internal', name, True
-            with contextlib.suppress(Exception):
-                self.h.st.log('wechat_assistant_fail', reason='internal', exception_type=name)
-            self._record_assistant('internal', name)
-            return None
-        finally:
-            self.sessions.input_images = ()
-            self.sessions.on_card = None
-        if res.error or not res.parsed or res.tools:
-            self.assistant_error = res.error or ('tool_call' if res.tools else 'unparsed')
-            self.assistant_detail = getattr(res, 'detail', None)
-            self.assistant_waiting = res.error in WAITING_ERRORS
-            self._record_assistant(self.assistant_error, self.assistant_detail)
-            return None
-        self.assistant_error = None
-        self._record_assistant(None)
-        if res.decision == 'ask_owner' and res.topic == 'context':
-            from .channel_context import request
-            return await request(self, text)
-        if res.decision == 'ask_owner' and res.topic == 'image':
-            res = await self.draw(text)
-            if res is None:
-                return None if self.draw_failed == 'channel_forbidden' else draw_failed_text(self.draw_failed, getattr(self.h, 'lang', 'zh'))
-            if res.decision != 'reply' or not str(res.text or '').strip():   # the picture is the answer, whatever the words
-                res.decision, res.text = 'reply', ('Here is the picture.' if getattr(self.h, 'lang', 'zh') == 'en' else '图画好了。')
-        if res.decision != 'reply':
-            return None
-        res.text = await self.owner_out(res.text, source)
-        images = list(getattr(res, 'images', None) or [])
-        named, files, paths, keys = await asyncio.to_thread(attachments, self.h, res.text)
-        images += [i for i in named if i[1] not in {d for _m, d in images}]
-        lang = getattr(self.h, 'lang', None)
-        reply = public_reply(res.text, images, lang, files)
-        if reply is not None:
-            self.reply_images, self.reply_files, self.reply_paths = images, files, paths
-            self.reply_made = list(getattr(res, 'images', None) or [])
-            if reply != res.text.strip():
-                self.store.count('reply_rewritten')
-            if keys:
-                from . import owner_route, tg_media
-                await owner_route.offer_files(self.h, keys, lang)
-                note = tg_media.skip_lines([k for k, _r in keys if k], 'en' if lang == 'en' else 'zh')
-                reply = privacy.owner_text(reply + '\n\n' + note) if note else reply
-        return reply
-
     async def owner_out(self, text, source='wechat'):
-        """Owner text with bounded credential pickup cards and indexed secrets masked; never log values or silently drop."""
+        """Owner text with bounded credential pickup cards; never log values or silently drop."""
         from . import owner_route
         lang = getattr(self.h, 'lang', None)
         via = source if source in ('mail', 'telegram') else ('WeChat' if lang == 'en' else '微信')
         text, _rep = await owner_route.divert(self.h, str(text or ''), via, lang, 'WeChat' if lang == 'en' else '微信')
-        if self.index is not None and self.index.hits(text):
-            text = self.index.redact(text)[0]
         return text
-
-    async def mirror_paths(self, source):
-        """P557: what the Web App page shows of an avatar answer — the files it named and the images the harness made
-        (placed in the inbox so the page can show them)."""
-        paths, wd = list(self.reply_paths), (self.h.agent_cfg or {}).get('dir')
-        for i, (mime, data) in enumerate(self.reply_made if wd else (), 1):
-            paths.append(await asyncio.to_thread(self.store.place, wd, data, source + '-reply-' + str(i) + '.' +
-                                                 mime.split('/')[1].replace('jpeg', 'jpg'), mime))
-        return paths
-
-    async def mirror(self, source, reply, *, page=None):
-        """P557: the avatar's answer also shows in the Web App's main conversation. Never raises."""
-        from . import channel_card
-        try:
-            return channel_card.reply(self.h, source, str(reply), await self.mirror_paths(source), page=page)
-        except Exception:  # noqa: BLE001 — the channel already has the answer
-            with contextlib.suppress(Exception):
-                self.h.st.log('channel_mirror', result='failed', via=source)
-            return None
 
     draw_failed = draw_said = None
 
@@ -698,47 +492,6 @@ class WeChat:
         self.draw_failed = why
         return None
 
-    def waiting_reply(self):
-        """P540: say why the avatar could not answer and what to do next — never a bare "temporarily unavailable"."""
-        error, detail = getattr(self, 'assistant_error', None), getattr(self, 'assistant_detail', None)
-        zh = getattr(self.h, 'lang', 'zh') == 'zh'
-        kind = KIND_LABELS.get(self._avatar_kind() if hasattr(self, 'sessions') else None, '分身执行器' if zh else 'the avatar executor')
-        swap = '或回 Agent J 网页换一个套餐。' if zh else 'or choose another plan in Agent J Web App.'
-        if error == 'vision_unsupported':
-            return ('当前套餐不支持看图，请回 Agent J 网页选择支持图片的套餐。' if zh else
-                    'The current plan does not support images. Choose an image-capable plan in Agent J Web App.')
-        if error == 'harness_unavailable':
-            return ('当前分身工具暂不支持，请回 Agent J 网页选择已有的 Claude Code、Codex 或 OpenCode 服务配置。' if zh else
-                    'This avatar tool is not supported yet. Choose an existing Claude Code, Codex or OpenCode provider profile in Agent J Web App.')
-        if error == 'free_temporarily_unavailable':
-            return ('免费分身暂不可用，请回 Agent J 网页选择其他已有套餐。未启用其他付费服务。' if zh else
-                    'The free avatar is temporarily unavailable. Choose another existing plan in Agent J Web App. No paid fallback was used.')
-        if error == 'channel_profile_unavailable':
-            return ('分身选用的服务商配置已失效或被删除，请回 Agent J 网页重新选择套餐。' if zh else
-                    "The avatar's saved provider profile is missing or changed. Choose a plan again in Agent J Web App.")
-        if error == 'login' or detail == 'login':
-            return (f'分身用的 {kind} 没有登录或登录已过期。请在 Agent J 主机上重新登录 {kind}，{swap}' if zh else
-                    f'{kind} used by the avatar is not signed in or its login expired. Sign in to {kind} on the computer again, {swap}')
-        if detail == 'quota':
-            return (f'分身用的 {kind} 额度已用完或被限流，请稍后再发，{swap}' if zh else
-                    f'{kind} used by the avatar is out of quota or rate-limited. Try again later, {swap}')
-        if detail == 'model':
-            return (f'分身选用的模型在 {kind} 上不可用，请回 Agent J 网页换一个模型或套餐。' if zh else
-                    f'The chosen model is not available on {kind}. Choose another model or plan in Agent J Web App.')
-        if error == 'no_harness':
-            return (f'Agent J 主机上找不到分身选用的 {kind}。请先安装，{swap}' if zh else
-                    f'{kind} chosen for the avatar is not installed on the computer. Install it, {swap}')
-        if error == 'no_tool_off':
-            return (f'当前 {kind} 版本无法以无工具的安全方式运行分身。请升级 {kind}，{swap}' if zh else
-                    f'This {kind} version cannot run the avatar without tools. Update {kind}, {swap}')
-        if error == 'timeout':
-            return ('分身这次回答超时了，请稍后再发一次。' if zh else 'The avatar timed out. Please send the message again later.')
-        if error == 'stopped':
-            return ('Agent J 已全部停止，恢复后再发一次。' if zh else 'Agent J is stopped. Send the message again after resuming it.')
-        reason = ' · '.join(w for w in (error, detail) if _word(w)) or 'unknown'
-        return (f'分身没能用 {kind} 回答（原因：{reason}）。在 Agent J 主机上运行 agentj wechat status 可看详情，{swap}未启用其他付费服务。' if zh else
-                f'The avatar could not answer with {kind} (reason: {reason}). Run agentj wechat status on the computer for details, {swap} No paid fallback was used.')
-
     async def receive(self, api, msg, generation):
         d = self.store.data
         if generation != d['generation'] or not d['account'] or d.get('binding_error') or self.h.stopped() or self.closed:
@@ -758,7 +511,7 @@ class WeChat:
         if not isinstance(items, list) or len(items) > 10:
             self.store.count('ignored_malformed')
             return
-        from .wechat_forward import inbound_file_binding
+        from .wechat_forward import forwarded, inbound_file_binding
         binding = inbound_file_binding(self, msg, generation, items)
         wd = (self.h.agent_cfg or {}).get('dir')
         if not wd:
@@ -830,10 +583,11 @@ class WeChat:
             d['context_stale'] = False
         self.store.count('received')
         r['generation'] = generation
-        await self.to_main(api, r, generation, body, placed, input_images, file_binding=binding)
+        await self.to_main(api, r, generation, body, placed, input_images, file_binding=binding,
+                           forwarded=forwarded(msg, items))
         self.publish()
 
-    async def to_main(self, api, r, generation, body, placed, input_images, *, file_binding=None):
+    async def to_main(self, api, r, generation, body, placed, input_images, *, file_binding=None, forwarded=False):
         """Queue the owner WeChat message in the main conversation; Web App retains all approval ownership.
     Unsupported images use the owner Codex drawer; completion returns to WeChat."""
         from types import SimpleNamespace
@@ -873,7 +627,7 @@ class WeChat:
                  for path, name, mime, size, _typ in placed]
         src = provenance.wechat_owner()
         session = SimpleNamespace(device='wechat:owner', name=oc.name('wechat', lang), cid=0, source_kind='wechat',
-                                  provenance=src, wechat_file_binding=file_binding)
+                                  provenance={**src, 'forwarded': True} if forwarded else src, wechat_file_binding=file_binding)
 
         async def on_card():   # a step waits for a Web App card: this chat only learns where to confirm
             if generation == self.store.data['generation'] and not self.h.stopped() and not self.closed:

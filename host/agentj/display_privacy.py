@@ -17,7 +17,7 @@ import unicodedata
 import urllib.parse
 from . import peer_guard, privacy, silent
 
-DISPLAY_MESSAGES = silent.DISPLAY_MESSAGES | frozenset(('call_event', 'tts_script_res'))
+DISPLAY_MESSAGES = silent.DISPLAY_MESSAGES | frozenset(('call_event', 'tts_script_res', 'tts_end'))
 ENABLED = False
 TEXT_FIELDS = frozenset(('text', 'pre', 'snip', 'summary', 'stdout', 'stderr', 'output', 'content', 'body', 'label', 'title', 'name'))
 

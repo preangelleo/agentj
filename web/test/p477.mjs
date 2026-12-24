@@ -12,7 +12,7 @@ const pw=guardPlaywright(createRequire(import.meta.url)('/tmp/aj-webmcp-playwrig
 const base=process.env.P477_BASE||'35f064643',out='reports/qa/p477',combined=JSON.parse(readFileSync('web/public/version.json')).combined;
 mkdirSync(out+'/screens',{recursive:true});
 const temp=mkdtempSync(join(tmpdir(),'p477-base-'));execFileSync('tar',['-x','-C',temp],{input:execFileSync('git',['archive',base,'web/public'],{maxBuffer:100*1024*1024})});
-const beforeWeb=await startWebServer({publicDir:join(temp,'web/public')}),web=await startWebServer(),fake=await startFakeHost(),browser=await pw.chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+const beforeWeb=await startWebServer({publicDir:join(temp,'web/public')}),web=await startWebServer(),fake=await startFakeHost(),browser=await pw.chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});
 const rows=[],audit=[],failures=[],snapshots=new Map();
 function raw(path){return execFileSync('magick',[path,'-depth','8','rgb:-'],{maxBuffer:12*1024*1024})}
 try{for(const width of (process.env.P477_OWNER_ONLY?[1280]:[390,1280]))for(const theme of (process.env.P477_OWNER_ONLY?['dark']:['light','dark']))for(const phase of ['before','after']){

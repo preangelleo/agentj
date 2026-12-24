@@ -72,7 +72,8 @@ class Children(unittest.IsolatedAsyncioTestCase):
         if a is getattr(self, 'agent', None):
             await assert_no_native_question(self, command)
         while a.tasks:
-            await asyncio.gather(*list(a.tasks))
+            for t in (await asyncio.wait(a.tasks))[0]:   # gather of finished tasks never yields (3.12+): their clean-up could not run
+                t.result()
         return a._answer.call_args.args[1]
 
     async def test_parent_done_child_read_passes(self):
@@ -247,5 +248,6 @@ class RealHost(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ask.envelope['source']['task_record'], self.origin['task_record'])
         await self.h._answer(self.s, self.ph.answer(self.h._ask_msg(ask, self.s), True))
         while a.tasks:
-            await asyncio.gather(*list(a.tasks))
+            for t in (await asyncio.wait(a.tasks))[0]:   # gather of finished tasks never yields (3.12+): their clean-up could not run
+                t.result()
         self.assertEqual(a._answer.call_args.args, (101, {'decision': 'accept'}))

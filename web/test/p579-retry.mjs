@@ -6,7 +6,7 @@ import {startFakeHost} from './fakehost.mjs';
 import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 const {chromium}=guardPlaywright(await import(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright/index.mjs'));
 const out=resolve(process.env.P579_RETRY_OUT||'reports/qa/p579/retry');mkdirSync(out,{recursive:true});
-const web=await startWebServer(),fake=await startFakeHost(),b=await chromium.launch({executablePath:'/usr/bin/chromium'});
+const web=await startWebServer(),fake=await startFakeHost(),b=await chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium'});
 const results=[];
 try {for(const lang of ['zh','en']){
  const name='phone-'+lang,terminal={on:false,kind:'phone'},mobile=true;

@@ -4,6 +4,7 @@ The chairman's rule: outside the UV fingerprint list Agent J does not block what
 import asyncio
 import os
 import secrets
+import shlex
 import time
 from . import controls, danger, preferences
 
@@ -79,6 +80,21 @@ def work_call(tool, inp):
     return False
 
 
+def watching(tool, inp):
+    """Dispatching work or looking after dispatched work: `agentj busy …`, `agentj status`, the harness's own agent tools."""
+    if tool in DELEGATE:
+        return tool not in ('file.read', 'web.search', 'AskUserQuestion')
+    if tool != 'Bash' or not isinstance(inp, dict) or not isinstance(inp.get('command'), str):
+        return tool in ('BashOutput', 'AgentOutputTool', 'KillShell', 'KillBash', 'Monitor', 'TaskList', 'TaskGet', 'TaskCreate', 'TaskUpdate')
+    commands = danger.lex(inp['command']) or ()
+    if any(p.subst or p.heredoc or not danger._SAFE_REDIR.issuperset(p.redirs) for p in commands):
+        return False
+    ours = [len(p.words) > 1 and os.path.basename(p.words[0]) == 'agentj' and (p.words[1] in ('busy', 'status', 'doctor', 'validate', 'handoff')
+                or p.words[1] == 'friends' and len(p.words) > 2 and p.words[2] in REPLY) for p in commands]
+    # Around it only what reads: `sleep 30; agentj busy list`, `cd … && agentj busy log j1 | tail -5`.
+    return any(ours) and all(mine or os.path.basename(p.words[0] if p.words else '') not in danger._SHELLS and danger.readonly('Bash', {'command': shlex.join(p.words)})[0] for mine, p in zip(ours, commands))
+
+
 def interrupt_route(adapter):
     """Only native routes whose current-turn target is bounded for this new control."""
     from .agent_codex import CodexAgent
@@ -119,12 +135,19 @@ class Guard:
         seconds = preferences.get(prefs,'agent.main_thread_seconds',cfg.get('main_thread_seconds',180))
         return enabled, calls if type(calls) is int and 2 <= calls <= 1000 else 8, seconds if type(seconds) is int and 30 <= seconds <= 3600 else 180
 
+    prompt_id = None              # vr-cloud-claude-steer-1222: the native prompt this count belongs to
+
     def reset(self):
         self.session = secrets.token_hex(12)
         self.started = None
         self.calls = 0
-        self.warned = self.blocked = False
+        self.warned = self.blocked = self.timed = False
         self.waiting_at = None
+
+    def steers(self):
+        """Shared Claude Code, which takes messages in mid-turn (claude_steer): the count follows the turn, not each message."""
+        from . import claude_steer
+        return claude_steer.on(self.adapter)
 
     def exempt(self, event=None):
         a = self.adapter
@@ -145,6 +168,12 @@ class Guard:
     def observe(self, event):
         if event.get('agent_id'):
             return
+        prompt = event.get('prompt_id')
+        if event.get('hook_event_name') == 'UserPromptSubmit' and self.steers():
+            if prompt and prompt == self.prompt_id:
+                self.waiting_at = None
+                return                      # a message added to the running turn: the same work goes on
+            self.prompt_id = prompt
         if event.get('hook_event_name') in ('UserPromptSubmit','Stop','SessionEnd','PreCompact','PostCompact'):
             self.reset()
 
@@ -170,7 +199,11 @@ class Guard:
 
     def check(self, tool, inp, event=None):
         enabled, limit, seconds = self.options()
-        if not enabled or self.exempt(event) or not work_call(tool,inp) or self.background():
+        if not enabled or self.exempt(event):
+            return {}
+        if self.steers():
+            return self.check_turn(tool, inp, limit, seconds)
+        if not work_call(tool,inp) or self.background():
             return {}
         if self.started is None:
             self.started = self.clock()
@@ -180,6 +213,23 @@ class Guard:
         # #0302: remind once at the threshold and again every `limit` work calls; never deny (blocked stays False).
         if self.warned and (self.calls - limit) % limit:
             return {}
+        return self.remind()
+
+    def check_turn(self, tool, inp, limit, seconds):
+        """Work running behind is no reason to stay silent; dispatching and watching it is (work_call). Once the seconds are
+        up, the next call of any other kind is told, once a turn."""
+        seen = watching(tool, inp)
+        work = not seen and work_call(tool, inp)
+        if work and self.started is None:
+            self.started = self.clock()
+        self.calls += bool(work)
+        due = self.started is not None and not self.timed and self.clock()-self.started >= seconds
+        if due and not seen:
+            self.timed = True
+            return self.remind()
+        return self.remind() if work and self.calls % limit == 0 else {}
+
+    def remind(self):
         a = self.adapter
         message = MESSAGE['en' if str(getattr(a.host,'lang','zh')).startswith('en') else 'zh']
         self.warned = True

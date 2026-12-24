@@ -9,13 +9,15 @@ card.dropped true, for every remote and for good.
 """
 from __future__ import annotations
 
+try:
+    from .provenance import OWNER_KINDS       # web phone-activity.js ownerInput, exactly
+except ImportError:                           # an upgrade replaced the files under a running older Agent J, whose provenance has no such name
+    OWNER_KINDS = ("phone", "terminal", "wechat", "telegram", "email")
 
 CAP = "queuedrop1"              # `ready.caps`: this host answers queue_drop (the phone shows its remove controls)
 MAX_TURNS = 64
 KEEP_OUT = ("held", "detail", "queued", "waited_s", "stuck")
 
-
-OWNER_KINDS = ("phone", "terminal", "wechat", "telegram", "email")      # web phone-activity.js ownerInput, exactly
 OWNER_PAGES = ("phone", "host", "wechat", "telegram", "email")
 HOST_SENDS = ("heartbeat_key", "quota_resume_id", "compact_resume", "auto_notify", "background_done_ids", "hook_notice",
               "bot_handoff_id", "official_notice_id")

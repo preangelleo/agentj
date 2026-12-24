@@ -163,7 +163,7 @@ class HeldChannel(unittest.IsolatedAsyncioTestCase):
 
     async def test_external_actual_mail_admission_revocation_is_not_just_record_hash(self):
         from agentj import external_channels, mail
-        ext=external_channels.ExternalChannels(self.h,model=AsyncMock())
+        ext=external_channels.ExternalChannels(self.h)
         self.h.external_channels=ext
         cfg=mail.blank_config()
         cfg.update(enabled=True,address='fixture@example.test',generation='synthetic-mail-generation',

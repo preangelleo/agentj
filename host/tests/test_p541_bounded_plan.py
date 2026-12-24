@@ -85,6 +85,36 @@ class Bounded(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await self.execute(plan2,0))['ok'])
         self.assertFalse(moved.exists());self.assertEqual((recovery/'sub/two').read_text(),'two')
 
+    async def test_one_file_moves_and_is_cleaned_up(self):
+        """0.33.2–0.33.3: the rename itself gives a file a new ctime, so every move of a single file was undone as "changed"."""
+        source,moved,recovery=(self.path/x for x in ('one.txt','moved.txt','recovered.txt'))
+        source.write_text('one');ino=source.stat().st_ino
+        for kind,src,dst in (('migrate',source,moved),('clean',moved,recovery)):
+            plan,_=await self.approve([{'kind':kind,'source':str(src),'destination':str(dst)}])
+            result=await self.execute(plan,0)
+            self.assertTrue(result['ok'],(kind,result))
+            self.assertFalse(src.exists());self.assertEqual((dst.read_text(),dst.stat().st_ino),('one',ino))
+
+    async def test_one_file_changed_at_the_last_moment_goes_back(self):
+        """Contents, permissions, or another file under the same name, between the check and the rename."""
+        def swap(f):
+            other=f.with_suffix('.new');other.write_text('one');os.replace(other,f)
+        def rewrite(f):
+            info=f.stat();f.write_text('two');os.utime(f,ns=(info.st_atime_ns,info.st_mtime_ns))     # only the contents tell
+        real=bp._rename_exclusive
+        for name,change in (('contents',rewrite),('mode',lambda f:f.chmod(0o666)),('file',swap)):
+            with self.subTest(name):
+                source,dest=self.path/f'{name}.txt',self.path/f'{name}-moved.txt'
+                source.write_text('one')
+                plan,_=await self.approve([{'kind':'migrate','source':str(source),'destination':str(dest)}])
+                left=[change]
+                def rename(*a):
+                    if left:left.pop()(source)
+                    return real(*a)
+                with mock.patch.object(bp,'_rename_exclusive',rename):
+                    self.assertFalse((await self.execute(plan,0))['ok'])
+                self.assertEqual((left,source.exists(),dest.exists()),([],True,False))
+
     async def test_changed_tree_parent_symlink_and_new_destination_do_not_execute(self):
         source=self.path/'source';source.mkdir();(source/'one').write_text('one')
         dest=self.path/'dest'

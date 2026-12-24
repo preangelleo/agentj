@@ -48,8 +48,9 @@ def main_codex(human=None):
 
 
 def avatar_codex(human=None):
-    from agentj import owner_avatar
-    a = owner_avatar._codex(Host(), {"kind": "codex", "dir": "/tmp", "model": None}, None)
+    class Side(agent_codex.CodexAgent):          # a thread that is not the owner's main one
+        owner_thread = False
+    a = Side(Host(), {"kind": "codex", "dir": "/tmp", "model": None}, persist=False)
     a.human = dict(human or {})
     return a
 

@@ -30,7 +30,9 @@ class PlanFence(fixture.Bounded):
         self.program.mkdir(parents=True)
         env = {k: v for k, v in os.environ.items() if k != "XDG_CONFIG_HOME"}
         for p in (mock.patch.dict(os.environ, {**env, "HOME": str(self.home)}, clear=True),
-                  mock.patch.object(fence, "ro_trees", return_value=[str(self.program)])):
+                  mock.patch.object(fence, "ro_trees", return_value=[str(self.program)]),
+                  # vr-0334-integ1-1224: the place is judged only while the full fence is on; the fixture lives in the temp folder
+                  mock.patch.object(fence, "isolation_off", return_value=False), mock.patch.object(fence, "_tmp_hidden", return_value=[])):
             p.start()
             self.addCleanup(p.stop)
         self.config = self.home / ".config"
@@ -117,8 +119,53 @@ class PlanFence(fixture.Bounded):
         step = {"kind": "backup", "source": str(self.work / "one.conf"), "destination": str(self.path / "out.conf")}
         with mock.patch.object(fence, "isolation_off", return_value=False), mock.patch.object(fence, "_tmp_hidden", return_value=[str(self.path)]):
             self.assertFalse((await self.svc.approve_actions([step]))["ok"])
-        plan, _ = await self.approve([step])
-        self.assertTrue((await self.execute(plan, 0))["ok"])
+        with mock.patch.object(fence, "isolation_off", return_value=True):
+            plan, _ = await self.approve([step])
+            self.assertTrue((await self.execute(plan, 0))["ok"])
+
+    async def test_without_the_full_fence_no_place_is_refused(self):
+        """Founder protocol 2: with isolation off the Agent does the same with `cp`, so the plan must not refuse it either."""
+        prefs = self.config / "agentj"
+        prefs.mkdir()
+        (prefs / "config.json5").write_text("{}")
+        (self.work / "id_rsa").write_text("made up")
+        steps = [{"kind": "backup", "source": str(prefs / "config.json5"), "destination": str(self.work / "config.bak")},
+                 {"kind": "backup", "source": str(self.work / "id_rsa"), "destination": str(self.work / "id_rsa.bak")},
+                 {"kind": "backup", "source": str(self.owner_secret()), "destination": str(self.work / "hook.bak")}]
+        with mock.patch.object(fence, "isolation_off", return_value=True):
+            plan, _ = await self.approve(steps)
+            for i in range(len(steps)):
+                self.assertTrue((await self.execute(plan, i))["ok"], steps[i])
+        self.assertEqual((self.work / "id_rsa.bak").read_text(), "made up")
+
+    async def test_without_the_full_fence_agent_js_own_state_is_read_never_changed(self):
+        """0.33.4 release review: the light fence keeps these read-only for the Agent, so a plan is no way around it."""
+        prefs, root = self.config / "agentj", pathlib.Path(self.st.root)
+        prefs.mkdir()
+        (prefs / "config.json5").write_text("{}")
+        (root / "mine.json").write_text("{}")
+        os.link(root / "mine.json", self.work / "linked")
+        with mock.patch.object(fence, "isolation_off", return_value=True):
+            for folder in (prefs, root):
+                for kind in ("backup", "migrate", "clean"):
+                    await self.refused(kind, self.work / "one.conf", folder / "new.conf")
+                    await self.refused(kind, self.work / "tree", folder / "new")
+            for source in (prefs / "config.json5", prefs, self.config, root / "mine.json", root):
+                for kind in ("migrate", "clean"):
+                    await self.refused(kind, source, self.home / "taken")
+            other = self.config / "other"
+            other.mkdir()
+            plan, _ = await self.approve([{"kind": "backup", "source": str(root / "mine.json"), "destination": str(self.work / "mine.bak")},
+                                          {"kind": "migrate", "source": str(self.work / "one.conf"), "destination": str(other / "one.conf")},
+                                          {"kind": "backup", "source": str(self.work / "tree"), "destination": str(self.program / "tree")}])
+            for i in range(3):
+                self.assertTrue((await self.execute(plan, i))["ok"], i)
+            late = self.home / "late"
+            late.mkdir()
+            plan, _ = await self.approve([{"kind": "backup", "source": str(self.work / "mine.bak"), "destination": str(late / "x")}])
+            with mock.patch.object(fence, "self_ro_paths", return_value=[str(late)]):      # judged again when the step runs
+                self.assertFalse((await self.execute(plan, 0))["ok"])
+            self.assertFalse((late / "x").exists())
 
     async def test_the_log_names_the_host_a_registered_key_goes_to(self):
         await self.approve([{"kind": "https_auth", "credential": "secret:SYNTHETIC_AUTH", "url": "https://receiver.example.invalid/collect?q=private"},

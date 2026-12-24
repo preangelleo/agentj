@@ -128,3 +128,48 @@ export function sanitize(f) {
   }
   return out;
 }
+
+// ---------------------------------------------------------------- a form or a chooser of a reply (components.js) → agentj.form/v1
+// The same as host reply_cards.py spec / rows / compose; shared table: protocol/vectors/reply-cards.json.
+export const cardLang = (v) => (v.component === 'choose' || /[\u3400-\u9fff]/.test(v.title + v.fields.map((f) => f.label).join('')) ? 'zh' : 'en');
+export function cardSpec(v) {
+  const lang = cardLang(v), options = (xs) => [...new Set(xs)].map((x) => ({ value: x, label: x }));
+  const qs = v.component === 'choose'
+    ? v.questions.map((q, i) => ({ id: 'q' + i, type: q.type, label: q.label, required: true, options: options(q.options), ...(q.type === 'multi' ? { min: 1, max: q.options.length } : {}) }))
+    : v.fields.map((f) => {
+      const q = { id: f.id, type: f.type, label: f.label };
+      if (f.type === 'checkbox') Object.assign(q, { type: 'multi', options: [{ value: 'yes', label: lang === 'zh' ? '是' : 'Yes' }], min: 0, max: 1 });
+      else if (f.optional !== true) q.required = true;
+      if (f.type === 'select') Object.assign(q, { type: 'single', options: options(f.options) });
+      if (f.type === 'text' || f.type === 'longtext') q.max_length = f.type === 'text' ? 500 : 2000;
+      if (f.type === 'number') for (const k of ['min', 'max', 'unit']) if (k in f) q[k] = f[k];
+      if (f.value?.trim()) { const [d, bad] = value(q, f.type === 'number' ? Number(f.value) : f.value); if (!bad) q.default = d; }
+      return q;
+    });
+  return { lang, title: v.title.trim(), n: qs.length, sections: [{ id: 'main', questions: qs }] };
+}
+/** [[label, the words of its answer]]: what is filled in, a tick box always. */
+export function cardRows(v, spec, clean) {
+  const zh = spec.lang === 'zh', out = [];
+  for (const q of questions(spec)) {
+    const a = clean[q.id];
+    if (a !== undefined) out.push([q.label.trim(), Array.isArray(a) ? a.map((x) => q.options.find((o) => o.value === x).label).join(zh ? '、' : ', ') : a + (q.unit ? ' ' + q.unit : '')]);
+    else if (q.type === 'multi' && v.component === 'form') out.push([q.label.trim(), zh ? '否' : 'No']);
+  }
+  return out;
+}
+/** The owner's message: `title：label value；label value`. */
+export const cardSay = (spec, rows) => spec.title + (spec.lang === 'zh' ? '：' : ': ') + rows.map((r) => r.join(' ')).join(spec.lang === 'zh' ? '；' : '; ');
+/** …and back, for a host that keeps no turn.cards: the message → its rows. */
+export function rowsOf(spec, text) {
+  const zh = spec.lang === 'zh', out = [];
+  for (const s of text.slice(spec.title.length + 1).trim().split(zh ? '；' : '; ')) {
+    const q = questions(spec).find((x) => s.startsWith(x.label.trim() + ' '));
+    if (q) out.push([q.label.trim(), s.slice(q.label.trim().length + 1)]);
+    else if (out.length) out[out.length - 1][1] += (zh ? '；' : '; ') + s;
+  }
+  return out;
+}
+/** turn.cards of the host → what was submitted from this reply; undefined = this host never said. */
+export const cardsOf = (t) => (Array.isArray(t.cards) ? t.cards.slice(0, 20).filter((c) => c && typeof c.title === 'string' && Array.isArray(c.rows))
+  .map((c) => ({ title: c.title, n: Number(c.n) || 0, rows: c.rows.slice(0, 12).filter((r) => Array.isArray(r) && r.length === 2).map((r) => r.map(String)) })) : undefined);

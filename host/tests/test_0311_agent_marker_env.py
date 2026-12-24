@@ -238,9 +238,9 @@ class ClaimOverSocket(unittest.IsolatedAsyncioTestCase):
             self.pair()
             out, = await self.outside([{"cmd": "claim"}])
             self.assertEqual((out.get("error"), out.get("why")), ("claim_refused", "unreadable"))
-            # and a security change from such a process becomes the owner's card instead of applying
+            # and a fingerprint-listed change from such a process becomes the owner's card instead of applying
             self.host.ask = AsyncMock(return_value={"behavior": "deny"})
-            raw = self.p.edit(self.p.read()[0], "agent.high_risk_warnings", True)
+            raw = self.p.edit(self.p.read()[0], "agent.allow_docker", True)
             out, = await self.outside([{"cmd": "config_apply", "raw": raw}])   # ctl_call claims first, is refused
             self.assertEqual(out.get("code"), "owner_approval", out)
         for _ in range(50):
@@ -248,7 +248,7 @@ class ClaimOverSocket(unittest.IsolatedAsyncioTestCase):
                 break
             await asyncio.sleep(.05)
         self.host.ask.assert_awaited_once()
-        self.assertFalse(self.p.get(self.host.preferences, "agent.high_risk_warnings"))
+        self.assertFalse(self.p.get(self.host.preferences, "agent.allow_docker"))
         self.assertIn("unreadable", self.refused())
 
 

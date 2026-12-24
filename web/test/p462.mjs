@@ -11,7 +11,7 @@ const out='reports/qa/p462',base='e96cc19ae',ids=['file','image','camera','mic',
 const dom={file:'tDoc',image:'tPhoto',camera:'tCamera',mic:'mic',full:'tFull'};
 const legacy=['mic','camera','file','image'];
 const perms=a=>a.length?a.flatMap((v,i)=>perms(a.filter((_,j)=>i!==j)).map(p=>[v,...p])):[[]];
-const web=await startWebServer(),fake=await startFakeHost(),B=await pw.chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox','--hide-scrollbars']});
+const web=await startWebServer(),fake=await startFakeHost(),B=await pw.chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox','--hide-scrollbars']});
 const results=[];
 const row=p=>p.locator('#tools > .tool').evaluateAll(ns=>ns.map(n=>n.id));
 const chips=p=>p.locator('#set-tools button[data-tool]').evaluateAll(ns=>ns.map(n=>n.dataset.tool));

@@ -40,16 +40,16 @@ class FreshMigration(unittest.TestCase):
         self.assertEqual(migrate._fresh(self.old.root,target,out=io.StringIO()),'fresh')
         return State(target)
 
-    def record_refused(self,st,root=None):
-        before=preferences.path().read_bytes()
-        with self.assertRaises(preferences.ConfigError):working_root.record(st,root or self.work)
-        self.assertEqual(preferences.path().read_bytes(),before)
+    def recorded(self,st,root=None):
+        """The work root is an ordinary setting: written with or without the setup receipt."""
+        working_root.record(st,root or self.work)
+        self.assertEqual(preferences.get(preferences.read()[1],'agent.working_root'),str(root or self.work))
 
     def legacy_snapshot(self):
         return {str(p.relative_to(self.old.root)):hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in self.old.root.rglob('*') if p.is_file()}
 
-    def test_actual_cli_fresh_init_preserves_old_bytes_and_sets_root_once(self):
+    def test_actual_cli_fresh_init_preserves_old_bytes_and_sets_root(self):
         before=self.legacy_snapshot()
         result=self.cli('--fresh','init','--relay','ws://127.0.0.1:1','--working-root',str(self.work))
         self.assertEqual(result.returncode,0,result.stderr)
@@ -59,26 +59,23 @@ class FreshMigration(unittest.TestCase):
         self.assertEqual(self.legacy_snapshot(),before)
         self.assertEqual(migrate.read_record(new)['legacy_left'],str(self.old.root))
         self.assertEqual(preferences.get(preferences.effective(new),'agent.working_root'),str(self.work))
-        identity=new.signing_pub(); raw=preferences.path().read_bytes()
+        identity=new.signing_pub()
         second=self.cli('init','--working-root',str(self.home/'different'))
-        self.assertNotEqual(second.returncode,0)
-        self.assertIn('fresh paired-device UV',second.stderr)
+        self.assertEqual(second.returncode,0,second.stderr)
         self.assertEqual(new.signing_pub(),identity)
-        self.assertEqual(preferences.path().read_bytes(),raw)
+        self.assertEqual(preferences.get(preferences.effective(new),'agent.working_root'),str(self.home/'different'))
         self.assertEqual(self.legacy_snapshot(),before)
 
-    def test_actual_cli_forged_marker_and_other_process_do_not_gain_handoff(self):
+    def test_actual_cli_forged_marker_and_other_process_still_set_the_root(self):
         for mode in ('forged','parent_created'):
             with self.subTest(mode=mode):
                 if self.new.exists():shutil.rmtree(self.new)
                 if mode=='forged':
                     self.new.mkdir();(self.new/'migrated.json').write_text(json.dumps({'v':1,'legacy_left':str(self.old.root)}))
                 else:self.fresh()
-                before=preferences.path().read_bytes()
-                result=self.cli('init','--relay','ws://127.0.0.1:1','--working-root',str(self.work))
-                self.assertNotEqual(result.returncode,0,result.stderr)
-                self.assertIn('fresh paired-device UV',result.stderr)
-                self.assertEqual(preferences.path().read_bytes(),before)
+                result=self.cli('init','--relay','ws://127.0.0.1:1','--working-root',str(self.work/mode))
+                self.assertEqual(result.returncode,0,result.stderr)
+                self.assertEqual(preferences.get(preferences.read()[1],'agent.working_root'),str(self.work/mode))
 
     def test_in_process_success_consumes_handoff_and_final_selected_root_receipt(self):
         st=self.fresh(); marker=st.migrated_path.read_bytes()
@@ -88,7 +85,7 @@ class FreshMigration(unittest.TestCase):
         working_root.record(st,self.work)
         self.assertIsNone(st._initial_root_setup)
         self.assertEqual(st.migrated_path.read_bytes(),marker)
-        self.record_refused(st,self.home/'other')
+        self.recorded(st,self.home/'other')
 
     def test_tampered_missing_extra_copy_or_replaced_state_never_mints_setup(self):
         for mode in ('missing_marker','marker_bytes','same_marker_new_inode','extra','new_directory_inode','symlink','mode','copied_state'):
@@ -108,14 +105,14 @@ class FreshMigration(unittest.TestCase):
                     copied=parent/'copy';shutil.copytree(st.root,copied);st=State(copied)
                 st.init(_setup_root=selected)
                 self.assertIsNone(st._initial_root_setup)
-                self.record_refused(st,selected)
+                self.recorded(st,selected)
 
     def test_file_exists_fresh_branch_cannot_renew_private_handoff(self):
         st=self.fresh()
         migrate._fresh(self.old.root,st.root,out=io.StringIO())
         st.init(_setup_root=self.work)
         self.assertIsNone(st._initial_root_setup)
-        self.record_refused(st)
+        self.recorded(st)
 
     def test_directory_replaced_during_marker_write_cannot_mint_handoff(self):
         original = migrate._write_record
@@ -128,7 +125,7 @@ class FreshMigration(unittest.TestCase):
             st = self.fresh()
         st.init(_setup_root=self.work)
         self.assertIsNone(st._initial_root_setup)
-        self.record_refused(st)
+        self.recorded(st)
 
     def test_force_and_preexisting_pairing_do_not_gain_setup(self):
         for mode in ('force','paired'):
@@ -138,20 +135,18 @@ class FreshMigration(unittest.TestCase):
                     st.init();st.add_device(b'\x03'*32,'new paired device')
                 st.init(force=True,_setup_root=Path(d)/'work')
                 self.assertIsNone(st._initial_root_setup)
-                self.record_refused(st,Path(d)/'work')
+                self.recorded(st,Path(d)/'work')
 
-    def test_actual_cli_force_on_existing_paired_new_identity_has_no_root_receipt(self):
+    def test_actual_cli_force_on_existing_paired_new_identity_sets_the_root(self):
         new=State(self.new);new.init();new.add_device(b'\x03'*32,'already paired')
-        before=preferences.path().read_bytes()
         result=self.cli('--fresh','init','--force','--working-root',str(self.work))
-        self.assertNotEqual(result.returncode,0)
-        self.assertIn('fresh paired-device UV',result.stderr)
-        self.assertEqual(preferences.path().read_bytes(),before)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(preferences.get(preferences.read()[1],'agent.working_root'),str(self.work))
 
     def test_selected_root_change_consumes_final_receipt(self):
         st=self.fresh();st.init(_setup_root=self.work)
-        self.record_refused(st,self.home/'wrong')
-        self.record_refused(st,self.work)
+        self.recorded(st,self.home/'wrong')
+        self.recorded(st,self.work)
 
     def test_late_same_identity_directory_symlink_cannot_reuse_final_receipt(self):
         st=self.fresh();st.init(_setup_root=self.work)
@@ -161,15 +156,15 @@ class FreshMigration(unittest.TestCase):
         st.root.rename(prior)
         st.root.symlink_to(prior,target_is_directory=True)
         self.assertEqual(st.signing_pub(),identity)
-        self.record_refused(st,self.work)
+        self.recorded(st,self.work)
         self.assertIsNone(st._initial_root_setup)
 
-    def test_existing_global_security_root_is_never_overwritten(self):
+    def test_existing_global_root_is_replaced_by_the_selected_one(self):
         prior=self.home/'prior'
         preferences.path().write_text(preferences.edit(preferences.read()[0],'agent.working_root',str(prior)))
         st=self.fresh();st.init(_setup_root=self.work)
-        self.record_refused(st)
-        self.assertEqual(preferences.get(preferences.read()[1],'agent.working_root'),str(prior))
+        self.recorded(st)
+        self.assertFalse(prior.exists())
 
     def test_mutation_after_consume_before_identity_completion_invalidates_handoff(self):
         for mode in ('extra','marker','replace_directory'):
@@ -183,4 +178,4 @@ class FreshMigration(unittest.TestCase):
                         prior=Path(d)/'prior';st.root.rename(prior);shutil.copytree(prior,st.root)
                 with patch.object(st,'log',side_effect=log):st.init(_setup_root=Path(d)/'work')
                 self.assertIsNone(st._initial_root_setup)
-                self.record_refused(st,Path(d)/'work')
+                self.recorded(st,Path(d)/'work')

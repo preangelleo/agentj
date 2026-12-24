@@ -41,6 +41,12 @@ function idb(name = DB_NAME) {
 const memory = new Map();
 let storageFailed = false;
 let everOpened = false;
+// coldstart-1222: app.js knows a pairing or a seat of this browser from elsewhere (js/seats.js usedBefore: a phone paired on its
+// seat's page leaves the root page's own two keys below empty) = used here before, whatever those two say.
+let expected = false;
+export const expectRecords = () => { expected = true; };
+/** false = this page runs on the memory-only store: what it holds is gone with it. */
+export const persists = () => !storageFailed;
 // Security review r1, W-1: "never paired here" needs proof, not a missing marker. This browser counts as never used here only
 // when localStorage could be READ and holds neither the paired marker nor an install id. If it cannot be read (refused,
 // absent) the answer is unknown = "may have been paired": a StorageError and the retry path, never the memory store.
@@ -52,7 +58,7 @@ function usedHereBefore() {                           // true | false | null (un
   try { return !!(readPaired() || readIid()); }
   catch { return null; }
 }
-const memoryOnly = (e) => !everOpened && usedHereBefore() === false && !(isStorageError(e) && (e.why === 'open-timeout' || e.why === 'blocked'));
+const memoryOnly = (e) => !everOpened && !expected && usedHereBefore() === false && !(isStorageError(e) && (e.why === 'open-timeout' || e.why === 'blocked'));
 // R-0051 W12: one connection for the page's key-value reads and writes instead of an open + close per operation. The browser
 // may close it under us (iOS: "connection to IndexedDB server lost"; another tab upgrading): such a lost connection is dropped
 // and the operation tried once more on a fresh one. Any other failure rejects with a StorageError (N-W1; it used to fall back
@@ -84,7 +90,10 @@ function release(db) {
 }
 async function kv(mode, fn, again = true) {
   if (storageFailed) {
-    const key = fn({ get: (k) => ({ result: memory.get(k), set onsuccess(f) { f(); } }), put: (v, k) => { memory.set(k, v); return { result: v }; }, delete: (k) => { memory.delete(k); return { result: undefined }; } });
+    // answered like the real one: in order, once fn has returned (a compare-and-write asks first and decides in onsuccess)
+    const asked = [], req = (result) => { const r = { result }; asked.push(r); return r; };
+    const key = fn({ get: (k) => req(memory.get(k)), put: (v, k) => { memory.set(k, v); return req(v); }, delete: (k) => { memory.delete(k); return req(undefined); } }, (f) => f);
+    for (const r of asked) r.onsuccess?.();
     return key?.result;
   }
   let db;
@@ -104,7 +113,9 @@ async function kv(mode, fn, again = true) {
   try {
     return await new Promise((res, rej) => {
       timer = setTimeout(() => rej(new StorageError('timeout')), OP_MS);
-      const req = fn(tx.objectStore('kv'));
+      // fn(store, step): what it does in an onsuccess goes through step(), so an error thrown there stays that error (the browser
+      // would only say AbortError, which reads as a lost connection and is tried again)
+      const req = fn(tx.objectStore('kv'), (f) => () => { try { f(); } catch (e) { rej(e); try { tx.abort(); } catch { /* over */ } } });
       tx.oncomplete = () => res(req.result);
       tx.onerror = tx.onabort = () => rej(tx.error);
     });
@@ -128,8 +139,95 @@ const get = {};
 const note = (k, p, v) => k !== 'host' ? p : p.then((r) => { hostSeen = v === get ? r : v; return r; }, (e) => { if (v !== get) hostSeen = undefined; throw e; });
 export const lastHost = () => hostSeen;
 export const dbGet = (k) => note(k, kv('readonly', (s) => s.get(k)), get);
-export const dbPut = (k, v) => note(k, kv('readwrite', (s) => s.put(v, k)), v);
+/** `unless` = record names: written only when none of them is there yet, looked up in the same transaction → true written,
+ *  false = another tab was first (nothing changed; read what it left). For keys made once per browser. */
+export const dbPut = (k, v, unless = null) => (unless ? kv('readwrite', (s, step) => {
+  const out = { result: false }, have = unless.map((n) => s.get(n));
+  have.at(-1).onsuccess = step(() => { if (have.every((q) => q.result === undefined)) { s.put(v, k); out.result = true; } });
+  return out;
+}) : note(k, kv('readwrite', (s) => s.put(v, k)), v));
 export const dbDel = (k) => note(k, kv('readwrite', (s) => s.delete(k)), undefined);
+// coldstart-1222: a write that is tried again lands later than it was decided on: by then the owner may have paired another computer,
+// here or in another tab. So these look and write in ONE transaction, and leave alone what is not theirs any more.
+/** Save a pairing just approved. `live()` false = this page has gone on to another session. → 'saved' | 'superseded' | 'newer'
+ *  (another tab paired after this approval; a stamp from the future = the clock was set back, which decides nothing; `undone(record)`
+ *  = the owner has unpaired that one, it is only not deleted yet: replaced). */
+export async function saveHost(host, live, undone = () => false) {
+  hostSeen = undefined;
+  const how = await kv('readwrite', (st, step) => {
+    const out = { result: 'superseded' }, q = st.get('host');
+    q.onsuccess = step(() => {
+      if (!live()) return;
+      const at = q.result?.pairedAt;
+      if (at > host.pairedAt && at <= Date.now() && !undone(q.result)) { out.result = 'newer'; return; }
+      st.put(host, 'host'); out.result = 'saved';
+    });
+    return out;
+  });
+  if (how === 'saved') hostSeen = host;
+  return how;
+}
+/** Delete the pairing made with the lost device key `dk`: only while the record is still that one and the device key stored now is
+ *  another one or none. → true deleted; false = something else is there now: nothing changed, the caller reads again. */
+export async function dropHost(dk) {
+  hostSeen = undefined;
+  const done = await kv('readwrite', (st, step) => {
+    const out = { result: false }, a = st.get('device2'), b = st.get('device'), q = st.get('host');
+    q.onsuccess = step(() => {                             // requests answer in order: all three are in, the transaction is open
+      const pub = (a.result ?? b.result)?.pub;
+      if (q.result?.dk !== dk || (pub && b64u(new Uint8Array(pub)) === dk)) return;
+      st.delete('host'); out.result = true;
+    });
+    return out;
+  });
+  if (!done) devKey = null;                           // another tab may have replaced the key this page loaded
+  return done;
+}
+/** Start-up: can the stored pairing still be used, i.e. is it the one made with this page's device key? One whose key is gone can
+ *  never resume: deleted, but only while it is still that one (another tab may have paired since; the delete is tried again for
+ *  as long as the store is busy). → {host: the pairing as it stands now, lost: say that it has to be paired again}. A refused
+ *  delete with nothing changed is an answer too: the key it was made with is stored and does not open. Every further round
+ *  means the records did change, and waits. */
+export async function settlePairing(host, { ask = (f) => f(), stop = () => false } = {}) {
+  const mine = async () => b64u((await ask(deviceKey)).pub);
+  for (let round = 0; ; round++) {
+    const dk = host?.approved && typeof host.dk === 'string' ? host.dk : null;
+    if (dk === null || dk === await mine() || stop()) return { host, lost: !host && wasPaired() };
+    if (round) await pause(FIRST_WAITS[0]);
+    if (await ask(() => dropHost(dk))) return { host, lost: true };
+    host = await ask(() => dbGet('host'));
+    if (host?.approved && host.dk === dk && dk !== await mine()) return { host, lost: true };
+  }
+}
+const asStorage = (p) => p.catch((e) => { throw isStorageError(e) ? e : new StorageError('tx', e); });
+
+// N-W1: a start-up read (or write) the store could not answer is asked again, on a new connection each time: three times within
+// four seconds, also in the background; then onStuck() (the error page), and behind it on and on, ever more slowly: 3 s … 30 s
+// apart, not at all while nobody looks at the page, and at once when it comes back to the front (then from 3 s again).
+// `keep` false = give up after the first three (rejects). Only for a StorageError that another try can mend.
+export const FIRST_WAITS = [300, 1000, 2500], KEEP_WAITS = [3000, 6000, 12000, 24000, 30000];
+export async function untilStored(fn, { keep = true, onFail, onStuck } = {}) {
+  for (let i = 0, slow = 0; ; i++) {
+    try { return await fn(); } catch (e) {
+      if (!isStorageError(e) || e.why === 'device-unusable') throw e;
+      onFail?.(e);
+      if (i < FIRST_WAITS.length) { await pause(FIRST_WAITS[i]); continue; }
+      if (!keep) throw e;
+      if (i === FIRST_WAITS.length) onStuck?.();
+      slow = await pause(KEEP_WAITS[Math.min(slow, KEEP_WAITS.length - 1)], true) ? 0 : slow + 1;
+    }
+  }
+}
+/** → true when the page came to the front, false when the time was up. `rest`: no clock runs while the page is hidden. */
+function pause(ms, rest = false) {
+  return new Promise((r) => {
+    const hidden = () => document.visibilityState === 'hidden';
+    const end = (front) => { clearTimeout(timer); document.removeEventListener('visibilitychange', seen); r(front); };
+    const seen = () => { if (!hidden()) end(true); else if (rest) clearTimeout(timer); };
+    const timer = rest && hidden() ? null : setTimeout(() => end(false), ms);
+    document.addEventListener('visibilitychange', seen);
+  });
+}
 /** Change the pairing record in ONE transaction: `fn(record)` → the new record, or nothing = leave it. A read, then a separate
  *  write let an unpair in between be undone: the write put the deleted record back and the next load was paired again (P545).
  *  → the record as it is afterwards. */
@@ -185,14 +283,41 @@ function allRecords(st) {
 }
 /** P545: every record of the root page's database → this seat's own one, as structured clones (the non-extractable keys stay
  *  CryptoKeys; nothing is exported). A copy: the root page keeps its records. Only when this seat has no pairing yet.
- *  Only while it is still the pairing the caller has looked at (`tag`). → the pairing record as copied, or false. */
-export async function adoptRootStore(tag = '') {
+ *  Only while it is still the pairing the caller has looked at (`tag`) and `stop()`, asked again in the transaction that writes,
+ *  says nothing against it. → the pairing record as copied, or false. */
+const OWN_KEYS = ['device2', 'device', 'sign'];
+export const adoptRootStore = (tag = '', stop = () => false) => asStorage(adoptRoot(tag, stop));
+/** The two sides of a seat's device key, across all its tabs (Web Locks; the browser lets go when a tab closes). keepKeys: a
+ *  pairing — `begin` runs with the keys that are stored now, and nobody replaces them until `busy()` is over. replaceKeys: not
+ *  while somebody pairs (a StorageError: busy, ask again later). A browser without locks: only this tab's own checks. */
+const keyLock = (db) => db + ' keys';
+export async function keepKeys(begin, busy) {
+  let begun = false;
+  const run = async () => {
+    begun = true;
+    const dev = devKey, sign = signKp;                // another tab may have replaced them since this page read them; unreadable = as they were
+    devKey = null; signKp = undefined;
+    try { await deviceKey(); } catch { devKey ??= dev; }
+    if (!await signKey()) signKp ??= sign;
+    begin();
+    while (busy()) await pause(500);
+  };
+  if (!navigator.locks) return run();
+  // a tab frozen while it held the lock must not hold up a pairing
+  return navigator.locks.request(keyLock(DB_NAME), { mode: 'shared', signal: AbortSignal.timeout(OPEN_MS) }, run).catch((e) => { if (begun) throw e; return run(); });
+}
+const replaceKeys = (db, fn) => (navigator.locks ? navigator.locks.request(keyLock(db), { ifAvailable: true }, (lock) => { if (!lock) throw new StorageError('busy'); return fn(); }) : fn());
+async function adoptRoot(tag, stop) {
   if (DB_NAME === ROOT_DB) return false;
   const from = await rootIdb();
   if (!from) return false;
   const recs = await once(from, 'readonly', allRecords);
   const host = recs.find(([k, v]) => k === 'host' && v && v.approved)?.[1];
   if (!host || tag && !isTag(host, tag)) return false;
+  // The copy replaces this seat's keys and the root page then hands the pairing over: only when what was read is a pairing that
+  // works, with the very device key it was made with. Otherwise nothing changes, here or there.
+  const got = new Map(recs), key = await usableKey(async (k) => got.get(k)).catch(() => null);
+  if (!key || (typeof host.dk === 'string' && host.dk !== b64u(key.pub))) return false;
   // Finish an existing initializer before copying, and hold new callers until the copy settles.
   while (devKeyBarrier) await devKeyBarrier;
   let release;
@@ -200,15 +325,17 @@ export async function adoptRootStore(tag = '') {
   devKeyBarrier = barrier;
   try {
     if (devKeyFlight) await devKeyFlight.catch(() => {});
-    const to = await idb();
     const out = { value: host };
-    await once(to, 'readwrite', (st) => {
+    await replaceKeys(DB_NAME, async () => once(await idb(), 'readwrite', (st) => {
       const has = st.get('host');
       has.onsuccess = () => {
-        if (has.result && has.result.approved) { out.value = false; return; }   // this seat is paired already: nothing changes
+        if (stop() || has.result && has.result.approved) { out.value = false; return; }   // this seat is paired already: nothing changes
+        // a key this page made for itself while the store was in trouble can be of the other kind and would stand beside the copied
+        // one, and be the one that is used. Gone in the same transaction: all of it lands, or nothing does
+        for (const k of OWN_KEYS) st.delete(k);
         for (const [k, v] of recs) st.put(k === 'host' ? { ...v, movedTo: undefined } : v, k);
       };
-    });
+    }));
     if (out.value) { devKey = null; signKp = undefined; localKey = null; hostSeen = undefined; }
     return out.value;
   } finally {
@@ -227,18 +354,18 @@ export async function copyToSeat(seat, host, over = null) {
   if (DB_NAME === ROOT_DB || name === DB_NAME || !/^[a-z2-7]{8}$/.test(seat)) throw new Error('seat');
   const from = await idb();
   const recs = (await once(from, 'readonly', allRecords)).filter(([k]) => k !== 'host');
-  const to = await idb(name);
-  return once(to, 'readwrite', (st) => {
+  return replaceKeys(name, async () => once(await idb(name), 'readwrite', (st) => {
     const out = { value: false }, has = st.get('host');
     has.onsuccess = () => {
       const old = has.result, stale = over !== null && old && (!over || isTag(old, over));
       if (old && old.approved && !stale) return;
       if (stale) st.clear();
+      for (const k of OWN_KEYS) st.delete(k);         // as in adoptRoot: never two device keys side by side
       for (const [k, v] of recs) st.put(v, k);
       st.put(host, 'host'); out.value = true;
     };
     return out;
-  });
+  }));
 }
 /** The owner unpaired while copyToSeat was at work: that copy goes again — only the very one written (`moving` is its stamp). */
 export async function dropSeatCopy(seat, moving) {
@@ -248,7 +375,8 @@ export async function dropSeatCopy(seat, moving) {
 /** P545: the root page's record says this pairing now lives on its seat's page (the root page opens that page instead —
  *  one device key, one page talking to the computer). Every other root record stays as it was. Only while it still is that
  *  pairing (`tag`). → the record it found, undefined = there is none (the owner unpaired the root page meanwhile). */
-export async function markRootMoved(seat, tag) {
+export const markRootMoved = (seat, tag) => asStorage(markMoved(seat, tag));
+async function markMoved(seat, tag) {
   const db = await rootIdb();
   if (!db) return undefined;
   return once(db, 'readwrite', (st) => {
@@ -309,7 +437,8 @@ export async function dropOwnPairing(tag = '', any = false) {
   return true;
 }
 /** The root page's pairing record, without creating the root database (the root page's own seat routing; a seat's page once). */
-export async function rootHost() {
+export const rootHost = () => asStorage(readRootHost());
+async function readRootHost() {
   const db = await rootIdb();
   if (!db) return undefined;
   return once(db, 'readonly', (st) => { const out = { value: undefined }, q = st.get('host'); q.onsuccess = () => { out.value = q.result; }; return out; });
@@ -322,12 +451,27 @@ export async function rootHost() {
 // load straight into a non-extractable X25519 key — the private bytes never reach page script. Trade-off (stated in
 // PROTOCOL §12.1): same-origin script could unwrap it as extractable, which it could not do with a directly stored key; the
 // same bound as the sealed records below (a casual read of the stored files learns nothing; code in this origin is trusted).
-const READ_MS = 2500;
+const READ_MS = 2500, PROBE_MS = 5000;
+// coldstart-1222: an engine can refuse to MAKE a key now and then and make the next one without complaint (WebKit on Linux: about
+// 1 in 280 X25519 and 1 in 100 Ed25519 generateKey calls end in OperationError). Nothing was made, stored or sent by such a
+// call, so another one is asked for. Only for making a NEW random key: never around reading, deriving, decrypting or checking,
+// where the same error name means "this does not match". An engine without the curve says NotSupportedError: not retried.
+const KEYGEN_TRIES = 8;
+export async function mintKey(make) {
+  for (let i = 1; ; i++) {
+    try { return await make(); } catch (e) { if (e?.name !== 'OperationError' || i >= KEYGEN_TRIES) throw e; }
+  }
+}
+/** A fresh X25519 pair for one handshake (never stored, never used twice). */
+export const handshakeKeypair = () => mintKey(() => generateKeypair(false));
 const within = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(undefined), ms))]);
-async function x25519Persists() {
+// coldstart-1222: bounded as a whole: any step of it can stay unanswered, and the page would wait on its first screen for good.
+// No answer = not proven = the wrapped record, which every browser can keep.
+const x25519Persists = async () => await within(probeX25519(), PROBE_MS) === true;
+async function probeX25519() {
   const name = 'aj-x25519-probe';
   try {
-    const kp = await generateKeypair(false);
+    const kp = await mintKey(() => generateKeypair(false));
     const db = await new Promise((res, rej) => { const r = indexedDB.open(name, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
     const io = (mode, fn) => new Promise((res, rej) => { const tx = db.transaction('kv', mode); const q = fn(tx.objectStore('kv')); tx.oncomplete = () => res(q.result); tx.onerror = tx.onabort = () => rej(tx.error); });
     await io('readwrite', (st) => st.put({ priv: kp.priv }, 'k'));
@@ -339,7 +483,7 @@ async function x25519Persists() {
 const WRAP = (iv) => ({ name: 'AES-GCM', iv });
 async function wrappedKeypair() {
   const kek = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['wrapKey', 'unwrapKey']);
-  const kp = await crypto.subtle.generateKey({ name: 'X25519' }, true, ['deriveBits']);   // extractable only to be wrapped
+  const kp = await mintKey(() => crypto.subtle.generateKey({ name: 'X25519' }, true, ['deriveBits']));   // extractable only to be wrapped
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = new Uint8Array(await crypto.subtle.wrapKey('pkcs8', kp.privateKey, kek, WRAP(iv)));
   const pub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
@@ -370,8 +514,10 @@ async function readKey(k) {
 /** The stored device key → the key, or null when BOTH reads completed and found nothing. A read that timed out or failed
  *  rejects as it is (unknown); a record that is present but unusable rejects with StorageError('device-unusable'), whose
  *  `seen` holds the two records exactly as read (resetDeviceIdentity deletes only those). Never writes. */
-async function storedDeviceKey() {
-  const w = await readKey('device2');
+const storedDeviceKey = () => usableKey(readKey);
+/** The rule itself, for any place the records are read from (`read`: name → the record): the key a page would use. */
+async function usableKey(read) {
+  const w = await read('device2');
   let unusable = null;
   if (w !== undefined) {
     try {
@@ -384,7 +530,7 @@ async function storedDeviceKey() {
       unusable = e;                                    // there, but it does not unwrap: kept as it is, never replaced
     }
   }
-  const d = await readKey('device');
+  const d = await read('device');
   if (d && d.priv && d.pub) return { priv: d.priv, pub: new Uint8Array(d.pub) };
   // A record that is present but unusable stays (this attempt fails; nothing is written): whether to give such a browser a
   // new identity is the owner's call (resetDeviceIdentity below, after an explicit confirmation), never a silent overwrite.
@@ -439,12 +585,12 @@ async function loadDeviceKey() {
   if (have) return (devKey = have);
   // A new key only when BOTH reads completed and found nothing.
   if (await x25519Persists()) {
-    const kp = await generateKeypair(false);          // extractable: false — the private key never leaves WebCrypto
-    await dbPut('device', { priv: kp.priv, pub: kp.pub });
+    const kp = await mintKey(() => generateKeypair(false));   // extractable: false — the private key never leaves WebCrypto
+    if (!await dbPut('device', { priv: kp.priv, pub: kp.pub }, ['device2', 'device'])) return loadDeviceKey();   // another tab opened together with this one: its key
     return (devKey = kp);
   }
   const { rec, kp } = await wrappedKeypair();
-  await dbPut('device2', rec);
+  if (!await dbPut('device2', rec, ['device2', 'device'])) return loadDeviceKey();
   return (devKey = kp);
 }
 
@@ -491,8 +637,8 @@ export async function signKey() {
     const d = await dbGet('sign');                    // N-W2: an unknown read rejects → null below, nothing minted, not cached
     if (d && d.priv && d.pub) return (signKp = { priv: d.priv, pub: new Uint8Array(d.pub) });
     if (d !== undefined) return null;                 // a record is there but unusable: never replaced
-    const kp = await generateSigningKeypair();       // private key not extractable
-    await dbPut('sign', { priv: kp.priv, pub: kp.pub });
+    const kp = await mintKey(() => generateSigningKeypair());   // private key not extractable
+    if (!await dbPut('sign', { priv: kp.priv, pub: kp.pub }, ['sign'])) return await signKey();
     return (signKp = kp);
   } catch { return null; }
 }

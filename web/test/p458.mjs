@@ -18,7 +18,7 @@ import {contrast} from '../public/js/palette-color.js';
 import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 const pw=guardPlaywright(createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const out=process.env.P458_OUT||fileURLToPath(new URL('../../../reports/qa/p458',import.meta.url));mkdirSync(out,{recursive:true});
-const web=await startWebServer(),fake=await startFakeHost(),B=await pw.chromium.launch({...(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{}),args:['--no-sandbox']});
+const web=await startWebServer(),fake=await startFakeHost(),B=await pw.chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});
 const NOIR='rgb(44, 43, 38)',LOTION='rgb(250, 249, 245)',STATES=['normal','hover','active','focus','focus+hover','focus+active'];
 const PROPS=['backgroundColor','color','opacity','borderColor','borderWidth','boxShadow','transform','outlineColor','outlineStyle','outlineWidth','filter','fill','stroke'];
 const CONTROLS='button,[role=button],a,input,textarea,select,[tabindex]:not([tabindex="-1"]),#orb';

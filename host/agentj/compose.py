@@ -305,6 +305,11 @@ class Sends:
             seen.pop(next(iter(seen)))
         return True
 
+    def forget(self, device: str, sid: str) -> None:
+        """A send that could not be recorded, so its phone was never told ok: the same sid counts as new again."""
+        self.items.pop((device, sid), None)
+        self.seen.get(device, {}).pop(sid, None)
+
     def get(self, device: str, sid: str) -> Send | None:
         return self.items.get((device, sid))
 

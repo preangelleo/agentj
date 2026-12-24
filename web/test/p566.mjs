@@ -2,7 +2,7 @@
 // P566 browser leg (#364 华为 Pad 10-28 21:02 · #354 Sammi 17:50 · #357 · #346): the REAL page against the fake host in headless
 // Chromium; navigator.credentials.get is held open while the test drops the socket, the way the system's fingerprint sheet
 // does (dev_gone → resume). Checked:
-//   key card     the sheet's drop wipes the typed value and voids that tap; the same card, typed again → sealed, signed, with the
+//   key card     the sheet's drop wipes the typed value and voids that tap, and the card says so and asks for it again; the same card, typed again → sealed, signed, with the
 //                assertion, on the NEW connection · helper card (nothing typed): get() done while offline → 「正在补交…」, then sent
 //   pickup card  the same for 「用 Touch ID 查看」 → secret_out_open on the new connection → the value shows
 //   approval     api.approve with Face ID → the signed answer on the new connection
@@ -107,13 +107,23 @@ try {
     assert.equal(await evaluate(p, `document.documentElement.outerHTML.includes(${JSON.stringify(KEY)})`), false, 'the key is nowhere in the page');
     assert.equal(got('elev_answer', card.m.id).length, 0, 'nothing was sent for the void tap');
   };
+  // The wipe is never silent (#354: a tap that did not go through says why on the card): the line under the empty field asks for the
+  // key again, and after a void tap the card also says nothing was sent. Not 「正在补交…」, and nothing left disabled.
+  const asked = async (p, { tapped = true } = {}) => {
+    const ask = await evaluate(p, `import('./js/t.js').then(({ t }) => t('elev.secret.empty', { name: 'OPENAI_API_KEY' }))`);
+    assert.equal(await evaluate(p, `${visible('#elev-empty')} && ${txt('#elev-empty')}`), ask, 'the card asks for the key again');
+    assert.equal(await evaluate(p, `${visible('#elev-err')} && ${txt('#elev-err')}`), tapped && await tr(p, 'p566.notSent'), 'the void tap is explained');
+    assert.equal(await evaluate(p, `['elev-input','elev-allow','elev-deny'].some((id) => document.getElementById(id).disabled)`), false, 'the card is usable');
+  };
   const again = async (p, card) => {                   // the same card, typed and confirmed again → exactly one answer, for the new value
     await waitFor(p, `${visible('#elev')} && !document.getElementById('elev-allow').disabled`, 15000);
     const n = await evaluate(p, 'window.__get.n');
     await evaluate(p, 'window.__get.hold = false');
     await typeKey(p, NEW_KEY);
+    assert.equal(await evaluate(p, visible('#elev-empty')), false, 'typing takes the request away');
     await evaluate(p, `document.getElementById('elev-allow').click()`);
     assert.ok(await until(() => got('elev_answer', card.m.id).length), 'an answer reached the host');
+    assert.equal(await evaluate(p, visible('#elev-err')), false, 'the new tap clears the old reason');
     assert.equal(await evaluate(p, 'window.__get.n'), n + 1, 'the new value asked for Face ID again');
     await sleep(500);
     const all = got('elev_answer', card.m.id), [a] = all;
@@ -136,6 +146,7 @@ try {
     await waitFor(p, `${visible('#elev')} && !document.getElementById('elev-allow').disabled`, 15000);
     await sleep(500);
     await wiped(p, card);
+    await asked(p);
     await again(p, card);
     await p.close();
   });
@@ -155,6 +166,31 @@ try {
     await waitFor(p, `${visible('#elev')} && !document.getElementById('elev-allow').disabled`, 15000);
     await sleep(500);
     await wiped(p, card);
+    await asked(p);
+    await again(p, card);
+    await p.close();
+  });
+
+  await C('#364 key card: a drop before any tap wipes the typed key and the card asks for it again; a card nothing was typed on stays quiet', async () => {
+    const p = await paired();
+    const card = await hostCard();
+    await fake.send(card.m);
+    await waitFor(p, visible('#elev'));
+    const drop = async () => {
+      const n = fake.devs.length;
+      fake.kick(1006);
+      await waitFor(p, `window.__ajState !== 'ready'`);
+      await waitState(p, 'ready', 20000);
+      assert.equal(fake.devs.length, n, 'the same remote came back');
+      await fake.send(card.m);
+      await sleep(500);
+    };
+    await drop();
+    assert.equal(await evaluate(p, visible('#elev-empty')), false, 'nothing typed, nothing lost, nothing said');
+    await typeKey(p, KEY);
+    await drop();
+    await wiped(p, card);
+    await asked(p, { tapped: false });
     await again(p, card);
     await p.close();
   });

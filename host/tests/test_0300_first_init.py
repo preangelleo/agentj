@@ -34,19 +34,19 @@ class FirstInit(unittest.TestCase):
         preferences.ensure()
         return st
 
-    def test_actual_cli_fresh_success_then_second_root_requires_uv(self):
+    def test_actual_cli_fresh_success_then_second_root_is_written(self):
         result = self.cli(self.work)
         self.assertEqual(result.returncode, 0, result.stderr)
         st = State()
         self.assertEqual(preferences.get(preferences.effective(st), 'agent.working_root'),str(self.work))
         self.assertNotIn('agent', st.config())
-        original = preferences.path().read_bytes()
+        identity = st.signing_pub()
         second = self.cli(self.root/'other')
-        self.assertNotEqual(second.returncode, 0)
-        self.assertIn('fresh paired-device UV',second.stderr)
-        self.assertEqual(preferences.path().read_bytes(), original)
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(preferences.get(preferences.effective(st), 'agent.working_root'),str(self.root/'other'))
+        self.assertEqual(st.signing_pub(), identity)
 
-    def test_bound_root_state_identity_and_added_history_fail_once(self):
+    def test_changed_state_spends_the_receipt_and_the_root_is_still_written(self):
         for mutation in ('root','state','identity','removed','revoke','estop','history','device','directory','symlink'):
             with self.subTest(mutation=mutation), tempfile.TemporaryDirectory(dir=self.root) as d:
                 p = Path(d)
@@ -67,28 +67,32 @@ class FirstInit(unittest.TestCase):
                     elif mutation == 'device': st.add_device(os.urandom(32),'fixture')
                     elif mutation == 'directory': (st.root/'added').mkdir()
                     elif mutation == 'symlink': (st.root/'added').symlink_to(p/'outside')
-                    original = preferences.path().read_bytes()
-                    with self.assertRaises(preferences.ConfigError): working_root.record(st,target)
+                    working_root.record(st,target)
                     self.assertTrue(setup.used)
                     self.assertIsNone(st._initial_root_setup)
-                    self.assertEqual(preferences.path().read_bytes(),original)
-                    with self.assertRaises(preferences.ConfigError): working_root.record(st,selected)
+                    self.assertEqual(preferences.get(preferences.read()[1],'agent.working_root'),str(target))
 
-    def test_success_receipt_cannot_replay_or_change_other_preferences(self):
+    def test_receipt_is_spent_once_and_does_not_limit_the_write(self):
         st = self.fresh(); setup = st._initial_root_setup
         working_root.record(st,self.work)
         self.assertTrue(setup.used)
         st._initial_root_setup = setup
-        with self.assertRaises(preferences.ConfigError): working_root.record(st,self.root/'other')
-        # A fresh identity is not permission to co-write unrelated preferences.
+        working_root.record(st,self.root/'other')
+        self.assertIsNone(st._initial_root_setup)
+        self.assertEqual(preferences.get(preferences.read()[1],'agent.working_root'),str(self.root/'other'))
+        # Another ordinary preference in the same write lands too; a fingerprint key still needs the running host.
         with tempfile.TemporaryDirectory(dir=self.root) as d, patch.dict(os.environ, {'AGENTJ_STATE_DIR':d+'/s','XDG_CONFIG_HOME':d+'/c'}):
             st = State(); st.init(_setup_root=self.work); preferences.ensure()
-            raw,_ = preferences.read()
-            raw = preferences.edit(preferences.edit(raw,'agent.working_root',str(self.work)),'appearance.language','en')
-            with self.assertRaises(preferences.ConfigError): preferences.transact(st,raw,_working_root_record=True)
+            before,_ = preferences.read()
+            raw = preferences.edit(preferences.edit(before,'agent.working_root',str(self.work)),'appearance.language','en')
+            with self.assertRaises(preferences.ConfigError):
+                preferences.transact(st,preferences.edit(raw,'agent.allow_docker',True),_working_root_record=True)
             self.assertIsNone(st._initial_root_setup)
+            self.assertEqual(preferences.read()[0],before)
+            preferences.transact(st,raw,_working_root_record=True)
+            self.assertEqual(preferences.read()[0],raw)
 
-    def test_partial_history_and_force_never_mint_setup(self):
+    def test_partial_history_and_force_never_mint_setup_and_still_record(self):
         for kind in ('partial','force','paired_force'):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory(dir=self.root) as d, patch.dict(os.environ, {'AGENTJ_STATE_DIR':d+'/s','XDG_CONFIG_HOME':d+'/c'}):
                 st = State()
@@ -99,9 +103,8 @@ class FirstInit(unittest.TestCase):
                 st.init(force=kind != 'partial', _setup_root=self.work)
                 self.assertIsNone(st._initial_root_setup)
                 preferences.ensure()
-                original = preferences.path().read_bytes()
-                with self.assertRaises(preferences.ConfigError): working_root.record(st,self.work)
-                self.assertEqual(preferences.path().read_bytes(),original)
+                working_root.record(st,self.work)
+                self.assertEqual(preferences.get(preferences.read()[1],'agent.working_root'),str(self.work))
 
     def test_receipt_revalidated_at_final_commit_after_ctl_and_runtime(self):
         for boundary in ('ctl_removed','ctl_device','runtime_history','runtime_identity','runtime_stop'):
@@ -126,5 +129,5 @@ class FirstInit(unittest.TestCase):
         st = self.fresh()
         for forged in (True, {'root':str(self.work),'fresh':True}):
             st._initial_root_setup = forged
-            with self.assertRaises(preferences.ConfigError): working_root.record(st,self.work)
+            self.assertIsNone(working_root._consume_initial_setup(st, preferences.read()[1]))
             self.assertIsNone(st._initial_root_setup)

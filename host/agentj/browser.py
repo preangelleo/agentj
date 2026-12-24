@@ -1300,20 +1300,15 @@ def set_enabled(st: State, on: bool) -> dict:
 
 def _set_pref(st: State, key: str, value) -> dict:
     """Edit the user override with the same validation and history as `agentj config set`."""
-    import fcntl
     from . import preferences as p
-    st.root.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd = os.open(st.root / "preferences.lock", os.O_RDWR | os.O_CREAT, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        raw, _ = p.read()
-        newraw = p.edit(raw, key, value)
-        p.parse(newraw)
-        return p.transact(st, newraw)
+        with p.write_lock(st) as held:
+            raw, _ = p.read()
+            newraw = p.edit(raw, key, value)
+            p.parse(newraw)
+            return p.transact(st, newraw, base=None if held else raw)
     except p.ConfigError as e:
         return {"ok": False, "error": e.result() if hasattr(e, "result") else str(e)}
-    finally:
-        os.close(fd)
 
 
 ENDPOINT_NOTE = ("Local only: connect with Playwright `chromium.connect_over_cdp(endpoint)` on the Agent J host. Never send it to "

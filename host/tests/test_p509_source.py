@@ -53,11 +53,6 @@ class Sources(unittest.TestCase):
         for src, expected in cases:
             with self.subTest(src=src):
                 self.assertEqual(p.owner_turn_contract(src=src), expected)
-        self.assertTrue(p.accepts_operation(src=p.phone(), operation='goal_propose'))
-        self.assertTrue(p.accepts_operation(src=p.telegram_owner(7), operation='friends'))
-        self.assertFalse(p.accepts_operation(src=p.system(), operation='goal_propose'))
-        self.assertFalse(p.accepts_operation(src={'kind': 'same_owner', 'role': 'task'}, operation='goal_propose'))
-        self.assertTrue(p.accepts_operation(src=p.system(), operation='host_maintenance'))
 
     def test_unknown_and_system_are_never_owner(self):
         for src in (None, {}, p.system(), p.telegram_owner(7), p.email_owner('a@example.com'),
@@ -126,7 +121,7 @@ class Sources(unittest.TestCase):
 class Consumers(unittest.IsolatedAsyncioTestCase):
     async def test_sensitive_consumers_owner_positive_and_missing_system_negative(self):
         from unittest.mock import Mock, AsyncMock
-        from agentj import contacts_serve, elevate, heartbeat, imessage, term_bang, serve, fallback
+        from agentj import contacts_serve, elevate, heartbeat, imessage, term_bang, fallback
         from agentj.shared import SharedClaudeAgent
         for src, owner in ((p.phone(), True), ({'kind': 'terminal', 'role': 'owner'}, True), (None, False), (p.system(), False)):
             with self.subTest(source=src):
@@ -164,11 +159,6 @@ class Consumers(unittest.IsolatedAsyncioTestCase):
                 got = await cs.agent_send({'to': ['a@example.com'], 'subject': 'hello'})
                 self.assertEqual(got['why'], 'not_found' if owner else 'group_source')
                 self.assertEqual(cs.resolve.call_count, int(owner))
-                # Batch-grant consumer: no stale owner grant on unknown/system turns.
-                g = NS(tool='Bash', scope=('x', 'y'))
-                h.grants, h._grant_live = {'g': g}, lambda _: True
-                with patch('agentj.danger.same_scope', return_value=True):
-                    self.assertIs(serve.Host._grant_for(h, 'Bash', ('x', 'y')), g if owner else None)
                 # Thinking-only replies are projected only for explicit owners.
                 sh = NS(phone_turn=True, pending_source=src, turn_texts=[], turn_thinking=('m', 'answer'), turn_last_msg='m')
                 self.assertEqual(SharedClaudeAgent._turn_reply(sh), 'answer' if owner else '')

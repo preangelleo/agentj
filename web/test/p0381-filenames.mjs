@@ -129,7 +129,7 @@ async function testSave(theme, standalone) {
 
 try {
   if (evidence) mkdirSync(evidence, { recursive: true });
-  browser = await pw[engine].launch(engine === 'chromium' ? { executablePath: '/usr/bin/chromium' } : {});
+  browser = await pw[engine].launch(engine === 'chromium' ? { executablePath:process.env.CHROMIUM||'/usr/bin/chromium' } : {});
   for (const theme of ['light', 'dark']) await testSave(theme, false);
   if (engine === 'webkit' && mobile) await testSave('dark', true);
 } finally {

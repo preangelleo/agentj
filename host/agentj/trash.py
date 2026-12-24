@@ -799,6 +799,14 @@ def _temp(path: str) -> bool:
 
 
 # ------------------------------------------------------------------ permanent deletion (host side, no-follow fds)
+def _writable(name: str, dir_fd: int) -> None:
+    """Our own directories below `name` get owner rwx: nothing in a 0555 one can be unlinked. By fd, links not followed."""
+    for *_, fd in os.fwalk(name, dir_fd=dir_fd):
+        s = os.fstat(fd)
+        if s.st_uid == os.geteuid() and s.st_mode & 0o700 != 0o700:
+            os.fchmod(fd, stat.S_IMODE(s.st_mode) | 0o700)
+
+
 def _purge(base: Path, eid: str) -> int:
     """Permanently delete one entry by directory fds that never follow a symlink. Returns bytes freed (from meta)."""
     if not ID_RE.fullmatch(eid) or not shutil.rmtree.avoids_symlink_attacks:
@@ -813,6 +821,7 @@ def _purge(base: Path, eid: str) -> int:
                 for name in os.listdir(efd):
                     s = os.stat(name, dir_fd=efd, follow_symlinks=False)
                     if stat.S_ISDIR(s.st_mode):
+                        _writable(name, efd)
                         shutil.rmtree(name, dir_fd=efd)
                     else:
                         os.unlink(name, dir_fd=efd)

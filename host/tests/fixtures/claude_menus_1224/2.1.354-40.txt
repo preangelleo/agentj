@@ -1,0 +1,1448 @@
+@@@ trust
+
+────────────────────────────────────────
+ Trust this folder?
+
+ /tmp/work/run/354-40a/project
+
+ Files here can run code without
+ asking.
+ Learn more
+
+ ❯ No, exit
+   Yes, I trust this folder
+
+ enter to confirm · esc to cancel
+@@@ idle
+
+           Claude Code v2.1.354
+ ▐▛███▛█   Opus 5.6
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /…/run/354-40a/project
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                    ◐ medium · /effort
+────────────────────────────────────────
+❯
+────────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts …
+@@@ rewind-empty
+
+           Claude Code v2.1.354
+ ▐▛███▛█   Opus 5.6
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /…/run/354-40a/project
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Rewind
+
+  Nothing to rewind to yet.
+
+  esc to cancel
+@@@ rewind-history
+
+
+● Write(hello.txt)
+  ⎿  Wrote 1 line to hello.txt
+      1 hello
+
+● Done.
+
+✻ Worked for 0s · done 4:57 PM
+
+❯ zz-bash
+
+  Ran 1 shell command
+
+● Done.
+
+✻ Baked for 0s · done 4:57 PM
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Rewind
+
+  Restore the code and/or conversation
+  to the point before…
+
+    Say hello
+    No code changes
+
+    把首页标题改短一点，再把按钮…
+    No code changes
+
+    zz-write a file
+    hello.txt +1
+
+    zz-bash
+    Code changes unknown
+
+  ❯ (current)
+
+
+
+  enter to continue · esc to cancel
+@@@ rewind-up2
+
+
+● Write(hello.txt)
+  ⎿  Wrote 1 line to hello.txt
+      1 hello
+
+● Done.
+
+✻ Worked for 0s · done 4:57 PM
+
+❯ zz-bash
+
+  Ran 1 shell command
+
+● Done.
+
+✻ Baked for 0s · done 4:57 PM
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Rewind
+
+  Restore the code and/or conversation
+  to the point before…
+
+    Say hello
+    No code changes
+
+    把首页标题改短一点，再把按钮…
+    No code changes
+
+  ❯ zz-write a file
+    hello.txt +1
+
+    zz-bash
+    Code changes unknown
+
+    (current)
+
+
+
+  enter to continue · esc to cancel
+@@@ rewind-confirm-code
+
+
+● Done.
+
+✻ Worked for 0s · done 4:57 PM
+
+❯ zz-bash
+
+  Ran 1 shell command
+
+● Done.
+
+✻ Baked for 0s · done 4:57 PM
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Rewind
+
+  Restore to the point before you sent
+  this message:
+
+  │ zz-write a file
+  │ (24s ago)
+
+  The conversation goes back to before
+  this message.
+  The code will be restored -1 in
+  hello.txt.
+
+  ❯ 1. Restore code and conversation
+    2. Restore conversation
+    3. Restore code
+    4. Summarize from here
+    5. Summarize up to here
+    6. Never mind
+
+  ⚠ Restored files go back whole,
+  losing later changes by anyone. Bash
+  changes to other files are not
+  undone.
+
+  enter to confirm · esc to go back
+@@@ rewind-long
+
+✻ Brewed for 0s · done 4:58 PM
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Rewind
+
+  Restore the code and/or conversation
+  to the point before…
+
+    ↑ 8 more
+    step 4
+    No code changes
+
+    step 5
+    No code changes
+
+    继续
+    No code changes
+
+    step 7
+    No code changes
+
+    step 8
+    No code changes
+
+    继续
+    No code changes
+
+    step 10
+    No code changes
+
+    step 11
+    No code changes
+
+  ❯ (current)
+
+
+
+
+
+  enter to continue · esc to cancel
+@@@ rewind-long-up4
+
+✻ Brewed for 0s · done 4:58 PM
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Rewind
+
+  Restore the code and/or conversation
+  to the point before…
+
+    ↑ 4 more
+    继续
+    No code changes
+
+    step 1
+    No code changes
+
+    step 2
+    No code changes
+
+    继续
+    No code changes
+
+    step 4
+    No code changes
+
+    step 5
+    No code changes
+
+    继续
+    No code changes
+
+    step 7
+    No code changes
+
+  ❯ step 8
+    No code changes
+
+
+    ↓ 4 more
+
+  enter to continue · esc to cancel
+@@@ rewind-long-tip
+
+✻ Cogitated for 0s · done 5:10 PM
+ scroll wheel is sending arrow keys ·… ▔
+  Rewind
+
+  Restore the code and/or conversation
+  to the point before…
+
+  ❯ step 0
+    No code changes
+
+    zz-write a file
+    hello.txt +1
+
+    继续
+    No code changes
+
+    step 3
+    No code changes
+
+    继续
+    No code changes
+
+    继续
+    No code changes
+
+    step 6
+    No code changes
+
+    继续
+    No code changes
+
+    继续
+    No code changes
+
+
+
+    ↓ 6 more
+
+  enter to continue · esc to cancel
+@@@ config
+▎ https://code.claude.com/docs/en/permis
+▎ sion-modes
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Settings  Status   Config   Usage
+            Stats
+
+  ⌕ Search settings…
+
+  ❯ Auto-compact
+      on
+    Auto-compact window
+      auto (400k tokens) ›
+    Idle compaction
+      on
+    Continue automatically at usage
+    limit
+      on
+    Switch models when a message is
+    flagged
+      Switch automatically ›
+    Show tips
+      on
+    Reduce motion
+      off
+    Thinking mode
+      on
+    Session recap
+      on
+    Rewind code (checkpoints)
+      on
+    Dynamic workflows
+      on
+    Ultracode keyword trigger
+      on
+    Dynamic workflow size
+      medium (default)
+    Verbose output
+      off
+    ↓ 28 more
+@@@ config-back
+
+✻ Worked for 0s · done 5:09 PM
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Settings  Status   Config   Usage
+            Stats
+
+  ⌕ Search settings…
+
+  ❯ Auto-compact
+      on
+    Auto-compact window
+      auto (400k tokens) ›
+    Idle compaction
+      on
+    Continue automatically at usage
+    limit
+      on
+    Switch models when a message is
+    flagged
+      Switch automatically ›
+    Show tips
+      on
+    Reduce motion
+      off
+    Thinking mode
+      on
+    Session recap
+      on
+    Rewind code (checkpoints)
+      on
+    Dynamic workflows
+      on
+    Ultracode keyword trigger
+      on
+    Dynamic workflow size
+      medium (default)
+
+    ↓ 29 more
+
+  space to toggle · / to search · esc
+@@@ config-bottom
+▎ https://code.claude.com/docs/en/permis
+▎ sion-modes
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Settings  Status   Config   Usage
+            Stats
+
+  ⌕ Search settings…
+
+    ↑ 21 more
+    Skip the /copy picker
+      off
+    Copy on select
+      on
+    Auto-scroll
+      on
+    Open agents view by default
+      off
+    ← opens agents
+      on
+    Auto-update channel
+      disabled (set by env: DISABL…
+    Theme
+      Dark mode ›
+    Local notifications
+      Auto
+    Output style
+      default ›
+    Language
+      Default (English) ›
+    Editor mode
+      normal
+    Question auto-continue timeout
+      never
+  ❯ Show last response in external
+    editor
+      off
+
+    ↓ 8 more
+
+  space to toggle · / to search · esc
+@@@ status
+
+  ⎿  Closed memory
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Settings  Status   Config   Usage
+            Stats
+
+  Version:
+  2.1.354
+  Session name:
+  /rename to add a name
+  Session ID:
+  00000000-0000-4000-8000-000000000003
+  Session kind:
+  interactive
+  Peer address:
+  uds:/tmp/cc-socks-30033/6568.sock
+  cwd:
+  /tmp/work/run/354-40b/project
+  Auth token:
+  none
+  API key:
+  ANTHROPIC_API_KEY
+  Anthropic base URL:
+  http://127.0.0.1:19104
+
+  Model:
+  Default (claude-opus-5-6)
+  Setting sources:
+  Managed settings (remote):
+  not fetched — not available with a
+  custom ANTHROPIC_BASE_URL
+  Organization policy:
+  not fetched with a custom
+  ANTHROPIC_BASE_URL
+  Auto mode server:
+  Enabled
+  Features:
+  some aren't available while CLAUDE_C
+  ODE_DISABLE_NONESSENTIAL_TRAFFIC is
+  set, such as /advisor,               ↓
+@@@ usage
+
+  ⎿  Resume cancelled
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Settings  Status   Config   Usage
+            Stats
+
+  Session
+  Estimated cost:        $0.0000
+  Total duration (API):  0s
+  Total duration (wall): 42s
+  Total code changes:    0 lines
+  added, 0 lines removed
+  Usage:                 0 input, 0
+  output, 0 cache read, 0 cache write
+
+  ←/→ to switch · esc to close
+@@@ permissions
+
+           Claude Code v2.1.354
+ ▐▛███▛█   Opus 5.6
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /…/run/354-40b/project
+
+▎ Auto mode is now Claude Code's default
+▎ permission mode.
+▎ Auto mode lets Claude handle
+▎ permission prompts automatically.
+▎ Claude checks each tool call for risky
+▎ actions and prompt injection before
+▎ executing, runs the ones it assesses
+▎ as lower-risk, and blocks the rest.
+▎ https://code.claude.com/docs/en/permis
+▎ sion-modes
+
+❯ /model
+  ⎿  Kept model as Opus 5.6 (default)
+
+
+
+
+
+
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Permissions  Recently blocked
+               Allow   Ask   Deny
+               Auto mode   Workspace
+
+  Claude Code won't ask to use these
+  tools. Rules off in auto mode are
+  hidden.
+
+  ⌕ type to search
+
+  ❯ Add a new rule…
+
+  / to search · esc to close
+@@@ model
+
+           Claude Code v2.1.354
+ ▐▛███▛█   Opus 5.6
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /…/run/354-40b/project
+
+▎ Auto mode is now Claude Code's default
+▎ permission mode.
+▎ Auto mode lets Claude handle
+▎ permission prompts automatically.
+▎ Claude checks each tool call for risky
+▎ actions and prompt injection before
+▎ executing, runs the ones it assesses
+▎ as lower-risk, and blocks the rest.
+▎ https://code.claude.com/docs/en/permis
+▎ sion-modes
+
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Select model
+  Your pick is the default for new
+  sessions. For other models, use
+  --model.
+
+  ❯ 1. Default        ✔  Use the
+       (recommended)     default model
+                         (currently
+                         Opus 5.6)
+    2. Opus              Opus 5.6
+    3. Fable             Fable 5.2
+    4. Sonnet            Sonnet 5.6
+    5. Haiku             Haiku 5.5
+
+  $4/$20 per Mtok
+
+  ◐ Medium effort (default) ←/→ to
+  adjust
+
+  s to use this session only · enter
+  to save · esc to cancel
+@@@ resume
+
+           Claude Code v2.1.354
+ ▐▛███▛█   Opus 5.6
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /…/run/354-40b/project
+
+▎ Auto mode is now Claude Code's default
+▎ permission mode.
+▎ Auto mode lets Claude handle
+▎ permission prompts automatically.
+▎ Claude checks each tool call for risky
+▎ actions and prompt injection before
+▎ executing, runs the ones it assesses
+▎ as lower-risk, and blocks the rest.
+▎ https://code.claude.com/docs/en/permis
+▎ sion-modes
+
+❯ /model
+  ⎿  Kept model as Opus 5.6 (default)
+
+❯ /effort
+  ⎿  Cancelled
+
+❯ /memory
+  ⎿  Closed memory
+
+
+
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Resume session
+
+  ⌕ type to search
+    project
+
+  No sessions in this project yet
+
+  ctrl+a to show all projects · ctrl+b
+  to only show current branch · esc
+  to close
+@@@ resume-list
+Claude Code's fullscreen renderer didn't
+ finish starting last time on this machi
+ne, so this launch is using the classic
+renderer. It will try fullscreen again n
+ext launch; /tui classic keeps the class
+ic renderer.
+           Claude Code v2.1.354
+ ▐▛███▛█   Opus 5.6
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /…/run/354-40a/project
+
+
+❯ /resume
+
+────────────────────────────────────────
+  Resume session
+
+  ⌕ type to search
+    project
+
+  ❯ Fix the footer
+    4 seconds ago · master · 156.8KB
+
+    继续
+    15 seconds ago · master · 222.5KB
+
+  space to preview · ctrl+a to show
+  all projects · ctrl+b to only show
+  current branch · ctrl+r to rename ·
+  esc to close
+@@@ effort
+
+           Claude Code v2.1.354
+ ▐▛███▛█   Opus 5.6
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /…/run/354-40b/project
+
+▎ Auto mode is now Claude Code's default
+▎ permission mode.
+▎ Auto mode lets Claude handle
+▎ permission prompts automatically.
+▎ Claude checks each tool call for risky
+▎ actions and prompt injection before
+▎ executing, runs the ones it assesses
+▎ as lower-risk, and blocks the rest.
+▎ https://code.claude.com/docs/en/permis
+▎ sion-modes
+
+❯ /model
+  ⎿  Kept model as Opus 5.6 (default)
+
+
+
+
+
+
+
+
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Effort
+
+               ‹ medium ›
+
+
+             Ultracode  off
+             tab to toggle
+
+  ←/→ to adjust · s to use this
+  session only · enter to save · esc
+  to cancel
+@@@ memory
+
+           Claude Code v2.1.354
+ ▐▛███▛█   Opus 5.6
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /…/run/354-40b/project
+
+▎ Auto mode is now Claude Code's default
+▎ permission mode.
+▎ Auto mode lets Claude handle
+▎ permission prompts automatically.
+▎ Claude checks each tool call for risky
+▎ actions and prompt injection before
+▎ executing, runs the ones it assesses
+▎ as lower-risk, and blocks the rest.
+▎ https://code.claude.com/docs/en/permis
+▎ sion-modes
+
+❯ /model
+  ⎿  Kept model as Opus 5.6 (default)
+
+❯ /effort
+  ⎿  Cancelled
+
+
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Memory
+
+  ❯ Auto-memory  on
+
+  ❯ User instructions
+    Saved in ~/.claude/CLAUDE.md
+    Project instructions
+    Checked in at ./CLAUDE.md
+    Open auto-memory folder
+
+  Learn more: https://code.claude.com/
+  docs/en/memory
+
+  enter to select · esc to close
+@@@ hooks
+
+           Claude Code v2.1.354
+ ▐▛███▛█   Opus 5.6
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /…/run/354-40b/project
+
+▎ Auto mode is now Claude Code's default
+▎ permission mode.
+▎ Auto mode lets Claude handle
+▎ permission prompts automatically.
+▎ Claude checks each tool call for risky
+▎ actions and prompt injection before
+▎ executing, runs the ones it assesses
+▎ as lower-risk, and blocks the rest.
+▎ https://code.claude.com/docs/en/permis
+▎ sion-modes
+
+❯ /model
+  ⎿  Kept model as Opus 5.6 (default)
+
+❯ /effort
+  ⎿  Cancelled
+
+❯ /memory
+  ⎿  Closed memory
+
+❯ /resume
+  ⎿  Resume cancelled
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Hooks
+  no hooks yet
+
+  This menu is read-only. To add or
+  change a hook, edit settings.json or
+  ask Claude. Learn more
+
+  ❯ All events
+
+  enter to view · esc to close
+@@@ tasks
+
+           Claude Code v2.1.354
+ ▐▛███▛█   Opus 5.6
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /…/run/354-40b/project
+
+▎ Auto mode is now Claude Code's default
+▎ permission mode.
+▎ Auto mode lets Claude handle
+▎ permission prompts automatically.
+▎ Claude checks each tool call for risky
+▎ actions and prompt injection before
+▎ executing, runs the ones it assesses
+▎ as lower-risk, and blocks the rest.
+▎ https://code.claude.com/docs/en/permis
+▎ sion-modes
+
+❯ /model
+  ⎿  Kept model as Opus 5.6 (default)
+
+❯ /effort
+  ⎿  Cancelled
+
+❯ /memory
+  ⎿  Closed memory
+
+❯ /resume
+  ⎿  Resume cancelled
+
+❯ /export
+  ⎿  Export cancelled
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Background
+
+  No tasks currently running
+
+  ❯ Earlier in this session (0)
+
+  esc to close
+@@@ fast
+▎ Auto mode lets Claude handle
+▎ permission prompts automatically.
+▎ Claude checks each tool call for risky
+▎ actions and prompt injection before
+▎ executing, runs the ones it assesses
+▎ as lower-risk, and blocks the rest.
+▎ https://code.claude.com/docs/en/permis
+▎ sion-modes
+
+❯ /model
+  ⎿  Kept model as Opus 5.6 (default)
+
+❯ /effort
+  ⎿  Cancelled
+
+❯ /memory
+  ⎿  Closed memory
+
+❯ /resume
+  ⎿  Resume cancelled
+
+❯ /export
+  ⎿  Export cancelled
+
+❯ /plugin
+
+❯ /add-dir
+  ⎿  Did not add a working directory.
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  ↯ Fast mode
+  High-speed mode for Opus 5.5. Draws
+  from usage credits at a higher rate.
+  Separate rate limits apply.
+
+  ✘ Fast mode is currently unavailable
+
+  Learn more: https://code.claude.com/
+  docs/en/fast-mode
+
+  esc to cancel
+@@@ add-dir
+ ▝▝   ▝▝   /…/run/354-40b/project
+
+▎ Auto mode is now Claude Code's default
+▎ permission mode.
+▎ Auto mode lets Claude handle
+▎ permission prompts automatically.
+▎ Claude checks each tool call for risky
+▎ actions and prompt injection before
+▎ executing, runs the ones it assesses
+▎ as lower-risk, and blocks the rest.
+▎ https://code.claude.com/docs/en/permis
+▎ sion-modes
+
+❯ /model
+  ⎿  Kept model as Opus 5.6 (default)
+
+❯ /effort
+  ⎿  Cancelled
+
+❯ /memory
+  ⎿  Closed memory
+
+❯ /resume
+  ⎿  Resume cancelled
+
+❯ /export
+  ⎿  Export cancelled
+
+❯ /plugin
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  Add directory to workspace
+
+  Claude Code will be able to read
+  files in this directory and make
+  edits when auto-accept edits is on.
+
+  Directory path
+  > ../other-project
+
+  enter to add · esc to cancel
+@@@ permission-bash
+
+
+● Done.
+
+✻ Sautéed for 0s · done 4:57 PM
+
+❯ zz-write a file
+
+● Write(hello.txt)
+  ⎿  Wrote 1 line to hello.txt
+      1 hello
+
+● Done.
+
+✻ Worked for 0s · done 4:57 PM
+
+❯ zz-bash
+
+● Creating an empty file
+  ⎿  $ touch made-by-test.txt
+
+────────────────────────────────────────
+ Bash command
+ Create an empty file
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ touch made-by-test.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. Yes, and always allow access to
+      /tmp/work/run/354-40a/project
+      from this project
+   3. Yes, and switch to auto mode ·
+      auto mode handles these prompts
+      for you
+   4. No
+
+ tab to amend · esc to cancel
+@@@ permission-write
+ ▐▛███▛█   Opus 5.6
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /…/run/354-40a/project
+
+
+❯ Say hello
+
+● Done.
+
+✻ Brewed for 0s · done 4:57 PM
+
+❯ 把首页标题改短一点，再把按钮挪到右边
+  ，记得手机上也要看一眼，不要改别的地
+  方，谢谢
+
+● Done.
+
+✻ Sautéed for 0s · done 4:57 PM
+
+❯ zz-write a file
+
+● Write(hello.txt)
+
+────────────────────────────────────────
+ Create file
+ hello.txt
+
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+  1 hello
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Do you want to create hello.txt?
+ ❯ 1. Yes
+   2. Yes, and switch to accept edits
+      (auto-approve file edits and
+      common file commands) for this
+      session (shift+tab)
+   3. No
+
+ tab to amend · esc to cancel
+@@@ typed-current
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /…/run/354-40a/project
+
+
+❯ Say hello
+
+● Done.
+
+✻ Brewed for 0s · done 4:57 PM
+
+❯ 把首页标题改短一点，再把按钮挪到右边
+  ，记得手机上也要看一眼，不要改别的地
+  方，谢谢
+
+● Done.
+
+✻ Sautéed for 0s · done 4:57 PM
+
+❯ zz-write a file
+
+● Write(hello.txt)
+  ⎿  Wrote 1 line to hello.txt
+      1 hello
+
+● Done.
+
+✻ Worked for 0s · done 4:57 PM
+
+❯ zz-bash
+
+  Ran 1 shell command
+
+● Done.
+
+✻ Baked for 0s · done 4:57 PM
+
+────────────────────────────────────────
+❯ ❯ (current)
+────────────────────────────────────────
+  ⏸ manual mode on
+@@@ typed-goback
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /…/run/354-40a/project
+
+
+❯ Say hello
+
+● Done.
+
+✻ Brewed for 0s · done 4:57 PM
+
+❯ 把首页标题改短一点，再把按钮挪到右边
+  ，记得手机上也要看一眼，不要改别的地
+  方，谢谢
+
+● Done.
+
+✻ Sautéed for 0s · done 4:57 PM
+
+❯ zz-write a file
+
+● Write(hello.txt)
+  ⎿  Wrote 1 line to hello.txt
+      1 hello
+
+● Done.
+
+✻ Worked for 0s · done 4:57 PM
+
+❯ zz-bash
+
+  Ran 1 shell command
+
+● Done.
+
+✻ Baked for 0s · done 4:57 PM
+          ctrl+y to paste deleted text
+────────────────────────────────────────
+❯ esc to go back
+────────────────────────────────────────
+  ⏸ manual mode on
+@@@ typed-menu
+
+           Claude Code v2.1.354
+ ▐▛███▛█   Opus 5.6
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /…/run/354-40t/project
+
+▎ Auto mode is now Claude Code's default
+▎ permission mode.
+▎ Auto mode lets Claude handle
+▎ permission prompts automatically.
+▎ Claude checks each tool call for risky
+▎ actions and prompt injection before
+▎ executing, runs the ones it assesses
+▎ as lower-risk, and blocks the rest.
+▎ https://code.claude.com/docs/en/permis
+▎ sion-modes
+
+
+
+
+
+
+                 ctrl+g to edit in Vim
+────────────────────────────────────────
+❯ ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+    Rewind
+
+    Restore the code and/or
+  conversation to the point before…
+
+      hi
+      No code changes
+
+    ❯ (current)
+
+    ↑/↓ to navigate · enter to
+  continue · esc to cancel
+
+────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)
+@@@ typed-config
+
+           Claude Code v2.1.354
+ ▐▛███▛█   Opus 5.6
+▝▜██████▀  API Usage Billing
+ ▝▝   ▝▝   /…/run/354-40t/project
+
+▎ Auto mode is now Claude Code's default
+▎ permission mode.
+▎ Auto mode lets Claude handle
+▎ permission prompts automatically.
+▎ Claude checks each tool call for risky
+▎ actions and prompt injection before
+▎ executing, runs the ones it assesses
+▎ as lower-risk, and blocks the rest.
+▎ https://code.claude.com/docs/en/permis
+▎ sion-modes
+
+
+
+
+
+
+
+
+
+
+
+
+                 ctrl+g to edit in Vim
+────────────────────────────────────────
+❯   Settings  Status   Config   Usage
+  Stats
+
+    ❯ Auto-compact   on
+
+    ↓ to navigate · ↑ to switch tabs ·
+  esc to go back
+
+────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)
+@@@ c-rewind-empty
+
+
+
+
+
+✽ Cooking…
+                    ◐ medium · /effort
+────────────────────────────────────────
+❯          Claude Code v2.1.354
+ ▐▛███▛█───Opus─5.6─────────────────────
+▝▜██████▀l APIeUsage Billinginterrupt…
+ ▝▝   ▝▝   /…/run/354-40c/project
+
+  Switched back to the classic renderer
+
+
+────────────────────────────────────────
+  Rewind
+
+  Nothing to rewind to yet.
+
+  esc to cancel
+@@@ c-rewind-history
+❯ 你好
+
+● Done.
+
+✻ Crunched for 0s · done 4:57 PM
+
+❯ zz-write a file
+
+● Write(hello.txt)
+  ⎿  Wrote 1 line to hello.txt
+      1 hello
+
+● Done.
+
+✻ Brewed for 0s · done 4:57 PM
+
+────────────────────────────────────────
+  Rewind
+
+  Restore the code and/or conversation
+  to the point before…
+
+    你好
+    No code changes
+
+    zz-write a file
+    hello.txt +1
+
+  ❯ (current)
+
+
+
+  enter to continue · esc to cancel
+@@@ c-rewind-confirm
+✻ Crunched for 0s · done 4:57 PM
+
+❯ zz-write a file
+
+● Write(hello.txt)
+  ⎿  Wrote 1 line to hello.txt
+      1 hello
+
+● Done.
+
+✻ Brewed for 0s · done 4:57 PM
+
+────────────────────────────────────────
+  Rewind
+
+  Restore to the point before you sent
+  this message:
+
+  │ zz-write a file
+  │ (7s ago)
+
+  The conversation goes back to before
+  this message.
+  The code will be restored -1 in
+  hello.txt.
+
+  ❯ 1. Restore code and conversation
+    2. Restore conversation
+    3. Restore code
+    4. Summarize from here
+    5. Summarize up to here
+    6. Never mind
+
+  ⚠ Restored files go back whole,
+  losing later changes by anyone. Bash
+  changes to other files are not
+  undone.
+
+  enter to confirm · esc to go back
+@@@ c-config
+      1 hello
+
+● Done.
+
+✻ Brewed for 0s · done 4:57 PM
+
+❯ /config
+
+────────────────────────────────────────
+  Settings  Status   Config   Usage
+            Stats
+
+  ⌕ Search settings…
+
+  ❯ Auto-compact
+      on
+    Auto-compact window
+      auto (400k tokens) ›
+    Idle compaction
+      on
+    Continue automatically at usage
+    limit
+      on
+    Switch models when a message is
+    flagged
+      Switch automatically ›
+    Show tips
+      on
+    Reduce motion
+      off
+    Thinking mode
+      on
+    Session recap
+      on
+    Rewind code (checkpoints)
+      on
+    ↓ 30 more
+
+  ↑ to switch tabs · esc to go back
+@@@ c-status
+  Session kind:
+  interactive
+  Peer address:
+  uds:/tmp/cc-socks-30033/4781.sock
+  cwd:
+  /tmp/work/run/354-40c/project
+  Auth token:
+  none
+  API key:
+  ANTHROPIC_API_KEY
+  Anthropic base URL:
+  http://127.0.0.1:19102
+
+  Model:
+  Default (claude-opus-5-6)
+  Setting sources:
+  User settings
+  Managed settings (remote):
+  not fetched — not available with a
+  custom ANTHROPIC_BASE_URL
+  Organization policy:
+  not fetched with a custom
+  ANTHROPIC_BASE_URL
+  Auto mode server:
+  Disabled
+  Features:
+  some aren't available while CLAUDE_C
+  ODE_DISABLE_NONESSENTIAL_TRAFFIC is
+  set, such as /advisor,
+  /artifact-diagramming, /design,
+  /design-sync, /import,
+  /skill-doctor: https://code.claude.c
+  om/docs/en/env-vars
+
+  System diagnostics
+  ⚠ No write permissions for
+    auto-updates
+
+  ←/→ to switch · esc to close
+@@@ c-permissions
+❯ zz-write a file
+
+● Write(hello.txt)
+  ⎿  Wrote 1 line to hello.txt
+      1 hello
+
+● Done.
+
+✻ Brewed for 0s · done 4:57 PM
+
+❯ /config
+  ⎿  Config dialog dismissed
+
+❯ /model
+  ⎿  Kept model as Opus 5.6 (default)
+
+❯ /permissions
+
+────────────────────────────────────────
+  Permissions  Recently blocked
+               Allow   Ask   Deny
+               Auto mode   Workspace
+
+  Claude Code won't ask before using
+  allowed tools.
+
+  ⌕ type to search
+
+  ❯ Add a new rule…
+
+  / to search · esc to close
+@@@ c-model
+
+❯ zz-write a file
+
+● Write(hello.txt)
+  ⎿  Wrote 1 line to hello.txt
+      1 hello
+
+● Done.
+
+✻ Brewed for 0s · done 4:57 PM
+
+❯ /config
+  ⎿  Config dialog dismissed
+
+❯ /model
+
+────────────────────────────────────────
+  Select model
+  Your pick is the default for new
+  sessions. For other models, use
+  --model.
+
+  ❯ 1. Default           ✔  Use the
+       (recommended)        default
+                            model
+                            (currently
+                            Opus 5.6)
+    2. Opus                 Opus 5.6
+    3. Fable                Fable 5.2
+    4. Sonnet               Sonnet 5.6
+    5. Haiku                Haiku 5.5
+
+  $4/$20 per Mtok
+
+  ◐ Medium effort (default) ←/→ to
+  adjust
+
+  s to use this session only · enter
+  to save · esc to cancel
+@@@ c-resume
+
+❯ /model
+  ⎿  Kept model as Opus 5.6 (default)
+
+❯ /permissions
+  ⎿  Permissions dialog dismissed
+
+❯ /effort
+  ⎿  Cancelled
+
+❯ /memory
+  ⎿  Closed memory
+
+❯ /status
+  ⎿  Settings dialog dismissed
+
+❯ /resume
+
+────────────────────────────────────────
+  Resume session
+
+  ⌕ type to search
+    project
+
+  No sessions in this project yet
+
+  ctrl+a to show all projects · ctrl+b
+  to only show current branch · esc
+  to close

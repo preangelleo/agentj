@@ -107,7 +107,7 @@ class MacIntake(unittest.IsolatedAsyncioTestCase):
             accepted = {c.kwargs['cid'] for c in self.log.call_args_list if c.args[0] == 'msg_in'}
             self.assertEqual(accepted, {1, 2})
             self.assertEqual({cid for cid, m in self.sent if m['t'] == 'say_res' and m['ok']}, {1, 2})
-            self.assertEqual(len(self.h.agent.got), 2)
+            await self.until(lambda: len(self.h.agent.got) == 2)      # right behind the answers; the scan still waits
             await self.until(lambda: len(self.hints()) >= 2, 4)
             self.assertEqual(sorted(cid for cid, _ in self.hints()), [1, 2])
             self.assertTrue(all('下载' in hint and 'sample-project' not in hint for _, hint in self.hints()))

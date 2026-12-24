@@ -13,7 +13,7 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 import {startWebServer} from './serve.mjs';import {startFakeHost} from './fakehost.mjs';
 import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 const pw=guardPlaywright(createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright')),out=process.env.P459_PLATFORM_OUT||'reports/qa/p459/platforms';mkdirSync(out,{recursive:true});
-const web=await startWebServer(),fake=await startFakeHost(),b=await pw.chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});const results=[];
+const web=await startWebServer(),fake=await startFakeHost(),b=await pw.chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});const results=[];
 try{for(const device of ['android','desktop'])for(const scheme of ['light','dark']){
  const ctx=await b.newContext(device==='android'?{...pw.devices['Pixel 7'],deviceScaleFactor:1,colorScheme:scheme}:{viewport:{width:1280,height:900},colorScheme:scheme});
  const p=await ctx.newPage();let before=false;

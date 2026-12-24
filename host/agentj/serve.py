@@ -1,7 +1,7 @@
 
 from __future__ import annotations
 
-from . import mac_folders, resource_policy, restart_guard, secret_display_route
+from . import mac_folders, resource_policy, restart_guard
 
 import asyncio
 import contextlib
@@ -36,7 +36,7 @@ from . import clone_guard
 from . import terminal as term_mod
 from . import cmdrun, compose, history, hsearch, humane, inbox, menu, uploads, preferences, proxy, provenance, queue_drop
 from . import receipts as receipts_mod
-from . import meeting, msg_stage
+from . import meeting, msg_stage, say_path
 from . import diskq
 from . import approval_policy, budget as budget_mod, interrupts as interrupts_mod, privacy   # 0269-w3-policy E1 / E3 / E4
 from .background_done import chain_turn as _chain_turn   # E2
@@ -176,7 +176,7 @@ HIST_READY = 50                             # turns a p33 device gets on ready (
 SWEEP_EVERY = 60
 RETAIN_EVERY = 86_400
 VOICE_EVERY = 900          # #0304: expired voice originals go within 15 min of their retention
-P33_ONLY = ("web_preview_attest", "card_receipt", "say", "say_cancel", "say_sync", "cmd_cancel", "queue_drop", "blob_open", "blob_chunk", "blob_end", "blob_drop", "hist_get", "menu_get", "model_set",
+P33_ONLY = ("web_preview_attest", "card_receipt", "say", "say_time", "say_cancel", "say_sync", "cmd_cancel", "queue_drop", "blob_open", "blob_chunk", "blob_end", "blob_drop", "hist_get", "menu_get", "model_set",
             "q_answer", "tts_get", "pref_set", "directory_defaults_revoke", "notice_read", "media_get", "provider_get", "provider_key", "asr_install", "models_get", "ark_plan_get", "ping",
             "tg_fwd", "wx_fwd", "turn_wait", "res_watch", "busy_get",
             "mail_get", "mail_set", "mail_key", "mail_test", "mail_check",
@@ -284,6 +284,7 @@ class Session:
     ask_receipt: bool = False
     special_receipt: bool = False
     bprof1: bool = False            # the remote can display and answer the dedicated profile card
+    card_form: bool = False         # draws every field of a reply's form (reply_cards.CAP)
     login_qr_cli: bool = False      # the renderer shows the CLI destination warning
     question_probes: dict[str, tuple] = field(default_factory=dict)
 
@@ -311,9 +312,7 @@ def _cfg_patch(old: dict, new: dict) -> tuple[dict, dict]:
     return {k: (k in nf, nf.get(k)) for k in keys}, {k: (k in of, of.get(k)) for k in keys}
 
 
-_CFG_NAMES = {"agent.isolation": ("沙箱隔离", "sandbox"), "agent.allow_docker": ("允许 Docker", "Docker"),
-              "agent.approvals": ("审批方式", "approvals"), "agent.session_mode": ("会话模式", "session"),
-              "agent.working_root": ("工作文件夹", "work folder"), "agent.high_risk_warnings": ("高危提醒", "warnings")}
+_CFG_NAMES = {"agent.isolation": ("沙箱隔离", "sandbox"), "agent.allow_docker": ("允许 Docker", "Docker")}
 _CFG_EFFECT = {("agent.isolation", False): ("关掉后 Agent 能读写 Agent J 自己的配对与审批数据", "Off: the Agent can read and write Agent J's own pairing and approval data"),
                ("agent.allow_docker", True): ("打开后 Agent 能运行 Docker 容器", "On: the Agent can run Docker containers")}
 
@@ -363,10 +362,6 @@ def _cfg_apply(doc: dict, patch: dict) -> dict:
             if isinstance(parent, dict):
                 parent.pop(leaf, None)
     return out
-
-
-def _superseded(f) -> bool:
-    return f is not None and f.done() and not f.cancelled() and f.exception() is None and f.result() == "superseded"
 
 
 def _cfg_security(key: str) -> bool:
@@ -519,19 +514,6 @@ def _done_why(reason, decision, a=None) -> dict:
     return {"why": w} if w else {}
 
 
-def _timeout_text(lang, secs: int, pk_fail: bool = False) -> str:
-
-    if pk_fail:
-        return pick(lang, f"手机上 {secs} 秒内没有批准：默认拒绝。主人点了同意，但这台遥控器的通行密钥没通过。可以再发起一次；"
-                          "或请主人在手机上「设置 → Agent 与遥控器 → 本机 Face ID / 指纹」先设好。",
-                    f"Not approved on the phone within {secs} s: denied. The owner tapped allow but this remote's passkey "
-                    "check failed. You can ask again, or ask the owner to set up 'Settings → Agent & remotes → Face ID / fingerprint on this device' first.")
-    return pick(lang, f"手机上 {secs} 秒内没有批准：默认拒绝（主人可能没看到，或这台遥控器的通行密钥还没准备好）。"
-                      "可以再发起一次；或请主人在手机上「设置 → Agent 与遥控器 → 本机 Face ID / 指纹」先设好。",
-                f"Not approved on the phone within {secs} s: denied (the owner may not have seen it, or this remote's passkey "
-                "is not set up yet). You can ask again, or ask the owner to set up 'Settings → Agent & remotes → Face ID / fingerprint on this device' first.")
-
-
 def card_lang(lang) -> str:
     return "en" if str(lang or "").lower().startswith("en") else "zh"
 
@@ -559,15 +541,16 @@ def approval_summary(tool, tool_input, verdict, lang="zh", *, workdir=None):
 
 
 
-async def _rcpt_recv(host, device: str, sid: str) -> None:
-
+async def _rcpt_recv(host, device: str, sid: str) -> bool:
+    """False = the line is not on the disk."""
     rc = getattr(host, "receipts", None)
     if rc is None:
-        return
+        return True
     try:
-        await rc.persist(device, sid, "recv")
+        return await rc.persist(device, sid, "recv") is not False
     except Exception:  # noqa: BLE001
         host.st.log("say_receipts", result="write_failed")
+        return False
 
 
 def _rcpt(host, device, sid, state: str, turn: int | None = None, *, reply_page=None, notice_only=False) -> None:
@@ -866,6 +849,8 @@ class Host:
         self.upg: dict | None = None
         from . import busy as busy_mod
         self.busy = busy_mod.Board(st.root, on_change=self.busy_changed, verify_sources=True)
+        self.busy.asking = lambda: {k for k, q in list(self.questions.items()) if not q.fut.done()}
+        self.busy.lang = lambda: self.lang
         self.busy.remote_aliases = lambda: preferences.get(self.preferences, "ui.remote_servers", [])
         from . import native_owner_launch
         self.busy.trusted = lambda: native_owner_launch.board_trusted(self.agent)
@@ -1016,6 +1001,9 @@ class Host:
         if obj.get("t") in ("hist_page", "hist_turn"):
             from . import shared_report_history
             obj = await shared_report_history.message(getattr(self, "agent", None), obj)
+        if obj.get("t") in ("hist_page", "hist_turn", "msg"):
+            from . import reply_cards
+            obj = reply_cards.project(obj, "en" if getattr(self, "lang", "zh") == "en" else "zh", getattr(s, "card_form", False))
         obj = public_message(obj)
         from . import display_privacy
         if isinstance(obj, dict) and obj.get("t") in display_privacy.DISPLAY_MESSAGES:
@@ -1431,13 +1419,17 @@ class Host:
         if len(f) < 5:
             return
         cid = int.from_bytes(f[1:5], "big")
+        say_path.ARRIVED.set(time.monotonic())      # this task's own context
         tails = self.__dict__.setdefault("_relay_frame_tasks", {})
-        key = cid if kind == "q" else (cid, kind)
-        me, previous = asyncio.current_task(), tails.get(key)
+        key = lane_key = cid if kind == "q" else (cid, kind)
+        if kind == "u" and entry[2]["t"] == "answer":
+            key += (entry[2].get("id"),)            # may wait for the ledger: never hold up a stop
+        me = asyncio.current_task()
+        previous = {t for t in (tails.get(key), tails.get(lane_key)) if t is not None and not t.done()}
         tails[key] = me
         try:
-            if previous is not None and not previous.done():
-                await asyncio.wait({previous})      # a failed or cancelled earlier frame never stops the later ones
+            if previous:
+                await asyncio.wait(previous)        # a failed or cancelled earlier frame never stops the later ones
             if lane is not None:
                 lane["waiting"].pop(me, None)       # started: from here on it is never dropped by a backlog refusal
             if entry is None or entry[0] == "raw":
@@ -1456,6 +1448,8 @@ class Host:
                 if isinstance(r, str) and _RID.fullmatch(r):
                     await self.send_app(s, {"t": "ctl_res", "r": r, "action": "resume", "ok": False, "why": "superseded"})
             else:
+                if kind == "q":                     # a stop or an approval waits for no disk
+                    await say_path.before(self, entry[1], entry[2]["t"])
                 await Host._app_entry(self, entry[1], entry[2])
         finally:
             if tails.get(key) is me:
@@ -1598,7 +1592,8 @@ class Host:
         except ValueError:
             info = {}
         sk = _sign_key(info) if isinstance(info, dict) else b""
-        if sk and self.st.set_sign_key_if_absent(hs.rs, sk):   # a device paired before L1 registers its approval key once
+        if (sk and not (self.st.devices().get(wire.device_id(hs.rs)) or {}).get("sk")
+                and await asyncio.to_thread(self.st.set_sign_key_if_absent, hs.rs, sk)):   # a device paired before L1 registers its approval key once
             self.st.log("sign_key_added", device=wire.device_id(hs.rs))
         msg2 = hs.write_message(b"")
         s.send, s.recv, s.h = hs.split()
@@ -1631,6 +1626,7 @@ class Host:
             s.ask_receipt = s.card_receipt and "card_ask_receipt1" in caps[:16]
             s.special_receipt = s.card_receipt and "card_special_receipt1" in caps[:16]
             s.bprof1 = s.p33 and "bprof1" in caps[:16]
+            s.card_form = s.p33 and "cardform1" in caps[:16]      # reply_cards.CAP: draws every field of a reply's form
             s.login_qr_cli = s.p33 and "login_qr_cli" in caps[:16]
             s.rc = _reconnect_reason(obj.get("rc"))
             h = obj.get("hist")
@@ -2519,7 +2515,7 @@ class Host:
 
         if s.state != "ready" or not self.st.is_allowed(s.pub) or (not force and time.monotonic() - s.rt_at < 60):
             return
-        if self.st.set_ticket(s.pub, renewal.new_ticket()):
+        if await asyncio.to_thread(self.st.set_ticket, s.pub, renewal.new_ticket()):
             self.st.log("rt_issue", device=s.device)
             await self._rt_send(s)
 
@@ -2713,7 +2709,8 @@ class Host:
         if claimed:
             return True
         if cmd == "config_apply":
-            await self._ctl_config_from_agent(w, req.get("raw"))
+            async with self._ctl_config_base(req) as refusal:
+                await (self._ctl_send(w, refusal) if refusal else self._ctl_config_from_agent(w, req.get("raw")))
             return False
         if cmd == "agent_scope":              # 0372: an Agent's `agentj agent … --unfenced` / `--allow-docker`
             key, val = ctl_auth.SCOPE.get(ctl_auth.scope_word(req), (None, None))
@@ -2730,6 +2727,36 @@ class Host:
         self.emit("ctl_refused", cmd=cmd)
         await self._ctl_send(w, {"ok": False, "error": "claim_required"})
         return False
+
+    @contextlib.asynccontextmanager
+    async def _ctl_config_base(self, req: dict):
+        """A caller that may not open preferences.lock (a harness sandbox) sends `base`, the digest of the text it edited:
+        the host holds the lock for it. Yields None, or the refusal when that text is not the current one any more."""
+        if "base" not in req:                 # the caller holds the lock itself
+            yield None
+            return
+        import fcntl
+        fd = os.open(self.st.root / "preferences.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            refusal = {"ok": False, "key": "/", "code": "conflict", "error":
+                       "配置刚被改过或正在被改，这次没有写入。请重试这条命令。 / "
+                       "The configuration was just changed or is being changed; nothing was written. Retry this command."}
+            for _ in range(50):               # ≤ 5 s; never block the event loop on the file lock
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    await asyncio.sleep(0.1)
+                    continue
+                try:
+                    if preferences.digest((await asyncio.to_thread(preferences.read))[0]) == req["base"]:
+                        refusal = None
+                except (preferences.ConfigError, OSError) as e:
+                    refusal = e.result() if isinstance(e, preferences.ConfigError) else {
+                        "ok": False, "key": "/", "error": "configuration unreadable"}
+                break
+            yield refusal
+        finally:
+            os.close(fd)
 
     async def _ctl_config_from_agent(self, w: asyncio.StreamWriter, raw) -> None:
 
@@ -2776,10 +2803,9 @@ class Host:
             self.st.log("ctl_config_card_done", result="merged_ordinary" if res.get("ok") else "merged_ordinary_failed")
             return await self._ctl_send(w, res)
         self.st.log("ctl_config_card", keys=",".join(keys)[:200])
-        await self._ctl_send(w, self._cfg_pending_reply(keys))
-        self._cfg_card_start(patch, base, keys, view, issued)
+        await self._ctl_send(w, await self._cfg_outcome(self._cfg_card_start(patch, base, keys, view, issued)))
 
-    def _config_card(self, raw, candidate: dict, keys: list, old: dict) -> None:
+    def _config_card(self, raw, candidate: dict, keys: list, old: dict) -> dict | None:
 
         from . import ctl_auth
         pend = self.__dict__.setdefault("_cfg_cards", [])
@@ -2790,7 +2816,7 @@ class Host:
         if any(not issued.owner and getattr(c.get("issued"), "owner", False) and card_turn.live(self, c["issued"])
                for c in pend if set(c["patch"]) & set(patch)):
             self.st.log("ctl_config_card_kept", keys=",".join(sorted(patch))[:200])
-            return
+            return None
         for c in [c for c in pend if set(c["patch"]) & set(patch)]:
             if origin_key is not None and c.get("origin_key") == origin_key:
                 patch, base = {**c["patch"], **patch}, {**c["base"], **base}
@@ -2799,7 +2825,7 @@ class Host:
                 c["gone"].set_result("superseded")
             self.st.log("ctl_config_card_merged", keys=",".join(sorted(c["patch"]))[:200])
         view = _cfg_apply(old, patch)
-        self._cfg_card_start(patch, base, ctl_auth.security_changes(old, view) or keys, view, issued)
+        return self._cfg_card_start(patch, base, ctl_auth.security_changes(old, view) or keys, view, issued)
 
     def _cfg_origin_key(self, origin=None):
         from . import approval_review
@@ -2808,7 +2834,7 @@ class Host:
             return None
         return approval_review.digest({key:source.get(key) for key in ('session','root_message_id','message_id','channel','material_ref','task_record','chain')})
 
-    def _cfg_card_start(self, patch: dict, base: dict, keys: list, view: dict, issued=None) -> None:
+    def _cfg_card_start(self, patch: dict, base: dict, keys: list, view: dict, issued=None) -> dict:
         pend = self.__dict__.setdefault("_cfg_cards", [])
         shown = {k: preferences.get(view, k) for k in keys}    # the card's values; replay must land exactly these
         old_doc = copy.deepcopy(self.preferences)
@@ -2816,12 +2842,12 @@ class Host:
         origin = approval_review.snapshot(self) or {}
         issued = issued if type(issued) is card_turn.Issued else card_turn.capture(self, origin)
         me = {"patch": patch, "base": base, "keys": keys, "gone": asyncio.get_running_loop().create_future(),
-              "origin": copy.deepcopy(origin), "origin_key": self._cfg_origin_key(origin), "issued": issued}
+              "origin": copy.deepcopy(origin), "origin_key": self._cfg_origin_key(origin), "issued": issued, "receipt": {}}
         pend.append(me)
 
         async def card():
             try:
-                ans = await self.ask("agentj config", {"changes": shown}, gone=me["gone"], batch=False,
+                ans = await self.ask("agentj config", {"changes": shown}, gone=me["gone"], batch=False, _receipt=me["receipt"],
                                      _front=_cfg_front(keys, old_doc, shown, me["origin"], issued.owner), _issued=issued)
             finally:
                 if me in pend:
@@ -2833,7 +2859,7 @@ class Host:
             if ans.get("behavior") != "allow":
                 self.st.log("ctl_config_card_done", result="deny", why=None if self._online_approvers() else "无遥控器在线 / no remote online")
                 return
-            res = await self._cfg_replay(patch, base, shown)
+            res = me["result"] = await self._cfg_replay(patch, base, shown)
             if res.get("code") == "conflict":
                 self.st.log("ctl_config_card_done", result="stale", keys=",".join(res.get("keys") or [])[:200])
                 self.agent_notice("配置在等待批准期间已被改过，这次批准没有生效，请重新发起。 / The configuration changed while "
@@ -2845,17 +2871,33 @@ class Host:
         async def scoped_card():
             with approval_review.origin_scope(me["origin"]):
                 await card()
-        task = asyncio.ensure_future(scoped_card())
+        task = me["task"] = asyncio.ensure_future(scoped_card())
         self._ctl_bg = getattr(self, "_ctl_bg", set())
         self._ctl_bg.add(task)
         task.add_done_callback(self._ctl_bg.discard)
+        return me
+
+    async def _cfg_outcome(self, me: dict) -> dict:
+        """A card on the phone, or — none shown — what really happened."""
+        task, receipt = me["task"], me["receipt"]
+        for _ in range(50):
+            if task.done() or receipt.get("reason") == "pending":
+                break
+            await asyncio.sleep(.02)
+        if me["gone"].done() or receipt.get("approval_card_shown") is not False:
+            return self._cfg_pending_reply(me["keys"])
+        await asyncio.wait({task})
+        why = receipt.get("reason")
+        return me.get("result") or {
+            "ok": False, "key": me["keys"][0], "code": "not_approved",
+            "error": f"needs the owner's approval on a paired phone, but no card could be sent ({why}); nothing changed / "
+                     f"要主人在手机上批准，现在发不出卡片（{why}），没有改动"}
 
     @staticmethod
     def _cfg_pending_reply(keys: list) -> dict:
         return {"ok": False, "key": keys[0], "code": "owner_approval",
-                "error": "a security setting changed from inside an Agent needs the owner's approval: a card "
-                         "was sent to the paired phone; nothing changed yet (applied when the owner allows) / "
-                         "安全设置需要主人在手机上批准，已发卡片，批准后生效"}
+                "error": "needs the owner's approval: a card was sent to the paired phone; applied once allowed / "
+                         "要主人在手机上批准，已发卡片，批准后生效"}
 
     async def _cfg_replay(self, patch: dict, base: dict, shown: dict) -> dict:
 
@@ -3293,7 +3335,8 @@ class Host:
                     human = ctl_auth.refusal(pid, os.getpid(), self._agent_pids()) is None and ctl_auth.has_tty(pid)
                     await self._ctl_send(w, self.restart_harness("cli", human=human))
                 elif cmd == "config_apply":
-                    res = await self.apply_preferences(req.get("raw"), isolation_authorized=True)
+                    async with self._ctl_config_base(req) as refusal:
+                        res = refusal or await self.apply_preferences(req.get("raw"), isolation_authorized=True)
                     if req.get("isolation") is True and res.get("ok") and "isolation" not in res:
                         # 0311 (S-2): the value it already has → nothing was applied; the receipt is the running state
                         view = res["isolation"] = isolation.state(self)
@@ -3439,15 +3482,16 @@ class Host:
                     await self._ctl_send(w, {"ok": True})
                 elif cmd == "history_clear" and req.get("all") is True:     # `agentj history clear --all` (P33-C07)
                     n = self.hist.purge()
-                    self.hist_meta_all()
+                    self.hist_cleared()
                     await self._ctl_send(w, {"ok": True, "deleted": n, "epoch": self.hist.epoch})
                 elif cmd == "history_clear":        # `agentj history clear` while serve runs (§10.5): archive + new epoch
                     name = self.hist.reset("cli")
                     if name:
-                        self.hist_meta_all()
+                        self.hist_cleared()
                     self.st.log("history_clear", status="ok" if name else "empty")
                     await self._ctl_send(w, {"ok": True, "archived": bool(name), "epoch": self.hist.epoch})
                 elif cmd == "history_reload":       # `agentj history on|off` / `agentj config history …`
+                    await self.hist.durable()           # the old one's last lines are in the file the new one reads
                     self.hist = history.History(self.st)
                     if getattr(self, "recall", None):
                         self.recall.bind_history()
@@ -3486,8 +3530,19 @@ class Host:
 
     async def revoke(self, did: str) -> tuple[bool, int]:
 
-        removed = self.st.remove_device(did)
-        n = await self._drop_device(did, "revoked", removed)
+        listed = {did} & self.st.devices().keys()
+        cut = [c for c, s in list(self.sessions.items()) if s.device == did]
+        try:
+            with self.st.denied(listed):         # refused from here on; the file follows as fast as the disk lets it
+                for c in cut:
+                    self._detach(c)
+                removed = await asyncio.to_thread(self.st.remove_device, did)
+        except BaseException:
+            self.st._denied.pop(did, None)
+            for c in cut:                        # still paired: it connects again
+                self._bg(self._notify_close(c), "revoke_failed")
+            raise
+        n = await self._drop_device(did, "revoked", removed, cut=cut)
         if removed:
             await self.remotes.changed()
         return removed, n
@@ -3533,7 +3588,9 @@ class Host:
         with contextlib.suppress(Exception):
             peers.xfer.roster_tick()
 
-    async def _drop_device(self, did: str, why: str, removed: bool = True, moved: bool = False) -> int:
+    async def _drop_device(self, did: str, why: str, removed: bool = True, moved: bool = False,
+                           cut: list | tuple = ()) -> int:
+        """`cut`: its connections that are detached already and still have to be closed."""
         if removed:
             # Subscription lifecycle only; the existing pairing/authentication decision is unchanged.
             from .subscriptions import router
@@ -3548,6 +3605,7 @@ class Host:
         victims = [c for c, s in list(self.sessions.items()) if s.device == did]
         for c in victims:
             self._detach(c)
+        victims = [*cut, *victims]
         if getattr(self, "elevate", None) is not None:
             self.elevate.grants.drop_device(did, "unpaired")   # #116: its 10-minute admin approval ends with it
         if getattr(self, "term_desk", None) is not None:
@@ -4297,6 +4355,12 @@ class Host:
                       "needs": (["restart serve"] if restart else []) + (["reload"] if reload_keys else [])}
             if reload_keys:
                 result["reload"] = reload_keys
+            mode = preferences.get(candidate, "jev.mode", "")
+            if mode != preferences.get(old, "jev.mode", "") and (mode == "off" or mode.startswith("cheap")) \
+                    and self.__dict__.get("_approval_set_key") != "jev.mode":
+                result["applied"] = False
+                result["verify"]["detail"] = ("stored; the review stays on until confirmed in the phone's Settings → Safety / "
+                                              "已写入，但审核仍开着：要在手机 设置 → 安全 里确认")
             if new_choice is not None:
                 view = isolation.state(self)
                 result["isolation"] = view
@@ -4425,10 +4489,13 @@ class Host:
         sec = ctl_auth.security_changes(old, candidate) if changed else []
         if sec and not trusted:
             self.st.log("ctl_config_card", keys=",".join(sec)[:200])
-            self._config_card(raw, candidate, sec, old)
-            out["pending"] = sec
+            me = self._config_card(raw, candidate, sec, old)
+            res = await self._cfg_outcome(me) if me else self._cfg_pending_reply(sec)
+            if res.get("code") == "owner_approval":
+                out["pending"] = sec
         elif changed:
             res = await self.apply_preferences(raw, isolation_authorized=trusted)
+        if changed and not out["pending"]:
             if "isolation" in res:
                 out["isolation"] = res["isolation"]
             if not res.get("ok"):
@@ -4718,7 +4785,7 @@ class Host:
         if not name:
             return await res(False, why="bad_name")
         try:
-            ok = self.st.rename_device(s.device, name, via="phone")
+            ok = await asyncio.to_thread(self.st.rename_device, s.device, name, via="phone")
         except ValueError:
             return await res(False, why="bad_name")
         if not ok:
@@ -4785,8 +4852,9 @@ class Host:
         msg = self.busy.msg(self.st.agent_name())
         if self.wf.last:
             from .workflows import task_assignment
+            places = self.busy.places()
             for task in msg["tasks"]:
-                task.update(task_assignment(task, self.wf.last))
+                task.update(task_assignment({**task, **places.get(task["id"], {})}, self.wf.last))
         for task in msg["tasks"]:
             task.pop("cwd", None)   # local matching only; no absolute path on the list
         return msg
@@ -4807,7 +4875,7 @@ class Host:
 
     def _busy_changed_now(self) -> None:
         msg = self.busy_msg()
-        key = json.dumps([msg["tasks"], msg["by"], msg.get("load"), msg.get("cap"), msg.get("live_process_count"), msg.get("task_count"), msg.get("unknown_count")], ensure_ascii=False, sort_keys=True)
+        key = json.dumps([msg["tasks"], msg["by"], msg.get("load"), msg.get("cap"), msg.get("live_process_count"), msg.get("task_count"), msg.get("unknown_count"), msg.get("ended")], ensure_ascii=False, sort_keys=True)
         if key == self.busy_sent:
             return
         self.busy_sent = key
@@ -4826,6 +4894,14 @@ class Host:
                     failed = True
             await asyncio.sleep(2)
 
+    def _card_file(self, path: str) -> dict | None:
+        """A progress card's finished file → the same §13 item a reply's file gets (worker thread); None = no link."""
+        rec, why = self.media.check(media_mod.Ref(path, path, True), owner=True)
+        if why or not rec:
+            return None
+        self.media._persist(rec)
+        return self.media.register(rec, 0)
+
     async def busy_loop(self) -> None:
 
         from . import busy as busy_mod
@@ -4833,6 +4909,7 @@ class Host:
         while True:
             try:
                 await asyncio.to_thread(self.busy.refresh_outside, n % 5 == 0)
+                await asyncio.to_thread(self.busy.refresh_cards, self._card_file, self.st.log)
                 runner = getattr(self, "scheduler", None)
                 proc = getattr(runner, "proc", None) or getattr(getattr(runner, "runner", None), "proc", None)
                 for key, value in list(self.busy.mem.items()):
@@ -5209,7 +5286,9 @@ class Host:
 
     def _post(self, coro_fn, *args) -> None:
 
-        if self.post_q is not None:
+        if self.post_q is not None and say_path.is_say_frame(coro_fn, args):
+            say_path.post(self, coro_fn, args)    # never behind the text the Agent is writing right now
+        elif self.post_q is not None:
             self.post_q.put_nowait((coro_fn, args))
         else:                               # not inside run() (unit tests): send right away
             self._bg(coro_fn(*args), "post_now")
@@ -5253,6 +5332,15 @@ class Host:
     def hist_emit(self, turns: list[dict]) -> None:
         from .history_delivery import for_host
         for_host(self).enqueue(turns)
+
+    def orders_cleared(self) -> None:
+        """The conversation was cleared (or the clear undone): the orders queued in it end now, not at their next poll."""
+        if (book := getattr(self, "dispatch_registrations", None)) is not None:
+            book.cleared()
+
+    def hist_cleared(self) -> None:
+        self.orders_cleared()
+        self.hist_meta_all()
 
     def hist_meta_all(self) -> None:
         from .history_delivery import for_host
@@ -5706,22 +5794,6 @@ class Host:
             login_flow.mark(self, t["id"], login_flow.take_pending(self))  # an adapter's login failure notice
         return t["id"]
 
-    def channel_notice(self, text: str, card: dict, files=()) -> dict:
-        from .system_text import remote
-        from . import channel_card
-        text = remote(text)
-        self.turn_shown = True
-        self.emit("agent_notice", text=text)
-        e = self._remember("notice", text)
-        self._post(self._send_legacy, lambda s, e=e: self._render(e, s))
-        source = card["channel"]["source"]
-        t = self.hist_add({"k": {"mail": "email"}.get(source, source), "text": card.pop("_input", card["channel"]["text"]),
-                           "via": source, "name": card["channel"]["label"],
-                           "att": [{"name": name, "mime": "application/octet-stream", "bytes": 0, "kind": "file"}
-                                   for name in card["channel"].get("files", [])]}, "", "open", card=card)
-        self.channel_media(t, files)
-        return t
-
     def channel_media(self, t, files=()) -> asyncio.Task | None:
 
         from . import channel_card
@@ -5887,16 +5959,6 @@ class Host:
                 self._post(self._send_legacy, lambda s, e=e: self._render(e, s))
                 self.hist_add({"k": "sys", "text": ""}, note, "done")
             await asyncio.sleep(min(UPDATE_WAKE, 30))
-
-    async def _starters_line(self) -> str:
-
-        try:
-            from . import main_identity as _mi, starters
-            line = await asyncio.to_thread(starters.take_announcement, _mi.working_root(self.agent_cfg),
-                                           preferences.get(self.preferences, "appearance.language", "zh"))
-        except Exception:  # noqa: BLE001 — the notice goes out without it
-            return ""
-        return "\n\n" + line if line else ""
 
     async def upgraded_notice(self) -> None:
 
@@ -6073,7 +6135,7 @@ class Host:
             if value:
                 p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
                 p.touch()
-            else:
+            elif _present(p):
                 p.unlink(missing_ok=True)
         except OSError:
             pass
@@ -6120,7 +6182,7 @@ class Host:
                                   "failed" if getattr(self, "cur_failed", False) else "done")
             if row is not None:
                 try:
-                    latency.add(self.st, row)
+                    diskq.later("latency", lambda: latency.add(self.st, row))
                 except OSError:
                     self.st.log("latency_unavailable", reason="io")
 
@@ -6153,7 +6215,9 @@ class Host:
                 if getattr(self, "wait_note", None):
                     self.turn_wait_note(None)
                 if silent.needs_receipt(self.hist.get(self.cur_turn)):
-                    fields["text"] = silent.receipt(self.lang)
+                    from . import claude_steer
+                    fields["text"] = (silent.receipt(self.lang) if claude_steer.heard(self.agent, reply_send)
+                                      else humane.of(self, "steer.uncertain_claude"))
                     self.turn_text = True
                     Host._emit_reply(self, fields["text"])
             self.hist_update(self.cur_turn, end=end, **fields)
@@ -6176,7 +6240,10 @@ class Host:
         send = getattr(self.agent, 'cur_send', None)
         if getattr(send, 'official_notice_id', None):
             self.official_pending.pop(send.official_notice_id, None)
+        said, fine = self.hist.get(self.cur_turn), not halted and not self.cur_failed
         self.cur_turn, self.cur_failed, self._turn_send = None, False, None
+        from . import reply_cards
+        reply_cards.rewrite(self, said, reply_send, fine)
         for gid in list(self.grants):
             self.end_grant(gid, "turn_end")
         if self.turn_text:
@@ -6379,18 +6446,6 @@ class Host:
         self.emit("grant_end", id=gid, why=why)
         self._post(self._send_ready, lambda s: {"t": "grant_end", "id": gid, "why": why})
 
-    def _grant_for(self, tool: str, scope: tuple | None) -> Grant | None:
-        if scope is None or provenance.untrusted_turn(self.agent):
-            return None
-        for g in list(self.grants.values()):
-            if not self._grant_live(g):
-                self.end_grant(g.rid, "limit" if g.left <= 0 else ("expired" if time.monotonic() >= g.until
-                                                                    else "device_gone"))
-                continue
-            if g.tool == tool and danger.same_scope(g.scope, scope):
-                return g
-        return None
-
     def _approvers(self) -> list[str]:
         return [d for d, v in self.st.devices().items() if v.get("sk")]
 
@@ -6420,16 +6475,6 @@ class Host:
         source = approval_review.snapshot(self) or {}
         return (tool, isha, self.task_label, self.agent.kind if self.agent else "?", (self.agent_cfg or {}).get("dir"),
                 source.get("session"), source.get("root_message_id"))
-
-    def _parked_find(self, key: tuple):
-        return next((a for a in self.asks.values() if a.parked and not a.fut.done() and a.park_key == key), None)
-
-    def _parked_take(self, key: tuple, uv: bool = False) -> dict | None:
-        ok = self.__dict__.setdefault("_parked_ok", {})
-        rec = ok.pop(key, None)
-        if rec is None or time.monotonic() > rec["until"] or self.st.sign_key(rec["device"]) != rec["sk"] or uv and not rec.get("uv"):
-            return None
-        return rec
 
     def _park(self, a: Ask, base: dict, summary: str, key: tuple, unattended: str | None = None, why: str = "no_remote") -> dict:
         from . import list_approval
@@ -6532,36 +6577,6 @@ class Host:
                     from . import list_approval
                     list_approval.bind_resume(self,a,send,did,sk,sig)
                 self.agent.submit(send)
-
-    async def _parked_rewait(self, a: Ask, base: dict, gone, key: tuple, _receipt: dict | None = None) -> dict:
-
-        if getattr(a, "review_state", None) == "questioned":
-            return {"behavior": "deny", "message": "主人正在核查这张审批卡；请先解释，不要重试执行。 / The owner is reviewing this card; explain before retrying."}
-        if not self._online_approvers():
-            if type(_receipt) is dict:
-                _receipt.update(reason='offline', approval_card_shown=None)
-            approvals.record(self.st, **base, decision="deny", reason="offline")
-            self.st.log("ask_done", id=base["rid"], tool=a.tool, decision="deny", reason="offline")
-            return {"behavior": "deny", "message": approval_level.nobody_text(card_lang(self.lang), again=True)}
-        done, _ = await asyncio.wait({a.fut} | ({gone} if gone else set()), timeout=self.ask_ttl, return_when=asyncio.FIRST_COMPLETED)
-        await asyncio.sleep(0)                  # the done-callback (_park_settle) runs first
-        ok = self._parked_take(key)
-        if ok is not None:
-            approvals.record(self.st, **base, decision="allow", reason="parked", device=ok["device"], grant=ok["rid"],
-                             auto="parked")
-            self.st.log("ask_done", id=base["rid"], tool=a.tool, decision="allow", reason="parked", device=ok["device"])
-            self.activity("auto", id=base["rid"], tool=a.tool, summary=a.summary, by="parked", task=self.task_label)
-            return {"behavior": "allow", "updatedInput": a.tool_input}
-        approvals.record(self.st, **base, decision="deny", reason="parked_wait")
-        did = a.fut.done() and a.fut.result()[1]
-        if type(_receipt) is dict:
-            reason = ('device' if did and a.fut.result()[0] == 'deny' else
-                      'agent_gone' if gone is not None and gone.done() else
-                      'estop' if self.stopped() else 'serve_stop' if self.stopping.is_set() else
-                      'timeout' if not done else 'unknown')
-            _receipt.update(reason=reason, approval_card_shown=None)
-        msg = pick(self.lang, "用户在手机上拒绝了这个操作。", "The owner declined this on the phone.") if did else _timeout_text(self.lang, int(self.ask_ttl))
-        return {"behavior": "deny", "message": msg}
 
     def new_perm_env(self, background: str | None = None, *, cwd: str | None = None) -> dict:
 
@@ -6808,33 +6823,6 @@ class Host:
         return [policy_registry.tool_action(tool) or str(tool)[:64], sorted(v.cats),
                 sorted(set(getattr(v, "rules", None) or []))]
 
-    # Signed concrete plans never widen tool/input/class; roots, turn and expiration remain live checks.
-    def _task_grant_use(self, key, tool, isha, face, inp=None):
-        rec = self.__dict__.setdefault("task_grants", {}).get(key)
-        if rec is None:
-            return None
-        if (time.monotonic() > rec["until"] or (rec.get("scope") and time.time() >= json.loads(rec["scope"])["expires"]) or rec["left"] <= 0
-                or self.st.sign_key(rec["device"]) != rec["sk"] or self.stopped() or (self._task_id() if isinstance(key[0], str) else self.cur_turn) != key[0]):
-            self.task_grants.pop(key, None)
-            return None
-        if (tool, isha) not in rec["listed"] or (face and not rec["face"]):
-            return None
-        bindings = json.loads(rec["scope"]).get("object_bindings", {}) if rec.get("scope") else {}
-        expected = bindings.get(tool + ":" + isha)
-        if expected is not None:
-            try:
-                actual = bounded_plan.shell_seal(tool, inp, (self.agent_cfg or {}).get("dir"), self.__dict__.get("_plan_seal_key")) if inp is not None else None
-            except (ValueError, OSError):
-                actual = None
-            if actual != expected:
-                return None
-        step = (tool, isha)
-        if step in rec["used"]:
-            return None
-        rec["used"].add(step)
-        rec["left"] -= 1
-        return rec
-
     async def _answer_refused(self, s: Session, a: Ask, reason: str) -> None:
         self.st.log("answer_refused", id=a.rid, device=s.device, reason=reason)
         await self.send_app(s, {"t": "answer_refused", "id": a.rid, "why": reason, "ask": self._ask_msg(a, s)})
@@ -6879,6 +6867,11 @@ class Host:
             return "submit_failed"
         self.st.log("friend_main_turn", device=s.device, id=turn["id"])          # ids only
         return None
+
+    def _approval_ledger(self):
+        if self.__dict__.get("_approval_operation_once") is None:
+            self._approval_operation_once = bounded_plan.OperationOnce(self.st.root / "approval-operation-once.sqlite3")
+        return self._approval_operation_once
 
     async def _answer(self, s: Session, obj: dict, *, _held_channel=None) -> None:
         if _held_channel is None and getattr(self, "wechat", None) is not None and await self.wechat.answer(s, obj):
@@ -6973,11 +6966,8 @@ class Host:
             if a.review_state != "pending":
                 approval_trace.observe_answer(self, a, s, obj, "refused")
                 return await self._answer_refused(s, a, "stale_envelope")
-            source = a.envelope["source"]
-            from . import approval_special
-            if ok and (((source.get("verified") is not True or source.get("suspicious") is True) and not getattr(a, "list_model", False))
-                       or (a.require_passkey and approval_special.external_material(source))):
-                return await self._answer_refused(s, a, "unverified_trigger")
+            # vr-cloud-pickup-source-1224: the source is shown, never judged. The signature, UV, revision, one-use ledger
+            # and live-turn checks below decide.
         if set(obj) - allowed_fields:
             return await self._answer_refused(s, a, "approval_fields")
         if not sk or not approvals.verify(sk, sigb, self.channel, s.device, rid, decision, display_digest, scope, picks, task_scope=a.task_scope, approval_v=answer_v):
@@ -7060,12 +7050,11 @@ class Host:
         reserved_here, ledger = False, None
         try:
             if answer_v == 2 and ok and not getattr(a, "tg_plan_only", False):
-                from .bounded_plan import OperationOnce
-                ledger = self.__dict__.get("_approval_operation_once")
-                if ledger is None:
-                    ledger = self._approval_operation_once = OperationOnce(self.st.root / "approval-operation-once.sqlite3")
+                ledger = self._approval_ledger()
                 try:
                     reserved = await asyncio.to_thread(ledger.reserve, a.operation_once_key, a.rid)
+                except bounded_plan.LedgerBusy as e:      # this tap only: the card stays open
+                    return await refuse_verified(str(e))
                 except (ValueError, OSError):
                     return await refuse_verified("operation_ledger_unavailable")
                 if not reserved:
@@ -7095,12 +7084,8 @@ class Host:
             a.answer_v, a.answer_digest = answer_v, display_digest
             if hasattr(a, "envelope") and not ok:
                 if answer_v == 2:
-                    from .bounded_plan import OperationOnce
-                    ledger = self.__dict__.get("_approval_operation_once")
-                    if ledger is None:
-                        ledger = self._approval_operation_once = OperationOnce(self.st.root / "approval-operation-once.sqlite3")
                     try:
-                        await asyncio.to_thread(ledger.finish,a.operation_once_key,a.rid,'denied')
+                        await asyncio.to_thread(self._approval_ledger().finish,a.operation_once_key,a.rid,'denied')
                     except (ValueError, OSError):
                         return await refuse_verified('operation_ledger_unavailable')
                     if a.fut.done() or (getattr(a, 'list_model', False) and list_approval.waiter_unavailable(a)):
@@ -7350,6 +7335,8 @@ class Host:
         busy = False
         if self.agent:
             busy = await self.agent.halt(clear_queue=True)
+        from . import claude_steer
+        marked = claude_steer.stop_noted(self, rec.get("unmarked"))
         from .core import enabled as core_enabled
         if core_enabled():
             from .core.order_host import pause_all
@@ -7368,7 +7355,7 @@ class Host:
         m = self._estop_msg()
         self._post(self._send_ready, lambda s: m)
         note = "已急停（" + name + "）：" + ("正在进行的一轮已中断；" if busy else "") + ("正在跑的定时任务已中断；" if ran else "") + \
-            "待批准的全部拒绝，批量授权已收回，定时任务暂停。恢复之前 Agent J 不接新消息。"
+            "待批准的全部拒绝，批量授权已收回，定时任务暂停。恢复之前 Agent J 不接新消息。" + ("" if marked else humane.of(self, "steer.unmarked"))
         e = self._remember("notice", note)
         self._post(self._send_legacy, lambda s, e=e: self._render(e, s))
         self.hist_add({"k": "sys", "text": ""}, note, "done")
@@ -8079,7 +8066,7 @@ class Host:
         self.desktop_turn = None
         self.__dict__.pop("_desktop_silent_reply", None)
         self.__dict__.pop("_desktop_owner_reply", None)
-        self.hist_meta_all()
+        self.hist_cleared()
         ok = not before or bool(archived)
         if not ok:
             self.agent_notice(pick(self.lang, "桌面已清空，但手机历史归档失败；请检查本机磁盘。", "Desktop cleared, but phone history archive failed; check local disk."))
@@ -8102,11 +8089,12 @@ class Host:
             self.__dict__.pop("_touched_paths", None)
             if self.hist.reset("clear"):
                 self.hist_meta_all()
+            self.orders_cleared()              # the conversation is gone, also when its history could not be archived
             return self.cmd_card(cmd.name, res, cmd.by)
         if cmd.name == "undo_clear" and res.kind == "ok":
             self.hist_update(cmd.turn, text=wire.well_formed(res.text), end="done")
             if self.hist.undo_reset():
-                self.hist_meta_all()
+                self.hist_cleared()
             return self.cmd_card(cmd.name, res, cmd.by)
         self.cmd_card(cmd.name, res, cmd.by, cmd.turn)
 
@@ -8115,6 +8103,9 @@ class Host:
         if getattr(item, "steering", False):      # st_oxUoy: drain settles it
             item.drop_after_steer = True
             return
+        if (insert := getattr(item, "adopted", None)) is not None:      # already in Claude Code: refused there (stop) or unconfirmed
+            from . import claude_steer
+            return claude_steer.cancel(self.agent, insert) if why == "stopped" else claude_steer.doubt(self.agent, insert)
         msg_stage.end(self, item, "cancelled")
         if getattr(item, "goal_step", None):
             self.goals.steps.dropped(item)
@@ -8134,6 +8125,11 @@ class Host:
             if item.prep is not None and not item.prep.done():
                 item.prep.cancel()
             self.hist_update(item.turn, end="stopped")
+            if item.device == "attachment-retry":
+                self.st.log("media_page_dropped", id=item.origin["id"],
+                            reason="stop_pressed" if why == "stopped" else "queue_removed")
+            from . import reply_cards
+            reply_cards.reopen(self, item.turn)
             self._post(self._send_device, item.device, {"t": "say_state", "sid": item.sid, "s": "cancelled", "why": why})
         elif isinstance(item, agents.Cmd):
             item.cancelled = True
@@ -8181,7 +8177,7 @@ class Host:
         """0390 (st_XSyV): while the main Agent is failing, a paired owner phone's switch command is the host's — answered
         here within seconds and carried out by the same gated job as `agentj agent switch`. → the card's turn = handled, else None.
         The one gate for every owner-text entry (`msg`, the page's `say`): a copy would drift."""
-        from . import switch_harness as sw, switch_quick
+        from . import switch_harness as sw, switch_quick, switch_report
         q = switch_quick.parse(text)
         if q is None or not self.main_failing():
             return None
@@ -8227,7 +8223,7 @@ class Host:
                 pass
             finally:
                 with contextlib.suppress(Exception):
-                    if not jobs:
+                    if not jobs and not (stop and switch_report.bound(self, turn)):    # bound but not returned yet: launched all the same
                         done(slash.Result(sw._say(r, self.lang), "ok" if r.get("ok") else "info" if r.get("pending") else "error"))
                     elif not stop:         # 0391: the job's receipt ends this card (switch_report); stopping → the next serve's start
                         switch_quick.follow(self, jobs[0], r, turn, by)
@@ -8579,7 +8575,7 @@ class Host:
             caps.append("wxbound")
         if getattr(self, "telegram", None) is not None and getattr(self.telegram, 'status_view', lambda: {})().get('enrolled'):
             caps.append("tgbound")
-        caps.extend(("use1", "form1"))
+        caps.extend(("use1", "form1", "cardform1"))
         caps.append("busyget")
         caps.append("contacts")
         caps.append(hsearch.CAP)
@@ -8660,6 +8656,7 @@ class Host:
             failed("not_ready")
             return await self.send_app(s, {"t":"tts_end","r":r,"ok":False,"why":"not_ready"})
         self.tts_busy=True
+        rewritten = {}     # {"text": the spoken script}, once there is one: the phone's own voice reads it if this audio fails
         from copy import deepcopy
         prefs = deepcopy(self.preferences)
         source = deepcopy(getattr(self, 'agent_cfg', None))
@@ -8682,6 +8679,8 @@ class Host:
                     route = shared_tts.selected_route(self)
                     script = await asyncio.to_thread(shared_tts.reply_script, self.st, text, prefs, route, source=source)
                     text = script["text"]
+                    if script.get("spoken"):
+                        rewritten = {"text": text[:8000]}
                 if self.sessions.get(s.cid) is not s or not self.st.is_allowed(s.pub):
                     return
                 if command:
@@ -8702,6 +8701,8 @@ class Host:
                     t0=_time.monotonic()
                     sc=await asyncio.to_thread(spoken.script,self.st,text,prefs,(source or {}).get("kind"))
                     sc={**sc,"text":await asyncio.to_thread(display_privacy.text,self,sc["text"])}
+                    if sc.get("spoken"):
+                        rewritten = {"text": sc["text"][:8000]}
                     complete_text = voice.synthesis_text(sc["text"][:4000], prefs)
                     audio=await asyncio.to_thread(voice.synthesize,sc["text"][:4000],prefs,source=source)
                     self.tts_cache=(cache_key,audio,complete_text)
@@ -8719,13 +8720,14 @@ class Host:
                     return
             if self.sessions.get(s.cid) is not s or not self.st.is_allowed(s.pub):
                 return
-            if not await self.send_app(s,{"t":"tts_end","r":r,"ok":True,"bytes":len(audio),"mime":"audio/wav"}):
+            if not await self.send_app(s,{"t":"tts_end","r":r,"ok":True,"bytes":len(audio),"mime":"audio/wav",**rewritten}):
                 failed("network")
         except Exception as exc:
             error=voice.speech_error(exc)
             failed(error.why, error)
             if self.sessions.get(s.cid) is s and self.st.is_allowed(s.pub):
-                await self.send_app(s, {"t":"tts_end","r":r,"ok":False,"why":error.why})
+                await self.send_app(s, {"t":"tts_end","r":r,"ok":False,"why":error.why,
+                                        **({} if error.why == "unsafe_text" else rewritten)})
         finally:
             self.tts_busy=False
 
@@ -9262,10 +9264,22 @@ class Host:
                 self.hist_update(send.turn, end="stopped", card={"withdrawn": True})
                 if getattr(send, "form_id", None):
                     self.forms.reopen(send.form_id)
+                from . import reply_cards
+                reply_cards.reopen(self, send.turn)
                 self.st.log("say_cancel", cid=s.cid, device=s.device, result=r)
-                self._post(self._send_device, s.device, {"t": "say_state", "sid": sid, "s": "cancelled"})
+
+                async def answer():        # once it is on the disk: a crash now must not run a message its phone was told is gone
+                    if getattr(self, "receipts", None) is not None and self.receipts.used(s.device, sid):
+                        await self.receipts.persist(s.device, sid, "done")
+                    self._post(self._send_device, s.device, {"t": "say_state", "sid": sid, "s": "cancelled"})
+                    await self.send_app(s, {"t": "say_cancel_res", "sid": sid, "r": r})
+                said = self._bg(answer(), "say_cancelled")
+                await asyncio.wait({said}, timeout=say_path.CANCEL_WAIT)     # a busy disk does not hold this phone's next frame
+                return
             await self.send_app(s, {"t": "say_cancel_res", "sid": sid, "r": r})
             return
+        if t == "say_time":
+            return say_path.phone_time(self, s, obj)
         if t == "say_sync":
             sids = obj.get("sids")
             if not isinstance(sids, list):
@@ -9302,16 +9316,16 @@ class Host:
         if t == "hist_read":
             if self.sessions.get(s.cid) is not s or s.state != "ready" or not self.st.is_allowed(s.pub):
                 return
+            # A phone reads while the Agent works: its next `say` never waits for this write.
+            epoch, tid = obj.get("epoch"), obj.get("id")
             try:
-                changed = self.readmark.see(self.hist, obj.get("epoch"), obj.get("id"))
+                saved = diskq.later("hist_read", lambda: self.readmark.see(self.hist, epoch, tid))
             except OSError:
                 self.st.log("hist_read_failed", device=s.device)
                 return
-            if changed:
-                self.st.log("hist_read", device=s.device, epoch=self.hist.epoch, read=self.readmark.value(self.hist))
-                self._post(self._send_p33, lambda s: {"t": "hist_read", "epoch": self.hist.epoch, "read": self.readmark.value(self.hist)})
-            else:
-                await self.send_app(s, {"t": "hist_read", "epoch": self.hist.epoch, "read": self.readmark.value(self.hist)})
+            if saved.done():
+                return await self._hist_read(s, saved)
+            self._bg(self._hist_read(s, saved), "hist_read")
             return
         if t == "hist_get":
             r = obj.get("r")
@@ -9465,19 +9479,8 @@ class Host:
             return self._question_receipt(s, obj)
 
     # ------------------------------------------------------------ say (§10.2)
-    async def _accept(self, s: Session, text: str, sid: str | None, blobs: list | None = None, quote: dict | None = None,
-                      quote_text: str | None = None, agent_text: str | None = None, extra_src: dict | None = None,
-                      held_page: dict | None = None, held_guard=None) -> compose.Send | None:
-
-        blobs = blobs or []
-        _hb_touch(self)
-        await self._setup_round_trip(s)
-        self.emit("msg", device=s.device, name=s.name, text=clean(text, wire.MAX_TEXT_P33))
-        self.st.log("msg_in", cid=s.cid, device=s.device)
-        entry = self._remember("device", text, device=s.device, name=s.name)
-        for o in list(self.sessions.values()):     # other older phones see what was said; the sender already shows it
-            if o is not s and o.state == "ready" and not o.p33 and self.st.is_allowed(o.pub):
-                await self.send_app(o, self._render(entry, o))
+    @staticmethod
+    def _say_src(s: Session, text: str, blobs: list, quote: dict | None = None, extra_src: dict | None = None) -> dict:
         src = {"k": "phone", "dev": s.device, "name": (s.name or s.device)[:64], "text": text}
         if getattr(s,"source_kind",None)=="telegram":
             src["k"]="telegram"
@@ -9501,14 +9504,35 @@ class Host:
         src.update(source_kind=origin["kind"], source_role=origin["role"])
         if origin["kind"] == "telegram" and origin.get("owner_id") is True:
             src["owner_id"] = True      # display only: a group page the owner wrote; its authority stays the group's
-        turn = held_page or self.hist_add(src, "", "open" if self.agent else "done", card={"queued": True} if self.agent else None)
+        return src
+
+    async def _accept(self, s: Session, text: str, sid: str | None, blobs: list | None = None, quote: dict | None = None,
+                      quote_text: str | None = None, agent_text: str | None = None, extra_src: dict | None = None,
+                      held_page: dict | None = None, held_guard=None, held_once: bool = True,
+                      recorded: tuple | None = None) -> compose.Send | None:
+        """`recorded` = (send, page) from say_path.record: the phone already heard ok, the rest of the acceptance follows."""
+        blobs = blobs or []
+        _hb_touch(self)
+        await self._setup_round_trip(s)
+        self.emit("msg", device=s.device, name=s.name, text=clean(text, wire.MAX_TEXT_P33))
+        if not recorded:
+            self.st.log("msg_in", cid=s.cid, device=s.device)
+        entry = self._remember("device", text, device=s.device, name=s.name)
+        for o in list(self.sessions.values()):     # other older phones see what was said; the sender already shows it
+            if o is not s and o.state == "ready" and not o.p33 and self.st.is_allowed(o.pub):
+                await self.send_app(o, self._render(entry, o))
+        origin = provenance.normalize(getattr(s, "provenance", None))
+        src = None if held_page or recorded else Host._say_src(s, text, blobs, quote, extra_src)
+        turn = held_page or (recorded and recorded[1]) or self.hist_add(src, "", "open" if self.agent else "done", card={"queued": True} if self.agent else None)
         from .report_actions import phone_source
         from .completion_recovery import notice_soon
         if phone_source(self, s) is not None:
             notice_soon(self)          # vr-input-stuck-1216: bookkeeping after, never before, say_res
         if not self.agent:
             return None
-        if held_page is None:
+        if recorded:
+            send = recorded[0]
+        elif held_page is None:
             send = compose.Send(s.device, sid or secrets.token_urlsafe(16), turn["id"], blobs=blobs, by=s.name or s.device)
         else:
             send = self.sends.get(s.device, sid)
@@ -9533,10 +9557,12 @@ class Host:
         from . import approval_context
         send.approval_origin = approval_context.remember(self, turn, getattr(s, "provenance", None))
         send.verified_mail_notice = getattr(s, "verified_mail_notice", False) is True
-        send.onboarding_note = (self.speaker_note(s) if getattr(s, "source_kind", None) != "telegram" else "") + self.onboarding_note()
+        # the notes and meeting words lock and write small files: in a thread, a busy disk must not stop the loop
+        send.onboarding_note = ((self.speaker_note(s) if getattr(s, "source_kind", None) != "telegram" else "")
+                                + await diskq.run("notes", self.onboarding_note))
         if not slash.parse(text) and provenance.is_owner(getattr(s, "provenance", None)):
             send.onboarding_note += await self.key_import_note()
-        send.onboarding_note += self.skill_turn_note(s, text)
+        send.onboarding_note += await diskq.run("notes", lambda: self.skill_turn_note(s, text))
         gc = slash.parse(text) if not blobs and agent_text is None else None
         from . import goal_steps
         goal_words = goal_steps.request_words(text, gc) if not blobs and agent_text is None else None
@@ -9567,7 +9593,7 @@ class Host:
                   "voice": getattr(b, "voice", "")} for b in blobs]
         voice = [f for f in files if f["voice"] or (f["origin"] == "recording" and f["mime"].startswith("audio/"))]
         if agent_text is None:
-            text = self._meeting_text(s, text, bool(voice))
+            text = await asyncio.to_thread(self._meeting_text, s, text, bool(voice))
         if agent_text is not None:
             send.text = agent_text
         elif not files and (native := slash.parse(text)) and self.native_route(native[0]) == "run" and not self.agent.passthrough(native[0]):
@@ -9577,7 +9603,7 @@ class Host:
             send.prep = asyncio.create_task(self._prep_say(send, text, files, voice, quote_text))
         else:
             send.text = compose.render(text, files, self.lang, quote_text, native=self.native_text) + send.onboarding_note
-        if held_page is None:
+        if held_page is None and not recorded:
             self.sends.add(send)
         self.turn_by = s.name or s.device
         self.quota_resume.owner_spoke("main")
@@ -9589,8 +9615,9 @@ class Host:
             if not held_guard():
                 send.state = "cancelled"
                 return None
-            send.delivery_allowed = held_guard
-            send.recovery_checkpoint = True
+            if held_once:
+                send.delivery_allowed = held_guard
+                send.recovery_checkpoint = getattr(send, "delivery_prepare", None) is None    # a submitted form queues like any message
         elif sid is not None and agent_text is None:  # ordinary say, excluding terminal bang with an independent sid
             from . import upgrade_messages
             _rcpt(self, s.device, sid, "recv", send.turn,
@@ -9622,11 +9649,22 @@ class Host:
             return text
 
     async def on_say(self, s: Session, obj: dict) -> None:
+        """A relay frame is done once the record is under way: neither the disk nor what the Agent still needs (`_admit_say`'s
+        task) holds this phone's next message. Any other caller waits for all of it."""
+        rest = None
         self._phone_say_admissions = getattr(self, "_phone_say_admissions", 0) + 1
-        try:
-            return await self._admit_say(s, obj)
-        finally:
+
+        def ended(_=None):
             self._phone_say_admissions -= 1
+        try:
+            rest = await self._admit_say(s, obj)
+        finally:
+            if rest is None:
+                ended()
+            else:
+                rest.add_done_callback(ended)
+        if rest is not None and say_path.ARRIVED.get() is None:
+            await asyncio.wait({rest})
 
     async def _say_recv(self, s: Session, sid: str) -> None:
         """vr-0323: `say_state recv` (sid only) to the paired phone; posted before the P313 receipt fsync, page waits longer."""
@@ -9637,7 +9675,7 @@ class Host:
         except Exception as e:  # noqa: BLE001 — a lost receipt costs nothing; the say goes on
             bg.swallowed(self.st.log, "post_failed", e, why="say_recv")
 
-    async def _admit_say(self, s: Session, obj: dict) -> None:
+    async def _admit_say(self, s: Session, obj: dict) -> asyncio.Task | None:
         started = time.monotonic()
         sid = obj.get("sid")
         if not wire.is_id22(sid):
@@ -9645,7 +9683,8 @@ class Host:
 
         async def res(**kw):
             await self.send_app(s, {"t": "say_res", "sid": sid, **kw})
-        if obj.get("form") is not None and not self._paired_live(s):
+        card = obj.get("card")                # vr-cloud-form-submit-1224 (§29.4): a form / chooser of a reply was submitted
+        if (obj.get("form") is not None or card is not None) and not self._paired_live(s):
             return await res(ok=False, why="not_paired")
         text, att, reply_to, excerpt = obj.get("text"), obj.get("att"), obj.get("reply_to"), obj.get("excerpt")
         more = obj.get("quote_more")
@@ -9666,6 +9705,11 @@ class Host:
         if not text.strip() and not att:
             return await res(ok=False, why="shape")
         rc = getattr(self, "receipts", None)
+        recording = self.__dict__.setdefault("_say_recording", {})
+        if (first := recording.get((s.device, sid))) is not None:      # the page takes `dup` for "it arrived": only once it is recorded
+            await asyncio.wait({first})
+            if first.result() is not True:
+                return await res(ok=False, why="other")
         if self.sends.used(s.device, sid) or (rc is not None and rc.used(s.device, sid)):
             return await res(ok=False, why="dup")
         if self.sends.full(s.device):       # 16 of this device's sends still wait: refuse, never evict one (P33-C03)
@@ -9678,6 +9722,7 @@ class Host:
                    or hc[0] == "recover-background" or hc[0] == "goal" and goal_mod.host_cmd(hc[1])):
             self.sends.add(compose.Send(s.device, sid, 0, state="delivered"))
             await _rcpt_recv(self, s.device, sid)
+            await say_path.settled(self)
             turn = await self.on_slash(s, hc[0], hc[1], confirm=False, typed=True)
             _rcpt(self, s.device, sid, "done")
             self._post(self.send_app, s, {"t": "say_res", "sid": sid, "ok": True, "state": "delivered", "turn": turn})
@@ -9693,6 +9738,10 @@ class Host:
             return await res(ok=False, why="seat")
         if not self.agent:
             return await res(ok=False, why="no_agent")
+        if card is not None:
+            done = await self._admit_card(s, sid, card) if not att and reply_to is None and form is None else {"ok": False, "why": "shape"}
+            if done is not None:
+                return await res(**done)
         turn = None if att or form is not None else await self._quick_switch(s, text)   # 0390: the gate `msg` uses
         if turn is not None:             # a used sid + receipts, as for the host's own slash answers above
             self.sends.add(compose.Send(s.device, sid, 0, state="delivered"))
@@ -9704,7 +9753,10 @@ class Host:
             if quota_refresh.upgrade_intent(self, text):
                 live = quota_refresh.owner_bound(self, s, self.agent)
                 self.sends.add(compose.Send(s.device, sid, 0, state="delivered"))
-                await _rcpt_recv(self, s.device, sid)
+                if not await _rcpt_recv(self, s.device, sid):
+                    self.sends.forget(s.device, sid)
+                    rc.forget(s.device, sid)
+                    return await res(ok=False, why="other")
                 _rcpt(self, s.device, sid, "done")
                 self._bg(quota_refresh.upgraded(self, s, text, sid, _bound=live), "quota_upgrade")
                 return await res(ok=True, state="delivered")
@@ -9713,6 +9765,7 @@ class Host:
                 and self.native_route(cmd[0]) not in ("run", "agent"):
             self.sends.add(compose.Send(s.device, sid, 0, state="delivered"))
             await _rcpt_recv(self, s.device, sid)
+            await say_path.settled(self)
             turn = await self.on_slash(s, cmd[0], cmd[1], confirm=False, typed=True)
             _rcpt(self, s.device, sid, "done")
             self._post(self.send_app, s, {"t": "say_res", "sid": sid, "ok": True, "state": "delivered", "turn": turn})
@@ -9736,18 +9789,41 @@ class Host:
                 return await res(**held)
         from . import say_dedupe
         dk = say_dedupe.key(text, reply_to, excerpt, more) if not att and form is None and not text.lstrip().startswith(("/", "／", "!")) else None
+        if dk and (same := recording.get((s.device, "words", dk))) is not None:
+            await asyncio.wait({same})
         if (prev := say_dedupe.earlier(self, s.device, dk)) is not None:   # vr-0322: same words, new sid = a re-send
             self.sends.add(compose.Send(s.device, sid, 0, state="delivered"))
             await _rcpt_recv(self, s.device, sid)
             _rcpt(self, s.device, sid, "done", prev)
             self.st.log("msg_dup_text", cid=s.cid, device=s.device, turn=prev)
             return await res(ok=True, state="delivered", turn=prev)
-        await _rcpt_recv(self, s.device, sid)
-        from . import main_thread
-        main_thread.owner_queued(self)
-        frec = None
+        first = recording[(s.device, sid)] = asyncio.get_running_loop().create_future()
+        same = recording.setdefault((s.device, "words", dk), first) if dk else first
+
+        def known(ok: bool) -> None:
+            if not first.done():
+                recording.pop((s.device, sid), None)
+                if same is first:
+                    recording.pop((s.device, "words", dk), None)
+                first.set_result(ok)
+        rest = None
+        try:
+            rest = await self._say_admitted(s, sid, obj, text, quote, quote_text, dk, started, res, known)
+            return rest
+        finally:
+            if rest is None:
+                known(False)
+
+    async def _say_admitted(self, s, sid, obj, text, quote, quote_text, dk, started, res, known) -> asyncio.Task | None:
+        """The words are for the Agent: record them, answer, and let the rest follow (say_path). Returns with the record
+        under way: a phone's next message does not wait for it, so a burst on a busy disk shares one write."""
+        clock = say_path.Clock(started)
+        form, att, frec = obj.get("form"), obj.get("att"), None
         if form is not None:
             from .forms import FormError
+            if not await _rcpt_recv(self, s.device, sid):       # a form is marked answered below: its key must be known first
+                self.receipts.forget(s.device, sid)
+                return await res(ok=False, why="other")
             try:
                 frec = self.forms.take(form, att)
             except FormError as e:
@@ -9758,14 +9834,84 @@ class Host:
             return await res(ok=False, why=e.why, **({"att": e.att} if e.att else {}))
         if frec is not None:
             text = self.forms.accept(s, frec, form, blobs, self.uploads.workdir)
-        send = await self._accept(s, text, sid, blobs, quote, quote_text,
-                                  extra_src={"form": {"id": frec["id"], "title": frec["spec"]["title"][:80]}} if frec else None)
-        if frec is not None and send is not None:
+        extra = {"form": {"id": frec["id"], "title": frec["spec"]["title"][:80]}} if frec else None
+        send, page, written = say_path.record(self, s, sid, self._say_src(s, text, blobs, quote, extra), blobs)
+        send.paired = s.pub if self._paired_live(s) else None
+        if frec is not None:
             send.form_id = frec["id"]
-        say_dedupe.remember(self, s.device, dk, send.turn, started)
-        self._post(self.send_app, s, {"t": "say_res", "sid": sid, "ok": True, "state": "queued", "turn": send.turn})
-        if send.prep is not None:
-            self._post(self._send_device, s.device, {"t": "say_state", "sid": sid, "s": "transcribing"})
+
+        async def answer():
+            try:
+                ok = await say_path.recorded(self, send, page, written)
+                clock.step("recorded")
+                if ok:
+                    from . import main_thread, say_dedupe
+                    self.st.log("msg_in", cid=s.cid, device=s.device)
+                    main_thread.owner_queued(self)
+                    say_dedupe.remember(self, s.device, dk, send.turn, started)
+            except BaseException:
+                ok = False
+                raise
+            finally:
+                known(ok)
+            if not ok:
+                if frec is not None:
+                    self.forms.reopen(frec["id"])
+                await res(ok=False, why="other")
+                return False
+            self._post(say_answer)
+            return True
+
+        async def say_answer():
+            from .history_delivery import for_host
+            try:
+                await for_host(self).upto(send.turn)
+            except Exception as e:  # noqa: BLE001 — a page that cannot be sent costs the phone no answer
+                bg.swallowed(self.st.log, "post_failed", e, why="say_page")
+            if await self.send_app(s, {"t": "say_res", "sid": sid, "ok": True, "state": "queued", "turn": send.turn,
+                                       "ms": dict(clock.steps)}) is not False:
+                clock.step("answered")
+            self.st.log("say_ack", cid=s.cid, device=s.device, id=send.turn, wait_ms=clock.steps["wait"],
+                        recorded_ms=clock.steps["recorded"], answered_ms=clock.steps.get("answered"))
+
+        async def accept():
+            out = await self._accept(s, text, sid, blobs, quote, quote_text, extra_src=extra, recorded=(send, page))
+            if out is not None and out.prep is not None:
+                self._post(self._send_device, s.device, {"t": "say_state", "sid": sid, "s": "transcribing"})
+            return out
+        said = say_path.recording(self, s.device, self._bg(answer(), "say_record"))
+        return self._bg(say_path.prepare(self, s, send, page, said, accept, clock), "say_prepare")
+
+    async def _admit_card(self, s: Session, sid: str, card) -> dict | None:
+        """§29.4: a form / chooser of a reply was submitted → the say_res fields. None: that reply is gone (cleared), so the
+        page's own words go on as an ordinary message. Nothing is awaited between `take` and `record`: the first one wins."""
+        from . import main_thread, reply_cards, upgrade_messages
+        if not reply_cards.shape(card):
+            return {"ok": False, "why": "shape"}
+        try:
+            got = reply_cards.take(self, s, sid, card)
+        except reply_cards.CardError as e:
+            self.st.log("card_refused", cid=s.cid, device=s.device, why=e.why)
+            return {"ok": False, "why": "card_" + e.why}
+        if got is None:
+            return None
+        page, rec, words = got
+        if wire.units(words) > wire.MAX_TEXT_P33:
+            return {"ok": False, "why": "too_long"}
+        reply_cards.record(self, page, rec)
+        ref = reply_cards.ref(page, rec)
+        done = await upgrade_messages.hold(self, s, sid, words, ref)
+        if done is None:                      # no history on disk or an old pairing: queued like any message, no replay after a restart
+            await _rcpt_recv(self, s.device, sid)
+            main_thread.owner_queued(self)
+            async with self.say_turnstile():
+                send = await self._accept(s, words, sid, extra_src={"card": ref})
+            done = {"ok": True, "state": "queued", "turn": send.turn} if send is not None else {"ok": False, "why": "other"}
+        if done["ok"]:
+            self.st.log("card_submitted", id=page["id"], device=s.device, count=len(rec["rows"]))
+        else:
+            reply_cards.drop(self, ref)
+        return done
 
     async def bang_turn(self, s: Session, sid: str, line: str, out: str, cut: bool, hidden: int, state: str, nonce: str) -> int:
 
@@ -9993,9 +10139,16 @@ class Host:
             self.st.log("say_restart", count=len(self.receipts.interrupted), result=left)
         self.receipts.interrupted = []
 
+    def say_turnstile(self) -> asyncio.Lock:
+        return say_path.turnstile(self)
+
+    async def say_handing(self, send) -> None:
+        await say_path.handing(self, send)
+
     def say_delivered(self, send: compose.Send) -> None:
 
         msg_stage.end(self, send, "delivered")
+        say_path.handed(self, send)
         heal = getattr(self, "turn_heal", None)
         if heal is not None:
             heal.pages.discard(getattr(send, "turn", None))
@@ -10049,15 +10202,47 @@ class Host:
             self.st.log("background_done_delivery", count=len(send.background_done_ids),
                         outcome="delivered", id=send.turn)
 
-    def msg_steered(self, send: compose.Send, uncertain: bool = False) -> None:
+    def msg_inserting(self, send: compose.Send, kind: str | None) -> None:
+        """claude_steer: handed to a busy Claude Code, not read yet. card.inserting = wait · confirm (its own question is open) ·
+        compact · next (the turn ended first; this opens the next one). None = read, its own turn runs."""
+        page = self.hist.get(send.turn)
+        if page is None:
+            return
+        drop = ("queued", "waited_s", "stuck", "inserting", "steered", "uncertain")
+        card = {**{k: v for k, v in (page.get("card") or {}).items() if k not in drop}, **({"inserting": kind} if kind else {})}
+        again = page.get("end") != "open"
+        if again or card != (page.get("card") or {}):
+            self.hist_update(send.turn, card=card, **({"end": "open", "text": ""} if again else {}))
+
+    def msg_halted(self, send: compose.Send) -> None:
+        """claude_steer: "stop everything" came before Claude Code read the message. As for a queued one, and the page says so."""
+        page = self.hist.get(send.turn)
+        card = {k: v for k, v in ((page or {}).get("card") or {}).items() if k not in ("queued", "waited_s", "stuck", "inserting", "steered", "uncertain")}
+        msg_stage.end(self, send, "cancelled")
+        _rcpt(self, send.device, send.sid, "done")
+        self.hist_update(send.turn, end="stopped", card=card, text=humane.of(self, "steer.stopped"))
+        from . import reply_cards
+        send.taken_card = reply_cards.reopen(self, send.turn)
+        self._post(self._send_device, send.device, {"t": "say_state", "sid": send.sid, "s": "cancelled", "why": "stopped"})
+
+    def msg_steered(self, send: compose.Send, uncertain: bool = False, owed: bool = False, ran: bool = False) -> None:
         """0269-w2-steer (#471, PROTOCOL §10.2a): the owner's message went into the running Codex turn — its page is closed
         as absorbed (card.steered = the running turn's page) and every phone hears `msg_steered {mid, turn}`. `uncertain`
-        (security-r2 N-4, P33-X08): written but Codex never confirmed — never re-sent; the page says so."""
+        (security-r2 N-4, P33-X08): written but Codex never confirmed — never re-sent; the page says so. `owed`: the answer
+        still goes back to the channel the message came from, so its page stays open until then (claude_steer). `ran`:
+        "stop everything" had taken it back and Claude Code read it all the same."""
         into = self.cur_turn
         self.st.log("msg_steered", device=send.device, id=send.turn, into=into, **({"uncertain": True} if uncertain else {}))
         page = self.hist.get(send.turn)
-        card = {**((page or {}).get("card") or {}), "steered": into if into is not None else True, **({"uncertain": True} if uncertain else {})}
-        self.hist_update(send.turn, end="done", card=card, **({"text": humane.of(self, "steer.uncertain")} if uncertain else {}))
+        old = (page or {}).get("card") or {}
+        card = {**{k: v for k, v in old.items() if k not in ("inserting", "uncertain")},
+                "steered": into if into is not None else True, **({"uncertain": True} if uncertain else {})}
+        said = humane.of(self, "steer.uncertain_claude" if getattr(getattr(self, "agent", None), "kind", None) == "claude" else "steer.uncertain")
+        self.hist_update(send.turn, end="open" if owed else "done", card=card,
+                         **({"text": said} if uncertain else {"text": humane.of(self, "steer.ran")} if ran else {"text": ""} if old.get("uncertain") or (page or {}).get("end") == "stopped" else {}))
+        if ran:
+            from . import reply_cards
+            reply_cards.again(self, send.turn, getattr(send, "taken_card", None))
         obj = {"t": "msg_steered", "mid": send.turn, "turn": into, **({"uncertain": True} if uncertain else {})}
         self._post(self._send_p33, lambda s: obj)
         if uncertain:     # like say_sync's answer for an uncertain send: no 「取消」 any more (say_cancel → already_delivered)
@@ -10152,6 +10337,18 @@ class Host:
                 latest[route] = order
                 r = {**r, "_asr_order": order}
             return r
+
+    async def _hist_read(self, s: Session, saved) -> None:
+        try:
+            changed = saved.result() if saved.done() else await asyncio.wrap_future(saved)
+        except OSError:
+            self.st.log("hist_read_failed", device=s.device)
+            return
+        if changed:
+            self.st.log("hist_read", device=s.device, epoch=self.hist.epoch, read=self.readmark.value(self.hist))
+            self._post(self._send_p33, lambda s: {"t": "hist_read", "epoch": self.hist.epoch, "read": self.readmark.value(self.hist)})
+        else:
+            await self.send_app(s, {"t": "hist_read", "epoch": self.hist.epoch, "read": self.readmark.value(self.hist)})
 
     async def _asr_take(self, device: str, b) -> None:
 
@@ -10772,6 +10969,8 @@ class Host:
         self.st.log("serve_start", channel=self.channel)
         from . import switch_report
         switch_report.watch(self)
+        from . import upgrade_messages
+        upgrade_messages.unrecorded(self)
         self.receipts_restart()
         from . import native_advisory
         native_advisory.close_previous_controls(self)
@@ -10947,6 +11146,8 @@ class Host:
         jobs.append(asyncio.create_task(daily_loop(self)))
         jobs.append(asyncio.create_task(self.assist.loop()))   # 0269-w2-assist: expiry / CLI revoke / unpair / seat sweep
         jobs.append(asyncio.create_task(self.auth_rescue.loop()))
+        from . import code_leave
+        jobs.append(asyncio.create_task(code_leave.loop(self)))   # an `agentj unlink` the account page has not heard of yet
         if self.read_stdin:
             jobs.append(asyncio.create_task(self.stdin_loop()))
         try:

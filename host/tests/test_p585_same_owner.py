@@ -244,16 +244,6 @@ class ChannelProjection(_Real):
             await asyncio.gather(task,return_exceptions=True)
             channel.discard_approval(receipt)
 
-    async def test_notice_and_avatar_reply_share_real_history_turn(self):
-        from agentj import channel_card
-        for source, kind in [('wechat','wechat'), ('telegram','telegram'), ('mail','email')]:
-            page = channel_card.notice(self.host, source, '原文 '+source, [], '/fixture/message.json')
-            channel_card.reply(self.host, source, '回复 '+source, page=page)
-            row = self.host.hist.get(page['id'])
-            self.assertEqual(row['src']['k'], kind)
-            self.assertEqual(row['src']['text'], '原文 '+source)
-            self.assertEqual(row['reply']['text'], '回复 '+source)
-
     async def test_legacy_fallback_redacts_card_but_preserves_model_payload(self):
         from agentj import privacy
         from agentj.wechat import WeChat
@@ -271,22 +261,11 @@ class ChannelProjection(_Real):
         self.assertEqual(row['src']['text'], privacy.owner_text(original))
         self.assertIn(synthetic, self.sends()[-1].text)  # only the card projection is filtered
 
-    async def test_actual_external_avatar_and_handoff_keep_original_card(self):
+    async def test_held_mail_record_and_handoff_keep_original_card(self):
         from agentj.external_channels import ExternalChannels
-        from agentj import provenance
-        from unittest.mock import AsyncMock
         channel = ExternalChannels(self.host)
         self.addAsyncCleanup(channel.stop)
         self.host.external_channels = channel
-        channel.mirror_paths = AsyncMock(return_value=[])
-        channel.assistant = AsyncMock(return_value='分身实际回答')
-        text = '原文' * 2500
-        await channel.receive_owner('telegram', 'fixture-avatar', text, valid=lambda: True)
-        record = next(iter(channel.store.data['records'].values()))
-        row = self.host.hist.get(record['page'])
-        self.assertEqual(row['src']['text'], text)
-        self.assertEqual(row['reply']['text'], '分身实际回答')
-        channel.assistant = AsyncMock(return_value=None)
         channel.open_card = lambda _record: None
         from agentj import mail
         mailbox = mail.Mail(self.host)
@@ -295,19 +274,12 @@ class ChannelProjection(_Real):
                    imap={'host':'127.0.0.1', 'port':19993, 'security':'plain'},
                    smtp={'host':'127.0.0.1', 'port':19994, 'security':'plain'})
         cfg = mailbox.set_config(cfg)
-        channel.assistant = AsyncMock(return_value='邮件分身实际回答')
-        await channel.receive_owner('mail', 'fixture-mail-avatar', '邮件分身原文', valid=lambda: True,
-                                    admission={'generation': cfg['generation'], 'addr': 'boss@corp.example'})
-        mail_avatar = list(channel.store.data['records'].values())[-1]
-        mail_page = self.host.hist.get(mail_avatar['page'])
-        self.assertEqual(mail_page['src']['k'], 'email')
-        self.assertEqual(mail_page['src']['text'], '邮件分身原文')
-        self.assertEqual(mail_page['reply']['text'], '邮件分身实际回答')
-        channel.assistant = AsyncMock(return_value=None)
-        await channel.receive_owner('mail', 'fixture-handoff', '邮件手交原文', valid=lambda: True,
-                                    admission={'generation': cfg['generation'], 'addr': 'boss@corp.example'})
-        record = list(channel.store.data['records'].values())[-1]
-        page_id = record['page']
+        # a mail request held by an earlier version: its record and its Web App page
+        page_id = self.host.hist_add({'k': 'email', 'via': 'mail', 'name': '来自邮件', 'text': '邮件手交原文'}, '', 'open')['id']
+        record = channel.store.put('fixture-handoff', [], '邮件手交原文')
+        record.update(source='mail', state='pending', page=page_id,
+                      admission={'generation': cfg['generation'], 'addr': 'boss@corp.example'})
+        channel.store.save()
         result = await self.signed_claim(channel,record)
         self.assertTrue(result['ok'])
         self.assertEqual(record['turn'], page_id)

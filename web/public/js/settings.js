@@ -1040,8 +1040,12 @@ function followScroll() {          // the side navigation marks the section at t
   markSection(cur);
 }
 
+let langPicks = 0;
+/** The words of a language the owner just picked are still loading: a settings message sent before the tap must not undo it. */
+export const pickingLanguage = () => langPicks > 0;
 async function pickLang(l) {
-  if (window.AJLang && await window.AJLang.set(l) !== l) return;
+  langPicks++;
+  try { if (window.AJLang && await window.AJLang.set(l) !== l) return; } finally { langPicks--; }
   render();
   setPref('appearance.language', l);
 }

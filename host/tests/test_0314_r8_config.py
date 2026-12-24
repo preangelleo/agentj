@@ -1,4 +1,4 @@
-"""R8 F2: the two owner-data-route preferences reuse the existing config card."""
+"""R8 F2: the two Default Agent preferences are ordinary settings (1223): applied at once, no card."""
 import _hermetic  # noqa: F401
 import asyncio
 import copy
@@ -10,16 +10,14 @@ from test_p318_approval_merge import ConfigCards
 
 
 class RoutingKeys(unittest.TestCase):
-    def test_only_the_two_default_assistant_keys_are_enumerated(self):
+    def test_the_two_default_assistant_keys_are_not_enumerated(self):
         old = p.defaults()
-        for key, value in (('agent.default_agent', False), ('agent.default_agent_region', 'cn')):
+        for key, value in (('agent.default_agent', False), ('agent.default_agent_region', 'cn'),
+                           ('agent.instructions', 'ordinary preference')):
             new = copy.deepcopy(old)
             p.put(new, key, value)
-            self.assertEqual(uv_list.config_keys(ctl_auth.security_changes(old, new)), [key])
-        self.assertEqual(uv_list.config_keys(['agent.default_agent_extra']), [])
-        new = copy.deepcopy(old)
-        p.put(new, 'agent.instructions', 'ordinary preference')
-        self.assertEqual(ctl_auth.security_changes(old, new), [])
+            self.assertEqual(ctl_auth.security_changes(old, new), [])
+            self.assertEqual(uv_list.config_keys([key]), [])
 
 
 class RoutingCards(unittest.IsolatedAsyncioTestCase):
@@ -42,38 +40,22 @@ class RoutingCards(unittest.IsolatedAsyncioTestCase):
         self.p.commit_files(self.st, text, self.p.validate(self.p.parse(text)))
         self.host.preferences = self.p.effective(self.st)
 
-    async def test_agent_set_is_pending_until_owner_allows(self):
+    async def test_agent_set_applies_at_once(self):
         for key, value in (('agent.default_agent', False), ('agent.default_agent_region', 'cn')):
-            before = self.p.get(self.host.preferences, key)
             out = await self.agent_set(key, value)
-            self.assertEqual(out.get('code'), 'owner_approval', out)
-            self.assertEqual(self.p.get(self.p.validate(self.p.read()[1]), key), before)
-            self.assertTrue(await self.settle(lambda: bool(self.open_cards())))
-            changes, future, _ = self.open_cards()[0]
-            self.assertEqual(changes, {key: value})
-            future.set_result({'behavior': 'allow'})
-            self.assertTrue(await self.settle(lambda: self.p.get(self.host.preferences, key) == value))
+            self.assertTrue(out['ok'], out)
+            self.assertEqual(self.p.get(self.host.preferences, key), value)
             self.assertEqual(self.p.get(self.p.read()[1], key), value)
-            self.assertTrue(await self.settle(lambda: not self.host._cfg_cards))
+        self.assertEqual(self.cards, [])
 
-    async def test_agent_unset_region_is_not_a_free_route_bypass(self):
-        self.seed('agent.default_agent_region', 'cn')
-        raw = self.p.edit(self.p.read()[0], 'agent.default_agent_region', None, remove=True)
-        out = await self.ctl({'cmd': 'config_apply', 'raw': raw})
-        self.assertEqual(out.get('code'), 'owner_approval', out)
-        self.assertTrue(await self.settle(lambda: bool(self.open_cards())))
-        changes, future, _ = self.open_cards()[0]
-        self.assertEqual(changes, {'agent.default_agent_region': 'auto'})
-        future.set_result({'behavior': 'deny'})
-        self.assertTrue(await self.settle(lambda: not self.host._cfg_cards))
-        self.assertEqual(self.p.get(self.host.preferences, 'agent.default_agent_region'), 'cn')
-
-    async def test_agent_unset_switch_cannot_silently_enable_it(self):
-        self.seed('agent.default_agent', False)
-        raw = self.p.edit(self.p.read()[0], 'agent.default_agent', None, remove=True)
-        out = await self.ctl({'cmd': 'config_apply', 'raw': raw})
-        self.assertEqual(out.get('code'), 'owner_approval', out)
-        self.assertFalse(self.p.get(self.host.preferences, 'agent.default_agent'))
+    async def test_agent_unset_returns_to_the_default_at_once(self):
+        for key, value, default in (('agent.default_agent_region', 'cn', 'auto'), ('agent.default_agent', False, True)):
+            self.seed(key, value)
+            raw = self.p.edit(self.p.read()[0], key, None, remove=True)
+            out = await self.ctl({'cmd': 'config_apply', 'raw': raw})
+            self.assertTrue(out['ok'], out)
+            self.assertEqual(self.p.get(self.host.preferences, key), default)
+        self.assertEqual(self.cards, [])
 
     async def test_owner_terminal_claim_applies_without_card(self):
         reader, writer = await asyncio.open_unix_connection(str(self.st.sock_path))
@@ -100,24 +82,19 @@ class RoutingCards(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.p.get(self.host.preferences, 'agent.default_agent'))
         self.assertEqual(self.cards, [])
 
-    async def test_agent_reload_keeps_running_region_until_owner_approval(self):
+    async def test_agent_reload_applies_a_hand_edited_region(self):
         self.seed('agent.default_agent_region', 'cn')
         raw = self.p.edit(self.p.read()[0], 'agent.default_agent_region', 'auto')
         self.p.path().write_text(raw)
         with patch('agentj.service.reload_service_env', return_value=[]):
             result = await self.host.reload_config(trusted=False, by='agent')
-        self.assertEqual(result['pending'], ['agent.default_agent_region'])
-        self.assertEqual(self.p.get(self.host.preferences, 'agent.default_agent_region'), 'cn')
-        self.assertTrue(await self.settle(lambda: bool(self.open_cards())))
-        self.open_cards()[0][1].set_result({'behavior': 'deny'})
-        self.assertTrue(await self.settle(lambda: not self.host._cfg_cards))
-        self.assertEqual(self.p.get(self.host.preferences, 'agent.default_agent_region'), 'cn')
+        self.assertEqual(result['pending'], [])
+        self.assertEqual(self.p.get(self.host.preferences, 'agent.default_agent_region'), 'auto')
+        self.assertEqual(self.cards, [])
 
-    async def test_offline_cli_does_not_write_the_two_routing_keys(self):
-        before = self.p.path().read_bytes()
+    async def test_offline_cli_writes_the_two_routing_keys(self):
         for key, value in (('agent.default_agent', False), ('agent.default_agent_region', 'global')):
             raw = self.p.edit(self.p.read()[0], key, value)
             with patch('agentj.names.ctl_call', return_value=None):
-                with self.assertRaises(self.p.ConfigError):
-                    self.p.transact(self.st, raw)
-            self.assertEqual(self.p.path().read_bytes(), before)
+                self.p.transact(self.st, raw)
+            self.assertEqual(self.p.get(self.p.read()[1], key), value)

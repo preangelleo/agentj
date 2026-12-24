@@ -10,6 +10,7 @@ import { myIdSync } from './api.js';
 import { t, onLang } from './t.js';
 import { el, toast } from './ui.js';
 import { scrollToPkRow } from './pkassist.js';   // P561 追加 14
+import { guarded, integrity } from './release.js';
 
 let info = null, mod = null, waiting = null, H = { setupFaceId() {}, openSettings() {}, openRescue() {}, changed() {}, attach() {}, insert() {}, goChat() {} };
 const MODES = ['prf', 'local', 'session'];
@@ -138,10 +139,14 @@ function load() {
   let ok, no;
   waiting = { p: new Promise((a, b) => { ok = a; no = b; }) };
   waiting.ok = ok;
-  const s = document.createElement('script');
-  s.type = 'module'; s.src = new URL('./terminal.js', import.meta.url).href;
-  s.onerror = () => { waiting = null; s.remove(); no(new Error('load')); };
-  document.head.appendChild(s);
+  const failed = () => { waiting = null; no(new Error('load')); };
+  guarded('js/terminal.js').then(() => {
+    const s = document.createElement('script');
+    s.integrity = integrity('js/terminal.js');
+    s.type = 'module'; s.src = new URL('./terminal.js', import.meta.url).href;
+    s.onerror = () => { s.remove(); failed(); };
+    document.head.appendChild(s);
+  }).catch(failed);
   return waiting.p;
 }
 /** terminal.js calls this once it has loaded. */

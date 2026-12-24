@@ -46,29 +46,29 @@ class CtlOrigins(unittest.IsolatedAsyncioTestCase):
 
     async def test_different_tasks_replace_overlap_without_carrying_old_patch(self):
         await self.prepare();first=self.origin('任务A');second=self.origin('任务B')
-        await self.request(first,{'agent.approvals':'native','agent.allow_docker':True})
+        await self.request(first,{'approval.timeout':90,'agent.allow_docker':True})
         await self.settle(lambda:len(self.cards)==1)
-        await self.request(second,{'agent.approvals':'strict'})
+        await self.request(second,{'approval.timeout':60})
         self.assertTrue(await self.settle(lambda:len(self.cards)==2))
         self.assertTrue(self.cards[0][2].done())
-        self.assertEqual(self.cards[-1][0],{'agent.approvals':'strict'})
+        self.assertEqual(self.cards[-1][0],{'approval.timeout':60})
         self.assertEqual([origin['root_message_id'] for _,origin in self.origins],[first['root_message_id'],second['root_message_id']])
         self.assertIsNone(review.ORIGIN.get(),'connection context must reset after response')
 
     async def test_same_task_can_merge_and_identical_repeat_keeps_card(self):
         await self.prepare();origin=self.origin('同一任务')
-        await self.request(origin,{'agent.approvals':'native','agent.allow_docker':True})
+        await self.request(origin,{'approval.timeout':90,'agent.allow_docker':True})
         await self.settle(lambda:len(self.cards)==1)
-        await self.request(origin,{'agent.approvals':'native','agent.allow_docker':True})
+        await self.request(origin,{'approval.timeout':90,'agent.allow_docker':True})
         self.assertEqual(len(self.cards),1)
-        await self.request(origin,{'agent.approvals':'strict'})
+        await self.request(origin,{'approval.timeout':60})
         self.assertTrue(await self.settle(lambda:len(self.cards)==2))
-        self.assertEqual(self.cards[-1][0],{'agent.approvals':'strict','agent.allow_docker':True})
+        self.assertEqual(self.cards[-1][0],{'approval.timeout':60,'agent.allow_docker':True})
         self.assertTrue(all(src['root_message_id']==origin['root_message_id'] for _,src in self.origins))
 
     async def test_unidentified_cli_request_does_not_take_main_task_source(self):
         await self.prepare()
-        await self.request(None,{'agent.approvals':'native'})
+        await self.request(None,{'approval.timeout':90})
         self.assertTrue(await self.settle(lambda:len(self.cards)==1))
         self.assertEqual(self.origins[-1][1],{})
         self.assertEqual(review.snapshot(self.host)['root_message_id'],self.main['root_message_id'])

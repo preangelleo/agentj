@@ -206,7 +206,9 @@ def matches(info, tool, inp, cwd):
         return shown[0] == tool and all(inp.get(k) == v for k, v in shown[1].items())
     lines = info['body'].splitlines()
     if tool == 'Bash':
-        return info['title'] == 'Bash command' and lines and inp.get('command') == lines[0]
+        # 2.1.354 writes the call's description above the command; both must be this call's own, word for word.
+        return info['title'] == 'Bash command' and lines and (inp.get('command') == lines[0] or (
+            len(lines) > 2 and bool(inp.get('description')) and lines[:2] == [inp['description'], inp.get('command')]))
     if tool in ('Read', 'Write', 'Edit') and isinstance(path := inp.get('file_path'), str) and path:
         target = os.path.normpath(os.path.join(cwd, path))
         return any(line in (target, os.path.relpath(target, cwd)) for line in lines)

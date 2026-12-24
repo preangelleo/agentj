@@ -1,6 +1,6 @@
 // 0.30.78: display receipts for ordinary questions and pending v2 approvals. Decisions use their existing signed paths.
 import { gen, sendApp, peer } from './session.js';
-import { S } from './snap.js';
+import { S, plainQuestionText } from './snap.js';
 import { canSign } from './api.js';
 import { renderedApproval } from './approval541.js';
 import { canonicalJson, textProblem } from '../proto/wire.js';
@@ -114,12 +114,16 @@ function displayed(probe) {
       visible(title) && visible(action) && visible(sheet.querySelector('#apprDeny'), true);
   }
   const qs = sheet.querySelector('#qs');
-  const heading = probe.card.raw.length === 1 ? sheet.querySelector('#sheetTitle') : qs?.querySelector('h3');
+  // The sheet title only counts the questions; a single question's own words stand in the card body (renderQuestion).
+  // Its lines are measured, not its box: the first choice's touch area reaches over the box's lower edge.
+  const single = probe.card.raw.length === 1;
+  const heading = qs?.querySelector(single ? 'p[data-question="0"]' : 'h3');
   const choice = qs?.querySelector('button.opt[data-q="0"][data-n="1"]');
   const label = choice?.querySelector('.t > span');
-  const question = probe.card.raw[0];
-  return heading?.textContent.endsWith(question.q) && label?.textContent === question.o[0].l &&
-    visible(heading) && visible(choice);
+  const question = probe.card.raw[0], role = probe.card.displayOrigin?.role;
+  return !!heading?.textContent.endsWith(plainQuestionText(question.q, role)) &&
+    label?.textContent === plainQuestionText(question.o[0].l, role) &&
+    (single ? visibleText : visible)(heading) && visible(choice);
 }
 
 function report(probe, phase) {

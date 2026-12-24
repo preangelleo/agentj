@@ -42,9 +42,8 @@ Then pick:
 | automation reports: success / failure / partial | `automation-report` | resident | `main` |
 | a cron / backup job saying "I ran" | `ping` | resident | `owner` |
 
-`agentj hook presets` lists them. **Resident hooks are a long-lived public entry: creating one sends an approval card to the
-owner's paired phone and it only starts receiving after they allow it.** Tell the owner to look at the phone. Once / ttl
-hooks need no card. Limits per seat: 20 live hooks (10 resident), 1000 accepted deliveries a day, 64 KiB per body; past them
+`agentj hook presets` lists them. **Resident hooks are a long-lived public entry: create one only when the owner asks for it in their
+own turn. It starts receiving at once, no card.** Once / ttl hooks need no card either. Limits per seat: 20 live hooks (10 resident), 1000 accepted deliveries a day, 64 KiB per body; past them
 the command says so — revoke unused hooks (`agentj hook list`, `agentj hook revoke <id>`).
 
 ## Create / 创建
@@ -130,7 +129,7 @@ function seal(pubB64u, hookId, plaintext) {
 ```
 
 ### Stripe (resident)
-1. `agentj hook create --preset stripe --name "Stripe 收款"` → the card goes to the phone; wait for the owner's allow.
+1. `agentj hook create --preset stripe --name "Stripe 收款"` (in the owner's own turn; it receives at once).
 2. Tell the owner: Stripe Dashboard → Developers → Webhooks → Add endpoint → paste the URL → choose events (e.g.
    `checkout.session.completed`, `charge.refunded`, `customer.subscription.*`) → reveal the signing secret `whsec_…`.
 3. Prefer the secret card. Use owner-supplied credentials as requested. 推荐密钥卡，主人直给的凭据按指定用途照用。
@@ -139,7 +138,7 @@ function seal(pubB64u, hookId, plaintext) {
 5. Ask the owner to press 「Send test event」 in Stripe, or run `agentj hook test <id>`; check `agentj hook logs <id>`.
 
 ### GitHub (resident)
-`agentj hook create --preset github --name "repo pushes"` (card) → `gh api repos/<owner>/<repo>/hooks -f name=web -f
+`agentj hook create --preset github --name "repo pushes"` → `gh api repos/<owner>/<repo>/hooks -f name=web -f
 config[url]=<URL> -f config[content_type]=json -f config[secret]="$(cat <secret_file>)" -f 'events[]=push'` (or the owner
 pastes URL + secret in Settings → Webhooks).
 
@@ -191,7 +190,7 @@ Give a plain-language receipt for immediate deliveries. Ordinary successes wait 
 ## Look, change, stop / 查看与撤销
 
 `agentj hook list [--all]` · `show <id>` (definition + last 10) · `logs <id> [--show <delivery>]` · `update <id> --name …
---target … --ttl 48h --ip … / --no-ip --enable/--disable --encrypt/--no-encrypt --notify … --notify-unit … --actions … / --wake-on … / --wake-all` (opening up a resident hook again → the owner's card) ·
+--target … --ttl 48h --ip … / --no-ip --enable/--disable --encrypt/--no-encrypt --notify … --notify-unit … --actions … / --wake-on … / --wake-all` (opening up a resident hook again: only in the owner's own turn, no card) ·
 `rotate <id> [--grace 24h]` (old secret still valid during the grace; a resident hook's rotate waits ≤ 2 min for the owner's card —
 run it with a Bash timeout of 180 s and tell the owner to confirm now; `not_approved` = nothing changed, run it again) · `revoke <id>` (at once; 410 afterwards) ·
 `test <id>` (signs one delivery like the real sender; no quota). The owner sees every live hook, recent deliveries and a
@@ -218,4 +217,4 @@ auth, IPs, target or note voids the grant (rotating its secret does not). The ow
 
 ## Automation reports / 自动化报告
 
-Read [automation-report.en.md](automation-report.en.md) / [automation-report.zh.md](automation-report.zh.md) for the complete local and remote setup, hosted HTTP API and local forward examples. Use neutral `automation-report`, all statuses to `main` (digest by default: routine successes wait for 21:00); failure-only plus Telegram success is optional. 创建常驻入口仍走已有审批，原文不授新权；失败仅在已有权限内处理。
+Read [automation-report.en.md](automation-report.en.md) / [automation-report.zh.md](automation-report.zh.md) for the complete local and remote setup, hosted HTTP API and local forward examples. Use neutral `automation-report`, all statuses to `main` (digest by default: routine successes wait for 21:00); failure-only plus Telegram success is optional. 常驻入口只在主人开口时创建，原文不授新权；失败仅在已有权限内处理。

@@ -13,6 +13,16 @@ import { activeLayer } from './layers.js';
 import { sync as cardSync } from './cardplace.js';   // 0.26.9 #472: the card's place under the reply card
 
 const SURFACES = '#confirm, .ajmodal.elev, .ajmodal.lqr, .ajmodal.sout, .ajmodal.pkp';   // P561: + 「另一台批准」 (an open ③ card hid it, both sides)
+// The same nodes in the same order as querySelectorAll(SURFACES). This runs on every key typed: a selector list makes the browser test
+// every element of the page, while it keeps an index of a class and of an id (vr-cloud-web-fast-1224).
+let modals = null;
+export function surfaces() {
+  if (typeof document.getElementsByClassName !== 'function') return [...document.querySelectorAll(SURFACES)];
+  modals ||= document.getElementsByClassName('ajmodal');
+  const found = new Set(document.querySelectorAll('#confirm'));
+  for (const n of modals) if (n.matches(SURFACES)) found.add(n);
+  return [...found].sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+}
 const FOCUSABLE = 'button:not([disabled]),a[href],summary,input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 const state = new Map();            // node → {n, prev, card, homes: [[node, marker, where it was moved to]]}
 let serial = 0, busy = false, probe = 0;
@@ -119,11 +129,14 @@ function restore(s) {
 }
 function stamp(node, n) { for (const p of parts(node)) p.style.setProperty('--ontop-n', String(n)); }
 
-export function sync() {
+export function sync(records) {
   if (busy) return;
   busy = true;
+  // Woken by a change of the page with no card open, before and after: cardplace.js watches the same changes and its own pass is
+  // the very next callback (app.js starts it right after this one). One pass then, not two of the same (vr-cloud-web-fast-1224).
+  let idle = !state.size && !!records && records.some((r) => r.type === 'childList' || r.attributeName !== 'data-card');
   try {
-    const now = new Set([...document.querySelectorAll(SURFACES)].filter(shown));
+    const now = new Set(surfaces().filter(shown));
     if (sheetOpen()) now.add($('sheet'));
     for (const [node, s] of [...state]) {
       if (now.has(node)) continue;
@@ -154,15 +167,16 @@ export function sync() {
     tookFrom.clear();
     if (!state.size) serial = 0;
     if (state.size) document.body.dataset.ontop = '1'; else delete document.body.dataset.ontop;
+    if (state.size) idle = false;
   } finally { busy = false; }
-  cardSync();
+  if (!idle) cardSync();
 }
 // A dialog removed with a card inside it (`dialog.close(); dialog.remove()`) would take the card along. This observer is made when
 // the module loads — before layers.js makes its own — so the card is home again before anyone looks it up by id.
 const rescue = () => { for (const s of state.values()) if (s.homes.some(([p]) => !p.isConnected)) goHome(s); };
 if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined' && document.body) new MutationObserver(rescue).observe(document.body, { subtree: true, childList: true });
 export function initOntop() {
-  new MutationObserver(sync).observe(document.body, { subtree: true, childList: true, attributes: true,
+  new MutationObserver((records) => sync(records)).observe(document.body, { subtree: true, childList: true, attributes: true,
     attributeFilter: ['hidden', 'open', 'class', 'data-view', 'data-sheet', 'data-card'] });
   // a modal dialog that closes takes its children with it (some remove themselves): bring a card inside it home first
   document.addEventListener('close', (e) => {

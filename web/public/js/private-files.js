@@ -10,11 +10,70 @@ import { checkOffer, receiveFile, FILE_BUFFER_MAX } from './private-transfer.js'
 const fileError = code => Object.assign(new Error(t('p0280.file.' + code)), { code });
 export const downloadError = error => error?.code==='budget'?t('p578.file.budget',{mb:FILE_BUFFER_MAX/1_000_000}):error?.code==='claimed'?t('p578.file.claimed'):t('p0280.file.' + (['unsupported','unavailable','changed','invalid','expired'].includes(error?.code) ? error.code : 'failed'));
 const transfers=new Map();let active=null;
-export function forgetDownloads(){for(const x of transfers.values())x.controller?.abort();transfers.clear();active=null;if(locator){wipeReady();locator.root.hidden=true;locator.seq++;}}
+// A piece can be claimed once, so a verified one stays here until the whole file is ready, it is revoked or the page goes.
+const held=new Map();                       // piece card id → {blob, host, release}
+let joining=null;                           // the numbered file being fetched: {ids, stop}
+export const JOIN_MAX = 1_000_000_000;      // above this the browser is not asked to hold the whole file: save piece by piece
+// What this page has learned about an offer: 'done' (it arrived here), 'revoked', 'claimed' or 'expired' (the computer said so).
+const ended=new Map();let onEnd=()=>{};
+/** Called whenever an offer ends. */
+export function onOffers(fn){onEnd=fn;}
+/** Why this offer can no longer be downloaded: the above, 'stale' (its time is up), or '' while it still can. */
+export const offerEnd=card=>held.has(card.id)?'':ended.get(card.id)||(card.expires<=Date.now()/1000?'stale':'');
+function endOffer(card,how){if(how==='done'||how==='revoked'||!ended.has(card.id))ended.set(card.id,how);onEnd();}
+export function forgetDownloads(){for(const x of transfers.values())x.controller?.abort();transfers.clear();active=null;held.clear();ended.clear();if(joining)joining.stop=true;if(locator){wipeReady();locator.root.hidden=true;locator.seq++;}}
 
+const readyAgain=card=>{if(!locator?.ready||locator.card?.id!==card.id||locator.ready.host!==hostId())return false;locator.root.hidden=false;return true;};
 async function directDownload(card,name,onProgress){
   checkOffer(card);if(!peer.privatefiles2||card.seat!==channel()||!gen())throw fileError('unavailable');
-  if(locator?.ready&&locator.card?.id===card.id&&locator.ready.host===hostId()){locator.root.hidden=false;return {ready:true};}
+  if(readyAgain(card))return {ready:true};
+  if(joining||estop.on)throw fileError('unavailable');
+  const kept=held.get(card.id);
+  if(kept?.host===hostId()){held.delete(card.id);showReady(card,name,kept.blob);endOffer(card,'done');return {ready:true};}
+  const {blob,release}=await pull(card,onProgress);
+  showReady(card,name,blob);endOffer(card,'done');void release();
+  return {ready:true};
+}
+/** Fetch the numbered pieces one after another and hand over the original file: each piece is verified on its own, and the
+ *  pieces are consecutive ranges of one checked source. An error carries .part (the piece) and .kept (pieces already here);
+ *  code 'memory' = this browser cannot hold the whole file, so the caller offers the pieces themselves. */
+export async function downloadParts(cards,name,onProgress=()=>{}){
+  for(const card of cards)if(!held.has(card.id))checkOffer(card);
+  if(!peer.privatefiles2||cards.some(card=>card.seat!==channel())||!gen())throw fileError('unavailable');
+  if(readyAgain(cards[0]))return {ready:true};
+  if(joining||active||estop.on)throw fileError('unavailable');
+  const total=cards.reduce((sum,card)=>sum+card.bytes,0),host=hostId(),run=joining={ids:cards.map(card=>card.id),stop:false};
+  const mine=()=>cards.filter(card=>held.get(card.id)?.host===host);
+  let part=0;
+  try{
+    if(total>JOIN_MAX)throw Object.assign(new Error('memory'),{code:'memory'});
+    let before=0;
+    for(;part<cards.length;part++){
+      const card=cards[part];
+      if(held.get(card.id)?.host!==host){
+        onProgress(before,total,part);
+        // The computer keeps two claims open at most: finish the earlier ones before the next.
+        for(const done of mine())await held.get(done.id)?.release();
+        if(run.stop)throw fileError('changed');
+        const got=await pull(card,n=>onProgress(before+n,total,part));
+        if(run.stop)throw fileError('changed');
+        held.set(card.id,{...got,host});
+      }
+      before+=card.bytes;onProgress(before,total,Math.min(part+1,cards.length-1));
+    }
+    const last=held.get(cards.at(-1).id);
+    let blob;
+    try{blob=new Blob(cards.map(card=>held.get(card.id).blob),{type:'application/octet-stream'});await blob.slice(-1).arrayBuffer();}
+    catch{throw Object.assign(new Error('memory'),{code:'memory'});}
+    if(blob.size!==total||run.stop)throw fileError(run.stop?'changed':'invalid');
+    for(const card of cards)held.delete(card.id);
+    showReady(cards[0],name,blob);for(const card of cards)endOffer(card,'done');void last.release();
+    return {ready:true};
+  }catch(error){throw Object.assign(error,{part,kept:mine().length});}
+  finally{if(joining===run)joining=null;}
+}
+/** Claim, fetch and verify one offer. → {blob, release: tells the computer it arrived (true once acknowledged)} */
+async function pull(card,onProgress){
   if(active||estop.on)throw fileError('unavailable');
   const id=hostId(),generation=gen(),record=await dbGet('host'),keypair=await signKey();
   if(!record?.approved||record.channel!==card.seat||!keypair||generation!==gen()||hostId()!==id)throw fileError('changed');
@@ -34,7 +93,7 @@ async function directDownload(card,name,onProgress){
     for(;;){
       if(!live())throw fileError('changed');
       result=await ask1(await signed('private_file_get',{request},{t:'private_file_get',request}),'private_file_res',30000);
-      if(!live())throw fileError('changed');if(!result.ok)throw fileError(result.retryable?'failed':result.why==='claimed'?'claimed':result.why==='changed'?'changed':'expired');
+      if(!live())throw fileError('changed');if(!result.ok&&(result.why==='claimed'||result.why==='gone'))endOffer(card,result.why==='claimed'?'claimed':'expired');if(!result.ok)throw fileError(result.retryable?'failed':result.why==='claimed'?'claimed':result.why==='changed'?'changed':'expired');
       if(!result.pending)break;onProgress(Math.min(card.bytes,Number(result.uploaded)||0)/2,card.bytes);await new Promise(r=>setTimeout(r,500));
     }
     bytes=await receiveFile(card,result,{transfer:state.transfer,keypair,relay:record.relay,live,onProgress:(n,total)=>onProgress(total/2+n/2,total),signal:controller.signal});
@@ -42,13 +101,20 @@ async function directDownload(card,name,onProgress){
     // A downloaded HTML/SVG file must never execute with this page's paired origin.
     const pdf=card.mime==='application/pdf'&&new TextDecoder().decode(bytes.subarray(0,5))==='%PDF-';
     const blob=new Blob([bytes],{type:pdf?'application/pdf':'application/octet-stream'});bytes.fill(0);bytes=null;
-    state.completed=true;showReady(card,name,blob);
+    state.completed=true;
     // Cleanup is best effort after end-to-end verification; it cannot withhold this owner's verified copy.
-    const complete={...request,complete:true};
-    if(live())void signed('private_file_get',{request:complete},{t:'private_file_get',request:complete})
-      .then(message=>ask1(message,'private_file_res',5000)).catch(()=>{});
-    return {ready:true};
-  }catch(error){state.failed=true;controller.abort();throw error;}finally{clearTimeout(timer);if(bytes)bytes.fill(0);if(active===state)active=null;}
+    const complete={...request,complete:true};let released=false;
+    const release=async()=>{
+      if(released||hostId()!==id||channel()!==card.seat||!gen()||estop.on)return released;
+      try{const answer=await ask1(await signed('private_file_get',{request:complete},{t:'private_file_get',request:complete}),'private_file_res',5000);
+        released=answer.t==='private_file_res';}catch{/* the next piece asks again */}   // refused = the offer is already gone
+      return released;
+    };
+    return {blob,release};
+  }catch(error){
+    state.failed=true;controller.abort();
+    throw error instanceof RangeError?Object.assign(new Error('memory'),{code:'memory'}):error;   // no room for this piece; it is not used up
+  }finally{clearTimeout(timer);if(bytes)bytes.fill(0);if(active===state)active=null;}
 }
 
 export async function downloadFile(card, name, onProgress = () => {}) {
@@ -85,9 +151,25 @@ export async function revokeFile(card) {
   if ((!peer.privatefiles1&&!peer.privatefiles2) || card.seat !== channel()) throw fileError('unavailable');
   const request = { id: card.id, seat: card.seat };
   const response = await ask1(await signed('private_file_revoke', { request }, { t: 'private_file_revoke', request }), 'private_file_res');
-  if (!response.ok) throw fileError('expired');
-  const state=transfers.get(card.id);state?.controller?.abort();transfers.delete(card.id);
+  if (!response.ok) {
+    if(response.why==='gone'&&!held.has(card.id))endOffer(card,'expired');
+    throw Object.assign(fileError('expired'), {answered: response.t==='private_file_res'});
+  }
+  const state=transfers.get(card.id);state?.controller?.abort();transfers.delete(card.id);endOffer(card,'revoked');
   if(locator?.card?.id===card.id){wipeReady();locator.root.hidden=true;}
+}
+
+/** Revoke every piece that is still on offer and drop the ones already fetched. */
+export async function revokeParts(cards) {
+  if ((!peer.privatefiles1&&!peer.privatefiles2) || cards.some(card=>card.seat!==channel())) throw fileError('unavailable');
+  if(joining?.ids.includes(cards[0].id))joining.stop=true;
+  let last=null,ok=0;
+  for(const card of cards){
+    // A piece that arrived, or was revoked by an earlier try, is no longer on offer: nothing is left to take back.
+    try{await revokeFile(card);ok++;}catch(error){if(!error?.answered)throw error;last=error;if(held.delete(card.id)){ok++;endOffer(card,'revoked');}}
+    held.delete(card.id);
+  }
+  if(!ok&&last)throw last;
 }
 
 // A fixed seat page plus opaque fragment is a private locator, never a public endpoint.

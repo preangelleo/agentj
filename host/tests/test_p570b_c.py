@@ -24,7 +24,7 @@ from unittest import mock
 HOST = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HOST))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from agentj import cli, controls, provenance, sysmigrate, tasks  # noqa: E402
+from agentj import cli, controls, sysmigrate, tasks  # noqa: E402
 
 import test_p570b_migrate as m  # noqa: E402  (a module: its TestCases are not collected twice)
 
@@ -122,7 +122,7 @@ class Wording(unittest.TestCase):
     def texts(self, lang):
         out = [sysmigrate.why(k, lang) for k in sysmigrate.WHY]
         out += [sysmigrate.card_text(["x"], lang), sysmigrate.hint("x", lang), sysmigrate.hint("x", lang, True),
-                sysmigrate.pick(lang, *sysmigrate.WSL), sysmigrate.pick(lang, *provenance.LOOP_OWNER)]
+                sysmigrate.pick(lang, *sysmigrate.WSL)]
         with mock.patch.object(sysmigrate, "_run", return_value=(0, "Linger=no\n")), mock.patch.object(sys, "platform", "linux"):
             out.append(sysmigrate.summary([{"id": "a", "title": None, "result": "migrated"}], lang))
         return out
@@ -319,17 +319,6 @@ class LoopTick(unittest.IsolatedAsyncioTestCase):
         d = await a.hook_event({"hook_event_name": "PermissionRequest", "session_id": "owner",
                                 "tool_name": "Bash", "tool_input": {"command": "git push origin"}})
         return d["hookSpecificOutput"]["decision"]
-
-
-    def test_other_refusals_unchanged(self):
-        from types import SimpleNamespace
-        host = mock.Mock(proactive_via=None)
-        a = SimpleNamespace(host=host, native_source=provenance.system())
-        self.assertNotIn("循环唤醒", provenance.refusal_text(a))
-        host.proactive_via = "loop"
-        self.assertIn("循环唤醒", provenance.refusal_text(a))
-        a.native_source = provenance.telegram_group(-1, 2, "proxy", 1)
-        self.assertNotIn("循环唤醒", provenance.refusal_text(a), "a group turn is never called a loop")
 
 
 if __name__ == "__main__":

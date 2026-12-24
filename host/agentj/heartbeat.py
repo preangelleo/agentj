@@ -332,13 +332,6 @@ NO_NOTES = {"zh": "没有要报的，不要先写过程说明，直接只回 " +
             "en": "With nothing to report, write no progress note first — reply only " + SILENT}
 
 
-def phone_label(lang: str) -> str:
-    return pick(lang, "心跳检查", "Heartbeat check")
-
-
-CTX_HALF = 0.5          # #449: half the model's window → the main Agent writes its own handoff and compacts when idle
-CTX_MUST = 0.75         # #449 b: still uncompacted at three quarters → once more, marked required
-CTX_ABS_CAP = 400_000   # legacy setting; never represents half a real context window
 SELF_COMPACT = ("这次心跳就是空闲：按 agentj-handoff 写交接，运行 `agentj capability compact --json`，排队后结束本轮。",
                 " This beat is idle time: write the handoff (agentj-handoff), run `agentj capability compact --json`, end the turn once queued.")
 INVITE_TTL = 1800       # s: a beat's self-compact invite (self_compact.py) expires with the beat's turn or after this
@@ -655,19 +648,6 @@ class Heartbeat:
             d[field] = dict(list(marks.items())[-32:])
             await asyncio.to_thread(self._save, d)
         return r
-
-    def prewake_guard(self) -> dict | None:
-        """Compatibility seam: context or model cost cannot veto a heartbeat.
-
-        #449 Nov 4 10:03 supersedes the earlier #418/P589 context/cost pause.
-        Existing work discovery, quiet periods, daily budget and authority guards
-        still apply; context_note gives only the main Agent its compact invite.
-        """
-        return None
-
-    def ctx_threshold(self, top: float) -> float:
-        """Only the actual window defines 'half'; legacy absolute cap cannot lower it."""
-        return top * CTX_HALF
 
     def context_note(self, now: float, d: dict) -> str | None:
         """Current trustworthy model window: below 50% or unknown window → None.

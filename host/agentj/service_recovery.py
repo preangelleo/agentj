@@ -614,9 +614,9 @@ def run(st, target, *, timeout=45, install=None, status=None, ready=None, runner
     pending = None
     until = time.monotonic() + READY_LIMIT    # co-aa0545: one idle-wait budget per job
     try:
+        from . import update, auto_update, upgrade_diag
         if __version__ != target:
             raise service.ServiceError('recovery_version_mismatch')
-        from . import update, auto_update, upgrade_diag
         auto_job = auto_update.read(st, auto_update.JOB)
         auto_active = auto_job.get('phase') in ('installing', 'installed', 'rollback') or (
             # vr-upgrade-svc-restart-1210: the restart a busy rollback left to this worker is not an upgrade to announce
@@ -689,8 +689,11 @@ def run(st, target, *, timeout=45, install=None, status=None, ready=None, runner
         return 0
     except Exception as e:
         reason = e.reason if isinstance(e, service.ServiceError) else type(e).__name__
-        if pending and reason != 'maintenance_busy' and not os.environ.get(SIBLING_ENV):
-            upgrade_diag.remember_recovery(st, pending, target, 'failed', reason)
+        if reason != 'maintenance_busy' and not os.environ.get(SIBLING_ENV):
+            with contextlib.suppress(Exception):
+                phone = auto_update.read(st, phone_update.RESULT)     # installed, not yet taken by a new service
+                if pending or phone.get('reason') == 'upgraded' and phone.get('to') == target:
+                    upgrade_diag.remember_recovery(st, pending or upgrade_diag.read(st), target, 'failed', reason)
         record(st, 'failed', target, reason,
                gate=getattr(e, 'gate', None), where=getattr(e, 'where', None))
         return 1

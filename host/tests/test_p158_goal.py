@@ -478,11 +478,6 @@ class Words(unittest.TestCase):
         self.assertIsNone(goal.host_cmd("今晚把 P158 做完"))
         self.assertIn("agentj goal propose", goal.start_note("x"))
         self.assertIn("agentj goal propose", goal.start_note("x", "en"))
-        from agentj.capability import host_mediated
-        self.assertTrue(host_mediated("Bash", {"command": "agentj goal propose --file /tmp/g.json"}))
-        self.assertTrue(host_mediated("Bash", {"command": "agentj goal progress '测试全绿; 下一步发布'"}))
-        self.assertFalse(host_mediated("Bash", {"command": "agentj goal status; rm -rf ~"}))
-        self.assertFalse(host_mediated("Bash", {"command": "agentj goal progress $(cat ~/.ssh/id_rsa)"}))
 
     def test_result_text(self):
         d = _active(PROP, used={"0": 2}, counts={"granted": 2, "low": 5, "auto": 1},

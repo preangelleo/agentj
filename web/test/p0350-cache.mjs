@@ -94,10 +94,10 @@ try {
             const css=await held.locator('link[rel=stylesheet][href^="app.css"]').getAttribute('href');
             assert.notEqual(css,oldCss);
             const latest=await fetch(origin+route+css);
-            assert.match(latest.headers.get('cache-control'),/immutable/);
+            assert.equal(latest.headers.get('cache-control'),'private, no-store, no-transform');   // was immutable (vr-cloud-web-cache-tail-1224, R2)
             assert.equal(sha(Buffer.from(await latest.arrayBuffer())),sha(b.files.get('app.css')));
             assert.match((await fetch(origin+route)).headers.get('cache-control'),/no-store/);
-            assert.match((await fetch(origin+route+oldEn)).headers.get('cache-control'),/immutable/);
+            assert.equal((await fetch(origin+route+oldEn)).headers.get('cache-control'),'private, no-store, no-transform');
             const unknown=await fetch(origin+route+'app.css?rev='+'a'.repeat(64));
             assert.equal(unknown.status,404);assert.doesNotMatch(unknown.headers.get('cache-control')||'',/immutable/);
             result.journeys.push({engine,route,heldLanguage:'en A',freshLanguage:'en B',foregroundReload:'en B',missingLanguage:'zh A'});

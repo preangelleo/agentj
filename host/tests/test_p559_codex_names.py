@@ -130,9 +130,7 @@ class CodexNames(Fixture):
                 with self.subTest(tool=tool):
                     self.assertEqual(p.main_requirement(tool, inp), "allow")
                     self.assertEqual(await self.pre(g, tool, inp), {})  # never answer a native permission request
-                    self.assertIsNone(p.bound_action(tool, None))
                     self.assertIsNone(p.tool_action(tool))
-                    self.assertFalse(p.computer_use_grant_op(tool))
                     self.assertIn(p.channel_tool_decision(tool), ("deny", "handoff"))
             self.assertEqual(self.denied(), [])
             self.host.ask.assert_not_awaited()

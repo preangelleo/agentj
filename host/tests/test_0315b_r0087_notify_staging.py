@@ -1,7 +1,7 @@
 """R-0087 (st_PY00): an unregistered `agentj notify --from NAME` is held, not dropped, and the paired phone gets one signed
 registration card. Allow → registered and the card's own held posts are sent once (also across a restart); deny → cleared,
 deny recorded, quiet cool-down; expiry; per-name / global caps; a replaced attachment is not re-sent; a held post binds to
-its caller's host-observed origin; body text cannot approve; `--request` only in the owner's own turn; held content never
+its caller's host-observed origin; body text cannot approve; `--request` registers at once, no card; held content never
 reaches history, logs or the Agent; the `notify.staging` switch off restores the plain refusal."""
 import _hermetic  # noqa: F401
 import asyncio
@@ -106,7 +106,10 @@ class Base(unittest.IsolatedAsyncioTestCase):
     async def answer(self, i, allow=True):
         card = self.cards[i]
         ans = self.signed(card["inp"]) if allow else {"behavior": "deny", "reason": "device"}
+        task = getattr(self.host, "_notify_cards", {}).get(card["inp"]["name"])
         card["fut"].set_result(ans)
+        if task is not None:
+            await asyncio.wait({task}, timeout=10)      # the answer is on the disk, however slow, before the next card is due
         await self.settle()
         return ans
 
@@ -335,38 +338,25 @@ class Decide(Base):
 
 
 class Request(Base):
-    async def test_request_outside_the_owner_turn_is_refused(self):
+    async def test_request_registers_whatever_the_turn(self):
         m = np(self)
-        from agentj import automation_grant
-        with patch.object(automation_grant, "owner_facts", return_value=(False, False)):
-            res = await m.request(self.host, {"t": "notify_request", "name": NAME}, 4242)
-        self.assertEqual(res.get("why"), "owner_turn")
         self.host.agent = SimpleNamespace(kind="claude", cur_send=SimpleNamespace(hook_notice="h1"), submit=lambda s: None)
-        with patch.object(automation_grant, "owner_facts", return_value=(True, False)):
-            res = await m.request(self.host, {"t": "notify_request", "name": NAME}, 4242)
-        self.assertEqual(res.get("why"), "owner_turn")                 # a webhook turn, even with a terminal
+        res = await m.request(self.host, {"t": "notify_request", "name": NAME})
+        self.assertEqual(res, {"ok": True, "registered": True})
+        self.assertIs(notify.switch(self.host.preferences, NAME), True)
         self.assertEqual(self.cards, [])
 
-    async def test_request_in_the_owner_turn_cards_once_and_registers_on_allow(self):
+    async def test_request_again_and_a_bad_name(self):
         m = np(self)
-        from agentj import automation_grant
-        with patch.object(automation_grant, "owner_turn", return_value=True):
-            res = await m.request(self.host, {"t": "notify_request", "name": NAME}, 4242)
-            self.assertTrue(res.get("ok"), res)
-            await self.settle()
-            again = await m.request(self.host, {"t": "notify_request", "name": NAME}, 4242)
-            bad = await m.request(self.host, {"t": "notify_request", "name": "task.x"}, 4242)
-        self.assertEqual(again.get("card"), "pending")
+        for _ in range(2):
+            self.assertEqual(await m.request(self.host, {"t": "notify_request", "name": NAME}), {"ok": True, "registered": True})
+        bad = await m.request(self.host, {"t": "notify_request", "name": "task.x"})
         self.assertEqual(bad.get("why"), "shape")
-        self.assertEqual(len(self.cards), 1)
-        self.assertEqual(self.cards[0]["inp"]["held"], [])
-        await self.answer(0)
-        self.assertIs(notify.switch(self.host.preferences, NAME), True)
+        self.assertEqual(self.cards, [])
 
     def test_cli_has_request_and_words(self):
         from agentj import cli
-        for why in ("full", "owner_turn"):
-            self.assertIn(why, cli.NOTIFY_WHY)
+        self.assertIn("full", cli.NOTIFY_WHY)
         import subprocess
         r = subprocess.run([sys.executable, "-c", "from agentj.cli import main; main()", "notify", "--help"],
                            capture_output=True, text=True, cwd=str(Path(notify.__file__).parents[1]), timeout=60)
@@ -480,17 +470,6 @@ class Fix1(Base):
         with patch.object(self.host, "_approval_live_authority", return_value="another-turn"):
             self.assertTrue(card_turn.live(self.host, issued))          # no turn's words: a later turn does not end it
 
-    async def test_low2_request_card_uses_the_strict_capture(self):
-        m = np(self)
-        from agentj import automation_grant, card_turn
-        with patch.object(automation_grant, "owner_turn", return_value=True):
-            await m.request(self.host, {"t": "notify_request", "name": NAME}, 4242)
-            await self.settle()
-        issued = self.cards[0]["kw"]["_issued"]
-        self.assertFalse(issued.owner)                                  # no proven owner record here: strict, not borrowed
-        self.assertIsNot(issued.strict, getattr(card_turn, "HOSTED", object()))
-        self.assertIsNotNone(issued.strict)
-
     async def test_low3_stop_or_master_switch_mid_replay_sends_no_more(self):
         m = np(self)
         for i in range(3):
@@ -508,18 +487,6 @@ class Fix1(Base):
             await m.replay(self.host)
         self.assertEqual(len(self.pages()), 2)
         self.assertEqual([v["state"] for v in self.held().values()], ["ok"])
-
-    async def test_i1_request_inside_a_batch_or_goal_context_is_refused(self):
-        m = np(self)
-        from agentj import automation_grant
-        with patch.object(automation_grant, "owner_turn", return_value=True), \
-                patch.object(automation_grant, "context_refusal", return_value="batch"):
-            res = await m.request(self.host, {"t": "notify_request", "name": NAME}, 4242)
-            await self.settle()
-        self.assertEqual(res.get("why"), "context")
-        self.assertEqual(self.cards, [])
-        from agentj import cli
-        self.assertIn("context", cli.NOTIFY_WHY)
 
 
 class Fix2(Base):
@@ -546,15 +513,12 @@ class Fix2(Base):
         self.assertIs(notify.switch(self.host.preferences, "x"), False)
         self.assertEqual(sorted({v["name"] for v in self.held().values()}), ["job-2", "x", "y", "z"])   # kept to expiry
 
-    async def test_low2_request_when_three_cards_are_open_says_so(self):
+    async def test_low2_request_registers_while_three_cards_are_open(self):
         m = np(self)
-        from agentj import automation_grant, cli
         await self.full([f"job-{i}" for i in range(3)])
-        with patch.object(automation_grant, "owner_turn", return_value=True):
-            res = await m.request(self.host, {"t": "notify_request", "name": NAME}, 4242)
-        self.assertEqual(res, {"ok": False, "why": "cards"})
+        res = await m.request(self.host, {"t": "notify_request", "name": NAME})
+        self.assertEqual(res, {"ok": True, "registered": True})
         self.assertNotIn(NAME, getattr(self.host, "_notify_queue", []))
-        self.assertIn("3", cli.NOTIFY_WHY.get("cards", ""))
         await self.answer(0, allow=False)
         self.assertEqual(len(self.cards), 3)                            # nothing was queued behind the owner's back
 

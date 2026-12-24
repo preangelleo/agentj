@@ -332,7 +332,7 @@ class HostRequest(base.CardFixture):
         self.assertEqual(res["rc"], 0, res)
         self.package("task-flow")
         self.INGRESS = "injected"     # which grant answers the card is the point, not who may reach serve
-        with pv.task_run(owner=True), mock.patch.object(self.host, "_parked_take", side_effect=AssertionError("parked consumed")):
+        with pv.task_run(owner=True):
             res, _ = self.run_host(self.req("task-flow"))
         self.assertEqual(res["rc"], 0, res)
         # 0.30.19 (4c4228a208): CARD_LIST — harness level, shared / native mode and the scheduled scope each still card

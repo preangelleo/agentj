@@ -276,6 +276,7 @@ stale 401 `stale` · then per endpoint. Vector: `protocol/vectors/host-envelope.
 | `POST /v1/host/news/verify` (P393 #128) | `{"v":1,"t":"news_verify","channel","ts","email","code"}`; context `agentjarvis-host-news-verify-v1` | 200 = exactly the `/v1/host/news` read answer for the confirmed address (`{"ok":true,"on","queued","seats","email","sample_url"}`; the seat's person is now that address's account, created if new) · 401 `invalid_code` (wrong, expired, used up after 5 tries, never sent, not 6 digits; a code is bound to the host that asked for it) · 400 `bad_email` · 409 `account_email` · 403 `not_bound` · 503 `unavailable` |
 | `POST /v1/host/seat-bind` (seat setup) | `{"v":1,"t":"seat_bind","channel","ts","token","name"}` (`token` matches `^ajt_[A-Za-z0-9_-]{43}$`; `name` already normalised per the Agent-name rules) | 200 `{"status":"bound","host_id","tenant":{"slug","name"},"agent_name"}` (also for an idempotent **replay**: the channel is already bound by this same key through the setup this code belongs to — same answer, nothing written) · 404 `invalid_setup` (unknown, expired, revoked or already used — one answer) · 409 `{"error":"name_taken","suggestions":[…]}` · 402 `payment_required` (the company no longer pays for that seat) · 409 `already_bound` (this channel is bound) · 409 `billing_busy` (a billing change of the company is being processed; nothing used — retry in a few minutes; `agentj login` exits 6) · 500 `internal` (any other server failure; nothing used) · 400 `bad_name` / `name_required` / `bad_request` · 429 `rate_limited` (`retry-after`; ≤ 10 failed seat-binds per IP bucket per hour, ≤ 10 per channel per hour, claimed before the code is looked at) |
 | `POST /v1/host/seat-leave` (seat setup, review SS-02) | `{"v":1,"t":"seat_leave","channel","ts"}` + optional `"host"` (the host id to leave) | 200 `{"status":"left"}` · 404 `not_found` (this channel is not bound with this key, it is bound to another `host`, or it was bound with the 8-character code, not a seat setup) · 429 `rate_limited` (≤ 10 per channel per hour, `retry-after`; with `host`, a repeat and a 404 count too) |
+| `POST /v1/host/seat-leave` from a host added with the 8-character code (vr-cloud-small-tail-1223) | the same + `"code_host"` (the host id that was unlinked) | 200 `{"status":"left"}` (also for a repeat, or when the owner had already removed it) · 404 `not_found` (no such code binding of this channel and key) · 429 as above · 400 from a server older than this |
 | `POST /v1/host/templates` (L3.5) | `{"v":1,"t":"templates","channel","ts","nonce"}` (`nonce` = 16 random bytes, b64url) | 200 `{"templates":[{"id","version","title":{"zh","en"},"sha256","files","bytes"}]}` · 403 `not_bound` · 402 `payment_required` (seat not paid / comp: grace or suspended) · 409 `replay` (this nonce was answered before) · 429 `rate_limited` (≤ 60 template requests per host per hour, list and packages together, `retry-after`) |
 | `POST /v1/host/templates/<id>` (L3.5) | `{"v":1,"t":"template","channel","ts","nonce","id"}` (`id` = the path's, `^[a-z0-9][a-z0-9-]{0,39}$`) | 200 `{"id","version","title","sha256","files":[{"path","sha256","content"}]}` · 404 `unknown_template` · the same 403 / 402 / 409 / 429 |
 | `POST /v1/host/plaza/search` (plaza P2) | `{"v":1,"t":"plaza_search","channel","ts","q"}` + optional `"limit"` (1–20) | 200 `{"note","query","items":[…]}` · 403 `not_bound` / `plaza_requires_seat` · 400 `bad_query` · 429 |
@@ -395,9 +396,9 @@ Any endpoint may answer 500 `{"error":"internal"}` (no detail); the host treats 
   2. The marker `seat_leave_pending.json` `{api, host_id, slug}` is written and synced to disk, then `cloud.json` is removed, both
      under `cloud.lock`. In this order a running serve never takes the 403 `not_bound` of the owner's own unlink for an unbind on
      the account page, which removes every remote. A folder in the marker's place is moved aside; a marker that cannot be read counts
-     as none; one that cannot be written stops the unlink. A `via: "code"` link has no marker: it is removed locally only, as before,
-     and the CLI says that this host hears of no later revocation on the old page, to remove the host there, and to use
-     `agentj revoke` here.
+     as none; one that cannot be written stops the unlink. A `via: "code"` link has no such marker but a list of its own, see the end of
+     this item; until the account page was told, the CLI says that this host hears of no later revocation on the old page, to
+     remove the host there, and to use `agentj revoke` here.
   3. A signed `seat-leave` with `host` = the removed link's host id. `left` or 404 with the body `{"error":"not_found"}` removes the marker;
      anything else keeps it and the remotes, also a 404 with any other body (a proxy, a parked domain, a missing route). The next
      `agentj unlink` (no new verification) or `agentj login` sends it again, each time after a revocation round for that binding,
@@ -426,6 +427,13 @@ Any endpoint may answer 500 `{"error":"internal"}` (no detail); the host treats 
   charge, one audit row `seat_left`. Answers: 200 `{"status":"left"}`; 404 `not_found` (not bound / another key / code-bound — also
   for a repeat without `host` after a lost answer: the goal holds, nothing more is written); 429. It can only take the host *out*; it never
   binds, approves or adds anything.
+  **A `via: "code"` link** (vr-cloud-small-tail-1223) sends the same message with `code_host` = the host id that was unlinked. Who
+  may unlink is unchanged (the owner's fresh verification at the host); this is its notice. The host writes
+  `code_leave_pending.json` (0600: api, host id, account slug; no secret) before it removes `cloud.json`, sends, and drops the entry
+  only on 200 `left` or on 404 with the body `not_found`. Anything else (no network, 5xx, 429, a refusal by an older server) keeps
+  it: `agentj serve` tries again at its start and then after 1 minute, doubling to 1 hour, and `agentj login` sends it first. One
+  sender at a time; an entry whose host id is still the current one is not sent, whatever address it names; the id keeps a late
+  notice off a newer binding. On 404 the CLI does not claim a removal: it asks the owner to check the account page.
 - **Templates (L3.5)** — the closed template library for the workflow design wizard (`dashboard/DASHBOARD_API.md` §8). Read-only:
   an answer can only hand the host template text; the host writes it nowhere but `<work folder>/workflows/<id>/`, never runs it and
   never enables it (`agentj wizard add-template` writes `task.json` with `enabled: false` and refuses a package that says otherwise).
@@ -836,6 +844,7 @@ a revoke in the middle stops the message there (P33-X07).
 | host → device | `{"t":"say_state","sid","s":"transcribing"\|"taken"\|"delivered"\|"cancelled"\|"failed"\|"done"[,"why"]}` | progress after `say_res` (`done` only answers `say_sync`, P398); `taken` (P282) = the Agent took it off its queue and is opening the harness for it (a shared Codex spawns + resumes first) — no longer shown as queued, a withdraw may still win until `delivered`; `delivered` = handed to the harness (Claude Code stdin line written / Codex `turn/start` sent / OpenCode `prompt_async` accepted). Older phones ignore `taken` |
 | host → originating device | `{"t":"say_state","sid","s":"asr_route","notice":"local_fallback"}` or `{"t":"say_state","sid","s":"asr_route","remote":true}` | Optional live recording-attachment route result. Fallback reports a usable local transcript. Remote success silently ends the outage on the phone. It does not change the send state and is outside history and `say_sync`. Older phones ignore the phase. |
 | host → sending device | `{"t":"say_state","sid","s":"recv"}` | vr-0323: early receipt, sent on the asking session the moment a valid say with a new sid from a paired phone is in (before the durable receipt and the Agent; refused / dup frames get only their `say_res`). No content. The page then waits for `say_res` up to 120 s from the send instead of 30 s; nothing else changes (`say_res` follows as before). Never an answer to `say_sync`. Older phones ignore the phase; older hosts never send it |
+| device → host | `{"t":"say_time","sid","sent","recv","res"}` | vr-cloud-send-fast-1224: how long this message took on the phone, ms from the tap (its frame left / `recv` heard / `say_res` heard; `null` = never). Only after a `say_res ok:true` that carries `ms`: `{"wait","recorded"}`, the host's own ms from the frame's arrival. Numbers only. Not answered; the host writes them to host.log next to its own steps (`say_ack`, `say_handed`, `say_phone`). Older hosts send no `ms` and get none; older phones ignore `ms` |
 | device → host | `{"t":"say_cancel","sid"}` | relay's 「× 取消」 |
 | host → device | `{"t":"say_cancel_res","sid","r":"cancelled"\|"already_delivered"\|"not_found"}` | `cancelled` = it will never reach the Agent; its attachments go back to staged under the same ids (TTL continues) |
 | device → host | `{"t":"say_sync","sids":["<sid>",…≤ 32]}` | P398, only to a host announcing `ready.caps` `"ss1"`: after a reconnect, where this device's still-queued sends are (a `say_state` sent while the phone was away is lost). The host answers each sid with a `say_state` on the asking session only, from its own record (the live sends, then the P313 receipts): `delivered` (handed over, or maybe handed over), `cancelled`, `failed`, or `"done"` (finished, or unknown to this host — another device's sid reads the same, never its state); nothing while it still waits, so the phone keeps 「取消」. Older phones never send it; a phone talking to an older host settles a queued send from its page instead (closed, or a reply under way) |
@@ -861,7 +870,7 @@ a revoke in the middle stops the message there (P33-X07).
   withdraws that device's own unsent message (it narrows, like `grant_off`).
 - The old device `msg` stays valid (text ≤ 4 000, or ≤ 20 000 from a `p33` device); a `p33` phone sends `say` only.
 
-### 10.2a `msg_steered` — the owner's message went into the running Codex turn (0.26.9, #471; ADR-0269-w2-steer)
+### 10.2a `msg_steered` — the owner's message went into the running Codex or shared Claude Code turn (0.26.9, #471; ADR-0269-w2-steer · vr-cloud-claude-steer-1222)
 | direction | message | meaning |
 |---|---|---|
 | host → device (every ready p33 phone) | `{"t":"msg_steered","mid":<turn id>,"turn":<turn id>\|true[,"uncertain":true]}` | the say whose page is `mid` was not queued: the host handed it to the Codex turn that is running (app-server `turn/steer`), whose page is `turn` (`true` when no page is known). The page `mid` is closed `"end":"done"` with `"card":{"steered":<turn>}` (persisted — a reconnecting phone reads the card, the event is not replayed). The sender also gets the usual `say_state` `delivered` first. Later output of that turn keeps going to page `turn` (the web renders it as a continuation, CONTRACT §D). Older phones ignore the type and see the say as delivered. `uncertain` (security-r2 N-4, P33-X08): the steer was written but Codex never answered (15 s timeout / link broken mid-way) — it may or may not be in the turn; never re-sent, never queued again. Its page carries `card.uncertain:true` and the reply text 「已发给 Codex，但它没确认收到：可能已插进这一轮，也可能没有。不会重发。」 (humane `steer.uncertain`); the sender gets `say_state delivered` (no 「取消」; `say_cancel` → `already_delivered`, `say_sync` → `delivered`) |
@@ -869,7 +878,7 @@ a revoke in the middle stops the message there (P33-X07).
   phone/terminal say (`provenance.is_owner`) into a turn started by the owner's own phone/terminal say; never a scheduled /
   research / workflow run, a review / compaction / rate-retry turn, a voice note still transcribing, a native slash command,
   a say behind an earlier queued item, or a shared session still waiting behind the desktop's turn. One steer at a time, in
-  arrival order. Claude Code / OpenCode unchanged.
+  arrival order. Shared Claude Code: below. Independent Claude Code / OpenCode unchanged.
 - **Probe, fallback**: `turn/steer {threadId, expectedTurnId, input}`; JSON-RPC `-32601` / unknown method / unknown variant /
   experimental-only = unsupported for that app-server process (cached by pid; a relaunch probes again); any other JSON-RPC
   error, or an app-server not running (nothing written) = this message only, queued exactly as before (`say_res`
@@ -879,6 +888,41 @@ a revoke in the middle stops the message there (P33-X07).
   no text.
 - **Withdraw**: the steer holds the send's lock (as `deliver` does), so `say_cancel` answers `cancelled` only when the steer
   did not go out and `already_delivered` after it did.
+
+- **Shared Claude Code** (vr-cloud-claude-steer-1222, host `claude_steer.py`; the owner's setting
+  `agent.insert_while_busy`, **off by default**. Off = the queue exactly as before, except *Stop everything*, the *Envelope* after one, and the list on disk). Same event, same `card.steered`. Differences:
+  - *Who*: what the owner wrote — phone / terminal, verified WeChat, owner e-mail, Telegram private chat — into a turn one of
+    them opened. A same-owner device's task (written by the Agent there), a message WeChat marks as forwarded, friends, guests,
+    groups, Telegram forwards, webhooks, automation, external MCP, host notes, slash commands, a voice note / attachment not
+    ready and anything behind an earlier waiting owner message (one an upgrade kept included) stay queued. The running turn's source, trust and grants do not change.
+  - *Before it is read*: Claude Code takes the message at its next tool boundary. Until then the page is `"end":"open"` with
+    `card.inserting` ∈ `wait` · `confirm` (its own question is open) · `compact` · `next` (the turn ended first: this message opens
+    the next turn, on this same page; the field goes when it does). It replaces `card.queued`; it is not a queued message
+    (`queue_drop` / `say_cancel` → `already_delivered`). An unknown value reads as `wait`. An older page shows an ordinary open turn.
+  - *Read*: `msg_steered` + `card.steered`, `card.inserting` gone. A phone say is closed (`"end":"done"`). A say from WeChat,
+    e-mail or Telegram stays `"open"` until the turn ends, then carries that turn's words from the moment it was
+    read, and they go back to that channel once.
+  - *Unconfirmed*: written, and Claude Code neither listed nor read it within 20 s, or it went away → `uncertain:true`,
+    `card.uncertain`, reply text humane `steer.uncertain_claude`. Never re-sent. If its record still turns up, a plain `msg_steered`
+    corrects the page. It holds back nothing after it: neither the automatic handover nor the same words sent again.
+  - *Stop* ends the running turn only. What was handed over and not read yet opens the next turn.
+  - *Stop everything* (`estop`) takes back what was not read: `"end":"stopped"`, no `card.inserting`, reply text humane
+    `steer.stopped`, `say_state {s:"cancelled", why:"stopped"}` — as for a queued message. Claude Code still holds it, so the
+    `UserPromptSubmit` hook answers `{"decision":"block","reason"}` when it comes up, during the stop or after it is lifted. This
+    outlives a restart of the host. With no answer from the host the hook script refuses by itself: any whole Agent J envelope while
+    everything is stopped, afterwards the messages listed in `shared-stopped.json`. `agentj stop` with the host service away marks that
+    list too; if it cannot, everything is stopped all the same and the command says so (exit 1; in the host, in the stop notice).
+    No host, no page: a message refused while the host is away keeps the page the last run left.
+    **Also with the switch off**: the running turn's own message, written and not read yet (the first one from the phone into a turn
+    typed at the computer), is taken back in the same way.
+    Read all the same (the hook was removed from Claude Code's settings): `msg_steered`, `"end":"done"`, reply text humane `steer.ran`.
+  - *Envelope*: `msg="<12 hex>"` after `source-role`, new for every message, because Claude Code drops a message whose whole text is the
+    sender's previous one within 30 s. With the switch off only after a stop (also one before a restart). It proves nothing about who is speaking. No record of
+    the message at Claude Code = the page never says 「收到。」.
+  - Held codes (`say_state {s:"held", why}`) added: `menu` · `inbound_hold` · `claude_gone` (nothing was written; tried again, ≤ 3).
+    host.log `claude_steer {result, id, was?, ms?}` — no text.
+  - *On disk* (`shared-stopped.json`, 0600), with the switch off too: an ordinary message is listed from just before it is written until it is read:
+    session, process, record id, digest, page, device; no words. After a restart of the host with nothing stopped it changes no page then.
 
 ### 10.2b `queue_drop` — the owner removes waiting messages from the queue (0.30.78, 0378)
 | direction | message | meaning |
@@ -1314,6 +1358,8 @@ tokens, characters, dollars when known); nothing leaves the computer.
 A shared reply request adds `shared:true` to `tts_get` or `tts_script` and still carries its completed turn ID. A Host reading of a card field uses `tts_get {r,shared:true,text}` with bounded plain text and no turn ID. It skips compression and returns the same ordered, bounded WAV stream as a reply. Browser-local speech needs no synthesis request. `tts_clear {r}` clears the private read-aloud caches and returns `tts_clear_res {r,ok,why?}` to the requesting paired device. An in-flight synthesis or preview can return `busy`.
 
 **Card speech (candidate, 2026-12-19).** With a nonempty `voice.tts.custom` (HTTP or command), or the legacy `voice.tts.mode=host` and `voice.tts.provider=command`, the Host advertises `command:true` and `voice_hints` in the shared view. The browser requests Host audio even when the shared provider is `phone`. Shared `tts_get` carries `card_kind` (`reply` for a turn, `poem`, `english` or `learning` for a card) and `trigger` (`manual` or `auto`). The browser includes `command:true` for either custom transport. The Host must fail that request if custom speech becomes unavailable. A synthesis failure returns `tts_end` with `ok:false` and `why:"custom_tts"`. No paid synthesis retry follows.
+
+**Device-voice fallback (vr-cloud-speech-fallback-1224).** `tts_end` may carry `text` (at most 8000 characters): the spoken script the Host already had for a reply. It is absent when there is none and with `why:"unsafe_text"`. The browser reads the same passage with its own local voice when the request times out, the connection ends, the speech service is out of reach or the audio does not play. It uses `text` when present and the full passage otherwise. It sends no second `tts_get`. An older Host sends no `text`; an older browser ignores it.
 
 The existing `pref_set` accepts `voice.tts.voice_hints`, a map keyed by card kind. Each value is empty or matches `[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}`. Factory hints are `warm` for replies and poems and `bright` for English. A missing or empty entry in a saved map omits the hint. The selected service can override the hint. URLs, request templates, key references and command arguments stay on the Host. Only the local configuration interface can set `voice.tts.custom`.
 
@@ -1882,13 +1928,17 @@ No wire change: this section states the `say` / `dup` contract (§10.2) that the
   notice to an open page for an accepted or delivered request. The host records that binding for an ordinary
   paired phone message before submitting it and when a verified upgrade hold is claimed. An interrupted `recv`
   may have reached the harness. A dispatch without a trustworthy acknowledgement records coordinates in a
-  separate notice-only field, which cannot supply completion evidence. A held message that fails before dispatch
+  separate notice-only field, which cannot supply completion evidence. (vr-cloud-send-fast-1224:) `say_res ok` now follows
+  the record alone (page and `recv` line, both fsync'ed), before the hand-over. A `recv` line with the host's seal says that no
+  harness has seen the message yet: only such a message is continued after a restart. Right before the hand-over a
+  notice-only `deliv` line ends that, so a message a harness may have seen is still never run again. A held message that fails before dispatch
   can update its original page only with a matching binding. A missing page or an open page without a matching
   binding goes to one `sys` page counting uncertain deliveries. An ended page keeps its contents without another
   notice. A manual resend has a new `sid`. No wire change.
   Not covered: a device that used more than 1 024 other `sid`s in between (impossible from one
   phone's queue of ≤ 50, but another tab of the same pairing shares the device id), and a store the disk refuses (logged
-  `say_receipts write_failed`; memory dedupe as before, the message is never refused for it). An older host without `p33`
+  `say_receipts write_failed`; since vr-cloud-send-fast-1224 the message is refused, `say_res ok:false why:"other"`, instead of
+  being confirmed without a record). An older host without `p33`
   gets §8 `msg`, which has no `sid`: no dedupe there.
 
 ## 15. Compaction preparation (F24, 0.15.2) — and the main Agent's recall (F22)
@@ -2217,8 +2267,12 @@ signCount). A device whose record has no passkey: `no_passkey` (it cannot open t
 inside the Noise session (fragments §10.1 for p33; an older session that cannot take it gets `send`, the card stays open
 with a new nonce). Then everywhere `{"t":"secret_out_done","id","result":"picked"|"expired"|"declined"|"stopped"|"gone",
 "at":<ms>}`: one pickup, the value is wiped, history gets one `sys` line 「已领取「name」 HH:MM」 (no value). Refusals:
-`{"t":"secret_out_err","id","why":"passkey"|"no_passkey"|"send"|"gone"}`. Stop everything voids open cards; serve stop →
-`gone`.
+`{"t":"secret_out_err","id","why"}`, `why` = `passkey` (the assertion was checked and did not verify: the only one that may
+say the fingerprint was not recognised) | `no_passkey` | `shape` (no assertion in the request) | `replay` (an older nonce) |
+`expired` | `pairing` (this device was paired, or its key replaced, after the card was sent) | `questioned` (the owner's
+question is still open) | `send` | `gone` (picked up, declined, withdrawn or stopped) | `stale_revision` (a legacy bare
+decline). The card's source never decides a pickup (vr-cloud-pickup-source-1224). Stop everything voids open cards;
+serve stop → `gone`.
 
 **Page**: the value is shown in the card (text in mono; a file as a text preview when UTF-8, plus 「下载文件」 through a Blob URL),
 「复制」 uses the clipboard; 「完成」, 2 minutes, `pagehide` or the page becoming hidden clear it (file bytes zeroed). Never in
@@ -2477,6 +2531,31 @@ width, never over the Agent's name); robots dance (12 steps / 2.4 s), pop in whe
 opens the global centred dialog「有 N 个 Agent 在后台干活 · <Agent 名> 正在替你监控」 listing every item: its robot (24 px) · who · what. ESC / a tap outside / 知道了 close it; the list going empty closes it. P160: every row is a button (Enter / Space too) — it turns the dialog into that task's card: its robot (24 px) above who (the title), the whole task title, 「<where> · 已经干了 N 分钟」, 最近一步 (`last`) and, for a dispatch, 报告 (path + first line, or 还没写出来); `busy_get` again every 4 s while the card is open; 返回 → the list (closed when nothing runs); a task that ends while its card is open → 「已经做完了」 (the dialog stays until 返回 / 知道了). A host without `busyget` → the card shows what the list knows + 「电脑上的 Agent J 版本较旧」 and asks nothing. Host
 text only through textContent. The same centred dialog (`.gdlg`) carries the §P120 version notice (「服务器已升级」+ 刷新),
 which still never takes focus.
+
+### 22.2 A long job's progress card (vr-cloud-progress-card-1223)
+
+`tasks[i].card` (optional) = the steps that job itself reported; `ended` (optional, beside `tasks`) = finished jobs that had a
+card, newest first: `[{"id","who","kind","label","since","ended","c","card"}]`, kept 24 h, at most 10. Only `tasks` is counted,
+dances and holds capacity or a restart. A page without this ignores both; a host without it sends neither, and a job that reports
+no steps has no `card`: the row then looks as before.
+`card` = `{"task","run","seq","at":<ms>,"state","steps":[{"label","status","note"?,"old"?:true,"file"?:{"name","item"?}}],"over"?:true,"quiet"?:<minutes>}`
+— `task` = the job id the card belongs to (a job done again has its own `id` and keeps `task`); `status` ∈ pending · active · done ·
+waiting · failed · unknown, `state` ∈ waiting · active · unknown · done · failed; `old` = the note is the last one known;
+`file.item` = a §13 media item, opened with `media_get` (absent when the file is missing, empty or may not be sent: name only).
+
+Writer: only the program that does the work. `agentj busy run` gives its command `AGENTJ_BUSY_TASK` and `AGENTJ_BUSY_RUN`;
+`agentj busy step …` appends one JSON line (≤ 1 KiB) to `<state>/agentperm/busy/progress/<task>.jsonl` and counts `seq` under the
+file lock: `{"v":1,"task","run","seq","at",…}` + `"plan":[{"id","label","quiet"?:<minutes>}]` (≤ 12) | `"step","status","note"?,"code"?:<1–255>,"file"?,"ask"?` |
+`"end":"done"|"failed","title","who","kind","since"` (written by the wrapper from the exit code). `agentj busy step ID -- command`
+takes the result from the exit code; a failed one without a note of its own keeps it in `code`, and the host sends it as `note` in the
+owner's language (「检查没通过，编号 3」, `humane.json` `busy.step_failed`). `agentj busy run --redo <task>` = run + 1 on the same card, starting from the plan it had.
+
+The host only merges, every 2 s: a line of another task, a malformed one, an unknown step and anything not newer by (`run`, `seq`)
+is dropped and logged (`busy_step_dropped`: reason + count, no content); the clock never decides. Position and merged cards are in
+`<state>/busy/cards.json`, so a restarted serve goes on from there. `waiting` is shown only while the question named by `ask` is open
+on the host, else `unknown`. The job and its item gone without an end line → `unknown` (≤ 2 min in another PID namespace). Alive
+but no news for 10 min (the step's own `quiet` instead, when set; the owner's time to answer does not count) → `quiet`, nothing else changes.
+The page also shows unfinished steps as `unknown` while the computer is unreachable.
 
 ### P151 — shared Claude: turn end without Stop; compaction / clear handoff
 - A shared Claude turn whose last block is a tool call (ScheduleWakeup, Monitor) sends no Stop hook; the transcript's
@@ -2781,6 +2860,29 @@ only), files?, at?, by?, rows? ([[label, answer text, recommended?]], answered)}
   answer-file path) — the owner's page carries `src.form = {id, title}`. It is not signed and grants nothing (like any say).
 - **Withdraw**: `say_cancel` of a queued answer re-opens the form (`state: open`); its attachments are staged again.
 - host.log: `form_sent` / `form_answered` / `form_refused` / `form_cancel` / `form_reopen` with id, kind and counts — never text.
+
+### 29.4 Forms and choosers written in a reply (`cardform1`, vr-cloud-form-submit-1224)
+
+A `form` or `choose` in an ` ```agentj ` fence of a reply is submitted from the card as an ordinary owner message. Both ends list
+`cardform1` in `caps`; the fields and their checks are those of `agentj.form/v1` (`forms.check` / `formwire.check`), the words and
+the reading of a block are shared in `protocol/vectors/reply-cards.json`.
+
+- device → host: `say` (§10.2) + `"card":{"turn","title","n","answers":{field id: value}}`, no `reply_to`. `turn` = the page of the
+  reply, `n` = which form / chooser with that title on the page (from 0, both kinds counted together).
+- **The host reads the block again** from the stored reply, checks `answers` and writes the words itself (`title: label value; …`).
+  Refused with `say_res {ok:false, why}`: `card_required` · `card_answer` · `shape` · `too_long` (nothing is kept) · `card_answered`
+  (another submission of this card was first; the phone counts it as submitted). A page that is gone: the phone's words go on as a
+  plain message.
+- **Once.** `turn.cards = [{title, n, at, by, rows: [[label, answer]], sid, dev}]` is written on the reply's page before anything can
+  yield; it is history, so every device, a reload and a host restart show the same. The same `sid` again is `dup` (§14). The owner's
+  message page carries `src.card = {turn, title, n, sid}`; withdrawing it, or a message that could not be handed over, opens the
+  card again.
+- **Offline** both kinds wait in the outbox of §14 (sealed, same `sid`), the card saying so.
+- **Without the cap.** A page without `cardform1` gets a form in words, as do WeChat, email, Telegram and voice (never the JSON).
+  A phone whose host has no `cardform1` sends the words with `reply_to`, and reads 「已提交」 back from the message quoting the reply.
+- **A block written wrongly** is shown in words. The host tells the Agent once per owner message where and why (`COMPONENT_ERRORS`);
+  wrong again, or the owner wrote meanwhile: words, no further try. Never for a reply to a channel.
+- It grants nothing: no approval, no tool permission. Secrets are refused as in every form.
 
 ## 29. Spend & speed — 花费与速度 (P204, 0.21, ADR-P204)
 
@@ -4632,7 +4734,7 @@ What the page reads; the host lanes own the emitting side. Unknown fields are ig
 - Terminal frames carrying `assist:true` are dropped by the page (never routed to the owner's terminal). The page never
   sends `term_*` for assist.
 - `msg_steered {mid, turn}` — `mid` = the owner message's turn id (integer) or its send id (`sid` string); the page drops it
-  from its queue, shows 「已插入当前这一轮」 on that page, never the queued notice. A history `card.steered:true` on the
+  from its queue, shows 「已插入当前这一轮」 on that page, never the queued notice. (`card.inserting`: §10.2a.) A history `card.steered:true` on the
   message's turn reads the same (survives a reload).
 - #471 card split is page-only (no wire): an open turn with a visible reply followed by an owner message (`src.k` phone ·
   telegram · wechat) → later output on a continuation page (same turn id). 「停下上一件」 on the owner's own queued page sends

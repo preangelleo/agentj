@@ -17,8 +17,10 @@ import subprocess
 import sys
 import time
 
-from . import approval_review, busy, busy_launch, busy_native, continuation, names, provenance, queued_exec, queued_transport
+from . import (approval_review, busy, busy_launch, busy_native, continuation, local_service_notice, names, owner_channels, privacy,
+               provenance, queued_exec, queued_transport)
 from .state import State
+from .text import pick
 from .queued_authority import Order, Original
 
 LIMIT = 128
@@ -35,6 +37,11 @@ QUEUE_LIMIT = 72 * 3600
 AWAY = ("not_running", "host_starting", "host_stopping")
 AWAY_POLL = 1
 CLAIM_WAIT = 120
+# A binding that cannot be read this moment decided nothing either: ask every second this long, then tell the owner, keep
+# the order and look now and then, until its own time runs out.
+UNREAD_LIMIT = 60
+UNREAD_SLOW = 30
+REGISTER_WAIT = 15
 
 
 def _digest(value):
@@ -120,6 +127,12 @@ def _ctl(root, operation, timeout=5, **data):
         return {}
 
 
+def _after(result):
+    """serve is there but could not read a binding: seconds until it wants to be asked again."""
+    after = result.get("after")
+    return after if type(after) is int and 0 < after <= UNREAD_SLOW and result.get("error") == "host_starting" else 0
+
+
 def register_cli(root, args, command):
     path = Path(args.token_file)
     try:
@@ -133,8 +146,13 @@ def register_cli(root, args, command):
         try:
             with os.fdopen(fd, "w", encoding="ascii") as stream:
                 os.fchmod(stream.fileno(), 0o600)
-                result = _ctl(root, "register", contract=_contract(args, command, os.getcwd()),
-                              inspection=args.inspection, repair=args.repair, unit=args.unit)
+                contract, end = _contract(args, command, os.getcwd()), time.monotonic() + REGISTER_WAIT
+                while True:
+                    result = _ctl(root, "register", contract=contract,
+                                  inspection=args.inspection, repair=args.repair, unit=args.unit)
+                    if not _after(result) or time.monotonic() >= end:
+                        break
+                    time.sleep(_after(result))
                 token = result.get("ticket")
                 if isinstance(token, str) and TOKEN.fullmatch(token):
                     stream.write(token)
@@ -172,27 +190,31 @@ def claim_cli(root, args, command):
         contract, end = _contract(args, command, os.getcwd()), time.monotonic() + CLAIM_WAIT
         while True:
             result = _ctl(root, "claim", START_WAIT, ticket=token, contract=contract)
-            if result.get("error") not in AWAY or "sealed" in contract or time.monotonic() >= end:
+            if not _after(result) and (result.get("error") not in AWAY or "sealed" in contract or time.monotonic() >= end):
                 return result
-            time.sleep(AWAY_POLL)
+            time.sleep(_after(result) or AWAY_POLL)
     except (OSError, ValueError, AttributeError):
         return {}
 
 
-def check_queue(root, key, *, poll=None, stop=None, path=None):
-    """With `stop` and `path`, a serve that is away is waited for until the order is stopped or runs out."""
+def check_queue(root, key, *, poll=None, stop=None, path=None, away=True):
+    """With `stop` and `path`, a serve that is away is waited for until the order is stopped or runs out. Without `away`
+    (a sealed order, pinned to this very serve) only a serve that says "ask again" is."""
     end, again = time.monotonic() + QUEUE_LIMIT, {}
     while True:
         result = (_ctl(root, "ready", START_WAIT, key=key) if poll is None else
                   _ctl(root, "wait", START_WAIT, key=key, poll=poll, **again))
         if result.get("ok") is True:
             return result
-        if stop is None or result and result.get("error") not in AWAY:
+        if (stop is None or not away) and not _after(result) or result and result.get("error") not in AWAY:
             raise QueueError("queue_timeout" if result.get("error") == "queue_timeout" else "dispatch_ticket")
         if time.monotonic() >= end:
             raise QueueError("queue_timeout")
         again = {"again": True}          # an unanswered first wait may already be recorded
-        stop.wait(AWAY_POLL)
+        if stop is None:
+            time.sleep(_after(result))
+            continue
+        stop.wait(_after(result) or AWAY_POLL)
         if stop.is_set() or not path.exists():
             return {}
 
@@ -213,9 +235,9 @@ def peer_waiting(writer):
         return False
 
 
-def finish_cli(root, it, code):
+def finish_cli(root, it, code, cwd=None):
     from .privacy import redact
-    _ctl(root, "finish", key=it["key"], code=code, **busy.delivery_status(it, code),
+    _ctl(root, "finish", key=it["key"], code=code, **busy.delivery_status(it, code, cwd),
          stop_signal=it.get("stop_signal"), stop_reason=it.get("stop_reason"), harness_task=it.get("harness_task"),
          log_tail=redact(it.get("log_tail", ""), paths=True)[-2048:])
 
@@ -232,6 +254,9 @@ class Ticket:
     wrapper: bytes | None = None
     original: Original | None = None
     order: Order | None = None
+    unread: float | None = None      # since when its binding could not be read
+    miss: str | None = None          # what the last check could not read
+    told: bool = False               # the owner knows, until this order can be read again
 
 
 @dataclass
@@ -268,6 +293,7 @@ class Book:
         self.notice_sequence = 0
         self.notice_receiver = None
         self.frozen, self.saved = False, None
+        self.unread_told = set()
 
     # ------------------------------------------------ the owner's queued orders across a restart (vr-queued-ticket-1222)
     @property
@@ -284,7 +310,7 @@ class Book:
         def row(t):
             return {"contract": t.contract, "chain": t.chain, "unit": t.unit, "tick": t.issue_tick,
                     "wrapper": t.wrapper.hex() if isinstance(t.wrapper, bytes) else None,
-                    "pins": {name: getattr(t.order, name) for name in Order.PINS}}
+                    "pins": t.order.pins()}
         tickets = {key: row(t) for key, t in self.tickets.items() if t.order and not t.order.ended}
         runs = {key: {**row(r.ticket), "pid": r.pid, "start": r.start, "item": r.item, "deadline": r.deadline,
                       "wall": r.wall, "waiting": r.waiting}
@@ -337,10 +363,52 @@ class Book:
         self.host.st.log("busy_dispatch_orders", result="restored", count=len(self.tickets) + len(self.runs))
 
     def withdraw(self):
-        """An owner or safety withdrawal ends every order that has not started, also for the next serve."""
+        """An owner or safety withdrawal, or a cleared conversation, ends every order that has not started, also for the next serve."""
         for order, _ in self._orders():
             order.ended = True
         self.save()
+
+    def cleared(self):
+        """The conversation is gone: also what only this process could start (sealed, inspection) goes with it."""
+        self.withdraw()
+        self.tickets.clear()
+        self.runs = {key: run for key, run in self.runs.items() if run.admitted and not run.controlled}
+
+    def _unread_channel(self, ticket):
+        """The owner channel of this order whose binding cannot be read right now."""
+        sources = [ticket.order.source] if ticket.order else [r.source.get("kind") for r in ticket.grant.roots] if ticket.grant else []
+        for kind in {s for s in sources if s in provenance.BOUND_KINDS}:
+            try:
+                owner_channels.read(self.host, kind)
+                self.unread_told.discard(kind)
+            except owner_channels.Unreadable:
+                return kind
+        return None
+
+    def _hold(self, ticket, run=None):
+        """The answer for an order that was just refused only because something could not be read, if nobody ended it:
+        neither started nor given up. Reading again here would take a failure that is over for a refusal.
+        A detached run's stored order has ended, not the run (`notified`); a withdrawal still ends that at its next check."""
+        kind, order = ticket.miss, ticket.order
+        if kind is None or order and order.ended and not (run and run.detached) or self.host.stopped():
+            return None
+        now = time.monotonic()
+        ticket.unread = now if ticket.unread is None else ticket.unread
+        late = now - ticket.unread >= UNREAD_LIMIT
+        if late and not ticket.told and kind not in self.unread_told:
+            ticket.told = True
+            if kind != "host":           # a channel is the same trouble for all its orders, the host's records are each order's own
+                self.unread_told.add(kind)
+            self.host.st.log("busy_dispatch_unread", channel=kind)
+            zh, en = {"wechat": ("微信绑定", "WeChat binding"), "telegram": ("Telegram 绑定", "Telegram binding"),
+                      "email": ("邮箱设置", "mail settings")}.get(kind, ("主机状态", "host state"))
+            label = privacy.redact(ticket.contract.get("label") or ticket.unit)
+            local_service_notice.host_notice(self.host, "order_unread", pick(
+                self.host.lang, f"后台任务「{label}」还在排队，没有丢，但{zh}一直读不出来，所以先不启动。读得出来后会自动继续。"
+                "请检查主机磁盘；如果是文件坏了，重新绑定后再派一次。",
+                f"The queued job “{label}” is kept but not started: the {en} cannot be read. It goes on by itself once "
+                "that works again. Please check the computer's disk; if the file is damaged, bind again and give the job once more."))
+        return {"ok": False, "error": "host_starting", "after": UNREAD_SLOW if late else 1}
 
     def other_input(self):
         """Input the owner did not send ends an order that has not entered its queue yet."""
@@ -368,9 +436,21 @@ class Book:
     def _authorized(self, ticket, table, run=None):
         original = ticket.original
         entered = bool(run and run.waiting)
-        if ticket.order is not None:
+        ticket.miss = self._unread_channel(ticket)
+        if ticket.miss is None and ticket.order is not None:
             if ticket.order.live(self.host, entered):
+                ticket.unread, ticket.told = None, False
                 return True
+            try:
+                ticket.miss = "host" if ticket.order.unread else None
+                if not ticket.order.bound(self.host):
+                    return False   # the owner unbound that channel
+            except owner_channels.Unreadable:
+                ticket.miss = ticket.order.source
+        if ticket.miss:
+            return False           # starting takes a fresh read; _hold keeps it
+        ticket.unread, ticket.told = None, False
+        if ticket.order is not None:
             if ticket.grant is None:
                 return False       # read back from disk: nothing of the old process can speak for it
         # vr-dispatch-after-ticket-1220: the owner's fixed order has entered its queue. Admission keeps
@@ -477,14 +557,16 @@ class Book:
             owner = self._owner(pid, table)
         if owner is None:
             return {"ok": False, "error": "no_owner_dispatch"}
+        if self._unread_channel(Ticket(contract, owner[0], owner[1], inspection, unit, 0, 0)):
+            return {"ok": False, "error": "host_starting", "after": 1}
         for key, row in list(self.tickets.items()):
-            if not self._authorized(row, table):
+            if not self._authorized(row, table) and (self._inactive(row) == "grant_expired" or not self._hold(row)):
                 self.host.st.log("busy_dispatch_retired", reason=self._inactive(row))
                 del self.tickets[key]
         self.runs = {key: run for key, run in self.runs.items() if self._pin(run, table)
                      and (run.admitted and not run.controlled and self._live(run.ticket)
                           or (not run.admitted or run.controlled) and run.timely()
-                          and self._authorized(run.ticket, table, run))}
+                          and (self._authorized(run.ticket, table, run) or self._hold(run.ticket, run)))}
         if len(self.tickets) >= LIMIT or len(self.runs) >= LIMIT:
             return {"ok": False, "error": "dispatch_capacity"}
         token = secrets.token_hex(32)
@@ -546,6 +628,9 @@ class Book:
         token = req.get("ticket")
         ticket = self.tickets.pop(_digest(token), None) if isinstance(token, str) and TOKEN.fullmatch(token) else None
         why = self._refusal(ticket, pid, table, req.get("contract"))
+        if why == "grant_inactive" and (hold := self._hold(ticket)):
+            self.tickets[_digest(token)] = ticket
+            return hold
         if why or len(self.runs) >= LIMIT:
             why = why or "dispatch_capacity"
             self.host.st.log("busy_dispatch_refused", reason=why)
@@ -583,6 +668,8 @@ class Book:
             del self.runs[key]
         else:
             why = self._refusal(run.ticket, pid, table, run.ticket.contract, run)
+            if why in ("grant_inactive", "grant_expired" if run.waiting else None) and (hold := self._hold(run.ticket, run)):
+                return hold
             if why:
                 del self.runs[key]
         if why:

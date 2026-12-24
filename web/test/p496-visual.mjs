@@ -9,7 +9,7 @@ import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: plac
 const pw=guardPlaywright(createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const baseline=process.argv.includes('--baseline'),out=`reports/qa/p496/visual/${baseline?'before':'after'}`,tmp=mkdtempSync('/tmp/p496-visual-');mkdirSync(out,{recursive:true});
 if(baseline)execFileSync('tar',['-x','-C',tmp],{input:execFileSync('git',['archive','d3ca5aed3','web/public'],{maxBuffer:100e6})});
-const web=await startWebServer(baseline?{publicDir:tmp+'/web/public'}:{}),fake=await startFakeHost(),wk=await pw.webkit.launch(),ch=await pw.chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox','--disable-gpu','--force-color-profile=srgb']}),rows=[],recoveries=[];
+const web=await startWebServer(baseline?{publicDir:tmp+'/web/public'}:{}),fake=await startFakeHost(),wk=await pw.webkit.launch(),ch=await pw.chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox','--disable-gpu','--force-color-profile=srgb']}),rows=[],recoveries=[];
 try{for(const mode of (process.argv.includes('--platforms')?['android','desktop']:['safari','crios','standalone','android','desktop']))for(const scheme of ['light','dark']){
  const ios=['safari','crios','standalone'].includes(mode),width=mode==='desktop'?1280:390,height=844,safari=pw.devices['iPhone 13'].userAgent;
  const ctx=await(ios?wk:ch).newContext({...(ios?pw.devices['iPhone 13']:mode==='android'?pw.devices['Pixel 7']:{}),viewport:{width,height},deviceScaleFactor:1,colorScheme:scheme,serviceWorkers:'block',...(mode==='crios'?{userAgent:safari.replace(/Version\/[\d.]+/,'CriOS/131.0')}: {})});

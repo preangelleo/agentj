@@ -16,9 +16,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from agentj import approvals, controls, diskq, provenance, wire
 from agentj import wechat_protocol as p
-from agentj.wechat import WeChat, Sessions, SYSTEM, HANDOFF
+from agentj.wechat import WeChat
 from agentj.wechat_store import Store
-from agentj.peer_session import TurnResult
 from agentj.state import State
 
 ACCOUNT = {'bot_token': 'fixture-bot', 'ilink_bot_id': 'bot', 'ilink_user_id': 'owner', 'baseurl': p.BASE}
@@ -133,7 +132,7 @@ class Channel(unittest.IsolatedAsyncioTestCase):
         # paired session, production verifier, Noise and durable key registry.
         self.h._accept=AsyncMock(side_effect=lambda session,text,sid,blobs=None:NS(turn=200+self.h._accept.await_count))
         self.h._bg=bg
-        self.c=WeChat(self.h,model=AsyncMock(return_value=TurnResult('reply','译文','',None,None)))
+        self.c=WeChat(self.h)
         self.h.wechat=self.c
         self.c.index=__import__('agentj.peer_guard',fromlist=['SecretIndex']).SecretIndex()
         self.c.store.data['account']=dict(ACCOUNT);self.c.store.save()
@@ -189,7 +188,7 @@ class Channel(unittest.IsolatedAsyncioTestCase):
     async def test_one_merged_message_reaches_main_once_and_the_answer_goes_back(self):
         await self.receive(item_list=[{'type':1,'text_item':{'text':'one'}},{'type':1,'text_item':{'text':'two'}}])
         await self.receive()
-        self.c.model.assert_not_awaited();self.assertEqual(self.h._accept.await_count,1,'deduplicated, one main message')
+        self.assertEqual(self.h._accept.await_count,1,'deduplicated, one main message')
         session,text=self.h._accept.call_args.args[:2]
         self.assertEqual((session.source_kind,session.provenance),('wechat',provenance.wechat_owner()))
         self.assertEqual(provenance.owner_channel(session.provenance),'wechat');self.assertIn('one\ntwo',text)
@@ -225,7 +224,7 @@ class Channel(unittest.IsolatedAsyncioTestCase):
     async def test_no_main_conversation_says_so_and_never_runs_an_avatar(self):
         self.h.agent=None
         await self.receive()
-        self.h._accept.assert_not_awaited();self.c.model.assert_not_awaited()
+        self.h._accept.assert_not_awaited()
         [r]=self.c.store.data['records'].values();self.assertEqual((r['state'],r['outcome']),('replied','not_running'))
         self.assertIn('主对话现在没有在运行',json.loads(self.tr.calls[0][0][3])['msg']['item_list'][0]['text_item']['text'])
     async def test_failed_turn_and_credentials_never_cross_the_channel(self):
@@ -288,9 +287,6 @@ class Channel(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(p.Failure):await self.c.send(self.api,'text',self.gen)
         self.assertFalse(self.tr.calls)
     async def test_session_identity_no_owner_context(self):
-        s=Sessions(self.h,self.c.store,max_active=1)
-        self.assertEqual(s.system_prompt({'id':'other'},{'auto':{'mode':'all'}}),SYSTEM)
-        self.assertNotIn(str(self.work),SYSTEM);self.assertIn('capabilities should match',SYSTEM)
         self.c.store.set_session_id('wechat','claude','private-session')
         self.assertEqual(Store(self.st).session_id('wechat','claude'),'private-session')
     async def test_unsigned_phone_setup_cannot_change_binding(self):
@@ -331,7 +327,7 @@ class Channel(unittest.IsolatedAsyncioTestCase):
     async def test_restart_holds_but_never_executes_pending(self):
         r=await self.pending()
         await self.c.stop()
-        c=WeChat(self.h,model=AsyncMock())
+        c=WeChat(self.h)
         self.assertEqual(c.store.data['records'][r['id']]['state'],'pending')
         self.h.agent.submit.assert_not_called()
         self.assertEqual(Store(self.st).data['records'][r['id']]['state'],'pending')
@@ -349,7 +345,7 @@ class Channel(unittest.IsolatedAsyncioTestCase):
         await self.c.stop()
         self.assertFalse(self.c.card_tasks)
         self.assertEqual(Store(self.st).data['records'][r['id']]['state'],'pending')
-        replacement=WeChat(self.h,model=AsyncMock())
+        replacement=WeChat(self.h)
         try:
             self.assertEqual(replacement.store.data['records'][r['id']]['state'],'pending')
             await asyncio.sleep(.01)

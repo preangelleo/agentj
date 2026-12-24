@@ -71,13 +71,14 @@ class _Env(unittest.TestCase):
         t.write_text(json.dumps({"type": "assistant", "timestamp": iso(self.now - 20),
                                  "message": {"model": "claude-opus-5-5"}}) + "\n")
 
-    def feed(self, pct, reset, h5=None):
-        """What Claude Code pipes into the status-line command."""
+    def feed(self, pct, reset, h5=None, signed_in=None):
+        """What Claude Code pipes into the status-line command; `signed_in` (1224): the account that session's process runs on."""
         limits = {"seven_day": {"used_percentage": pct, "resets_at": reset}}
         if h5 is not None:
             limits["five_hour"] = {"used_percentage": h5, "resets_at": int(self.now + 3 * 3600)}
         blob = {"session_id": SID, "model": {"id": "claude-opus-5-5", "display_name": "Opus 5.5"}, "rate_limits": limits}
-        with patch.object(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(json.dumps(blob).encode()))):
+        with patch.object(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(json.dumps(blob).encode()))), \
+                patch.object(accounts, "session_signed_in", return_value=signed_in):
             self.assertEqual(tap.tap(str(self.meta)), 0)
 
     def claude(self):
@@ -151,7 +152,7 @@ class GenuineReadingsStand(_Env):
 
     def test_first_reading_after_a_switch_is_believed(self):
         self.registry(active=BACKUP2, switched=self.now - 600)
-        self.feed(76, self.sunday)
+        self.feed(76, self.sunday, signed_in=BACKUP2)      # 1224: believed because the session runs on it, no longer by default
         rep, a = self.claude()
         self.assertEqual((a["used_pct"], a["reset_at"]), (76.0, self.sunday))
         self.assertEqual(self.cache()[f"claude:{BACKUP2}"]["used_pct"], 76.0)
@@ -163,7 +164,7 @@ class GenuineReadingsStand(_Env):
         cache = self.cache()
         cache[f"claude:{BACKUP1}"]["reset_at"] = self.now - 60     # last week's window has reset
         (self.root / "quota-weekly-cache.json").write_text(json.dumps(cache))
-        self.feed(1, self.friday)
+        self.feed(1, self.friday, signed_in=BACKUP1)       # 1224: a new week's reset matches nobody; the session's account does
         _, a = self.claude()
         self.assertEqual(a["used_pct"], 1.0)
         self.assertEqual(self.foreign_events(), [])

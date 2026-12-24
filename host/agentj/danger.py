@@ -511,6 +511,9 @@ def unwrap(cmd: Cmd, depth: int = 0) -> list[Simple]:
                     elif w.split("=", 1)[0] == "--ok-exit" and re.fullmatch(
                             r"\d{1,3}(?:,\d{1,3}){0,15}", w[10:] if "=" in w else " ".join(rest[k + 1:k + 2])):
                         k += 1 if "=" in w else 2
+                    elif w.split("=", 1)[0] == "--redo" and re.fullmatch(
+                            r"run:[0-9a-f]{12}", w[7:] if "=" in w else " ".join(rest[k + 1:k + 2])):
+                        k += 1 if "=" in w else 2
                     else:
                         return out + [Simple(_DEEP, [], [], [], flags)]
                 if k >= len(rest):
@@ -522,6 +525,10 @@ def unwrap(cmd: Cmd, depth: int = 0) -> list[Simple]:
                     except ValueError:
                         return out + [Simple(_DEEP, [], [], [], flags)]
                 words = rest[k:]
+                flags.add("wrapped")
+                continue
+            if aj[:2] == ["busy", "step"] and aj[-1] != "--" and "--" in aj:      # a check step runs its tail too
+                words = aj[aj.index("--") + 1:]
                 flags.add("wrapped")
                 continue
         if name == "systemd-run" and "--user" in words[1:]:

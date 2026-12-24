@@ -7,7 +7,6 @@ from __future__ import annotations
 import os
 import re
 from . import privacy
-from .text import agent_label
 
 KINDS = ('claude', 'codex', 'opencode')
 CONTEXT_WEB = '答案已发到 Agent J 网页，请回那边查看'
@@ -24,12 +23,6 @@ CLAUSE = re.compile(r'[^\n。！？；，!?;]*?(?:[。！？；，!?;]+|[.,](?=\
 IMAGE_ONLY = {'zh': '图片在这里。', 'en': 'Here is the image.'}
 FILE_ONLY = {'zh': '文件在这里。', 'en': 'Here is the file.'}
 FILES_MAX, FILES_BYTES = 8, 25 * 1024 * 1024   # per reply: WeChat's 25 MiB media cap; Telegram allows 8 per reply
-
-
-def internal_text(text):
-    visible = re.sub(r'https?://[^\s<>"\]]+', '', text)
-    visible = re.sub(r'(?<!\w)\d+(?:/\d+)+(?!\w)', '', visible)
-    return bool(INTERNAL.search(visible)) or '/' in visible or '\\' in visible
 
 
 def outward(text):
@@ -115,25 +108,8 @@ def attachments(host, text, *, limit=FILES_MAX, refused=None, skip_paths=()):
     return images, files, paths, keys
 
 
-def handoff(host):
-    name = host.st.agent_name()
-    if not isinstance(name, str) or internal_text(re.sub(r'贾维斯|\bJarvis\b', '', name, flags=re.I)) or privacy.credentials(name):
-        name = None
-    name = ' '.join(name.split())[:64] if name else None
-    return f'已转给 {agent_label(name)}，请回 Agent J 网页跟它确认'
-
-
 def plan_rows(usable):
     return [r if isinstance(r, dict) else {'id':r, 'kind':r, 'config':{'kind':r}} for r in usable]
-
-
-def choice(main, saved, usable):
-    rows = [r for r in plan_rows(usable) if r.get('kind') in KINDS and r.get('selectable') is not False]
-    ids = list(dict.fromkeys(r['id'] for r in rows))
-    codex = next((r['id'] for r in rows if r['kind'] == 'codex'), None)
-    return {'config': dict(saved.get('config') or main),
-            'ask': len(ids) >= 2 and not saved.get('asked'),
-            'recommend': codex or (ids[0] if ids else None)}
 
 
 def choose(wanted, main, usable, *, free_model=None, router_bound=False, model=None):

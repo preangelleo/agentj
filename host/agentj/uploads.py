@@ -26,7 +26,7 @@ import shutil
 import time
 from dataclasses import dataclass, field
 
-from . import inbox, wire
+from . import diskq, inbox, wire
 
 MAX_SIZE = 200 * 1024 * 1024
 ASR_MAX = 44 + 630 * 16_000 * 2          # 20 160 044: 630 s of 16 kHz mono PCM16 + the 44-byte header
@@ -167,17 +167,17 @@ class Uploads:
         self._dir(b.device)
         if b.state in ("staged", "claimed"):
             rec = {**b.fields(), "path": b.path, "expires": b.expires, "created": b.created, "voice": b.voice}
-            self.st.write_private(self._meta_path(b, True), json.dumps(rec, ensure_ascii=False).encode())
+            diskq.save(self._meta_path(b, True), json.dumps(rec, ensure_ascii=False).encode(), write=self.st.write_private)
         else:
             rec = {**b.fields(), "created": b.created}
-            self.st.write_private(self._meta_path(b), json.dumps(rec, ensure_ascii=False).encode())
+            diskq.save(self._meta_path(b), json.dumps(rec, ensure_ascii=False).encode(), write=self.st.write_private)
 
     def _forget(self, b: Blob, files: bool = True) -> None:
         self.blobs.pop((b.device, b.bid), None)
         for p in (self.part_path(b), self._meta_path(b), self._meta_path(b, True), self.voice_path(b)):
             if files or not str(p).endswith(".part"):
                 with contextlib.suppress(OSError):
-                    p.unlink()
+                    diskq.save(p, None) if p.suffix == ".json" else p.unlink()
 
     def _load(self) -> None:
         """Partials and staged blobs survive a serve restart (their files are on disk; the tables are rebuilt here)."""
@@ -398,7 +398,7 @@ class Uploads:
         if b.purpose == "asr":
             b.state = "asr"
             with contextlib.suppress(OSError):
-                self._meta_path(b).unlink()
+                diskq.save(self._meta_path(b), None)
             return out + [{"t": "blob_done", "bid": bid, "ok": True, "kind": "audio", "bytes": b.size}], b
         try:
             b.path = inbox.place(self.workdir, str(p), b.name, b.mime, b.bid)
@@ -419,7 +419,7 @@ class Uploads:
         with contextlib.suppress(OSError):
             p.unlink()
         with contextlib.suppress(OSError):
-            self._meta_path(b).unlink()
+            diskq.save(self._meta_path(b), None)
         b.state, b.expires = "staged", self.clock() + STAGED_TTL
         self._save(b)
         return out + [{"t": "blob_done", "bid": bid, "ok": True, "kind": b.kind, "bytes": b.size}], None

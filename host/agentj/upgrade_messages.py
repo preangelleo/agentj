@@ -1,7 +1,7 @@
 """Keep undelivered messages and already-completed replies across upgrades.
 
-Only a host-sealed, never-submitted receipt is eligible. The old recv/deliv
-states cannot prove that, even if the history page still looks queued.
+Only a host-sealed, never-submitted receipt is eligible. An unsealed recv/deliv
+state cannot prove that, even if the history page still looks queued.
 """
 import asyncio
 import json
@@ -125,14 +125,57 @@ def binding(host, session, sid, page, checkpoint=None):
     return DOMAIN + json.dumps(coordinates, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode()
 
 
-async def hold(host, session, sid, text):
-    """No model, peer workflow, approval or native route has seen this message."""
+def seal_fresh(host, session, sid, page):
+    """vr-cloud-send-fast-1224: → (seal | None, page coordinates | None) for a message being recorded. A sealed `recv` line
+    is a message no harness has seen, so a restart goes on with it (`resume`); without a seal the restart only says that
+    the message may need a resend, as before (attachments, quotes, forms, commands: their extra parts live in memory)."""
+    coordinates = _page_coordinates(host.hist, page, session.device)
+    if coordinates is None or provenance._paired_source() != provenance.phone():
+        return None, coordinates
+    payload = binding(host, session, sid, page)
+    return (None if payload is None else wire.b64u(host.sk.sign(payload))), coordinates
+
+
+def unrecorded(host):
+    """At start: records a crash cut in half. The line and the page are written side by side, and the phone hears `ok` only
+    after both; a half one was never confirmed, so it goes and the phone's own retry (same sid) counts as new."""
+    rc, hist = host.receipts, host.hist
+    if not hist.on or rc.broken:
+        return
+    gone = [(d, i) for (d, i), r in rc.items.items() if r.get("fresh") and hist.get(r["n"]) is None
+            and (r.get("reply_page") or (None,))[0] == hist.epoch]
+    for r in list(rc.interrupted):
+        if r["s"] == "recv" and r["page"] and r["page"][0] == hist.epoch and hist.get(r["n"]) is None:
+            rc.interrupted.remove(r)
+            gone.append((r["d"], r["i"]))
+    for d, i in gone:
+        rc.forget(d, i)
+    known, unsure = {(d, r["n"]) for (d, _), r in rc.items.items()}, {r["d"] for r in rc.interrupted if r["n"] is None}
+    for tid, page in list(hist.turns.items()):
+        src = page["src"]
+        if (page["end"] == "open" and page.get("card") == {"queued": True} and src.get("k") == "phone" and "term" not in src
+                and not page["reply"]["text"] and type(page.get("ts")) is int and time.time() - page["ts"] / 1000 < MAX_AGE
+                and (src.get("dev"), tid) not in known and src.get("dev") not in unsure):
+            hist.discard(tid)
+            if src.get("card"):                     # a submitted form: open again, the phone's retry submits it anew
+                from . import reply_cards
+                reply_cards.drop(host, src["card"])
+            gone.append(tid)
+    if gone:
+        host.st.log("say_receipts", result="unrecorded", count=len(gone))
+
+
+async def hold(host, session, sid, text, card=None):
+    """No model, peer workflow, approval or native route has seen this message.
+
+    `card` (reply_cards.ref: a form of a reply was submitted): sealed at any time, not only for an upgrade, and handed on
+    at once. The seal stays until the moment the harness gets the words, so a restart in between sends them once."""
     phone = getattr(session, "login_phone", None)
     if (provenance._paired_source() != provenance.phone() or not host.hist.on or phone is None
             or not phone.revision or not phone.matches(host, session)):
         return None
     scope = task_resume.transition(host)
-    if scope is None and not pending(host.st):
+    if scope is None and card is None and not pending(host.st):
         return None
     kind = getattr(host.agent, "kind", None)
     workspace = task_resume.workspace(host)
@@ -146,6 +189,8 @@ async def hold(host, session, sid, text):
            "text": text, "source_kind": "phone", "source_role": "owner"}
     if scope and scope[0] == "switch":
         src["switch_resume_job"] = scope[1]
+    if card is not None:
+        src["card"] = card
     page = host.hist_add(src, "", "open", card={"queued": True})
     payload = binding(host, session, sid, page, checkpoint)
     if payload is None:
@@ -161,9 +206,15 @@ async def hold(host, session, sid, text):
     coordinates = _page_coordinates(host.hist, page, session.device)
     write = host.receipts.mark(session.device, sid, "held", page["id"], seal=seal, reply_page=coordinates,
                                checkpoint=checkpoint)
-    if write is None or not await asyncio.wrap_future(write) or not host.hist.last_write_ok or not await diskq.aflush():
+    if (write is None or not all(await asyncio.gather(asyncio.wrap_future(write), host.hist.durable()))
+            or not await diskq.aflush()):
         fail(host, session.device, sid, page, coordinates)
         return {"ok": False, "why": "other"}
+    if card is not None:
+        async with host.say_turnstile():            # after what this phone said before it
+            await resume(host)
+        if send.state == "failed":
+            return {"ok": False, "why": "other"}
     kick(host)
     return {"ok": True, "state": "queued", "turn": page["id"]}
 
@@ -173,6 +224,9 @@ def fail(host, device, sid, page, coordinates):
         placeholder.state = "failed"
     host.receipts.mark(device, sid, "done")
     text = humane.of(host, "say.restart_lost")
+    if page and page["src"].get("card"):
+        from . import reply_cards
+        reply_cards.reopen(host, page["id"])
     if (page and host.hist.get(page["id"]) is page
             and matches_reply_page(host.hist, page, device, coordinates)):
         if page["end"] == "open":
@@ -191,7 +245,7 @@ async def resume(host):
     agent = host.agent
     for device, sid in list(host.receipts.items):
         row = host.receipts.items.get((device, sid))
-        if row is None or row["s"] != "held":
+        if row is None or not _waiting(host, device, sid, row):
             continue
         page = host.hist.get(row["n"])
         session = next((s for s in host.sessions.values() if s.device == device and host._paired_live(s)), None)
@@ -215,8 +269,13 @@ async def resume(host):
                 or "checkpoint" in row and not task_resume.permits(host, checkpoint)):
             fail(host, device, sid, page, coordinates)
             continue
+        if page["src"].get("card"):
+            await _submit_card(host, session, device, sid, page, coordinates)
+            continue
         # Acquire synchronously before awaiting IO: concurrent reconnects can never submit twice.
-        write = host.receipts.mark(device, sid, "recv", page["id"], reply_page=coordinates)
+        fresh = row.get("fresh") is True            # keeps its seal: still not handed over, whatever happens until then
+        write = host.receipts.mark(device, sid, "recv", page["id"], reply_page=coordinates,
+                                   seal=row.get("seal") if fresh else None)
         if write is None or not await asyncio.wrap_future(write):
             fail(host, device, sid, page, coordinates)
             continue
@@ -237,17 +296,56 @@ async def resume(host):
 
         from . import main_thread
         main_thread.owner_queued(host)
-        if await host._accept(session, page["src"]["text"], sid, held_page=page, held_guard=allowed) is None:
+        if await host._accept(session, page["src"]["text"], sid, held_page=page, held_guard=allowed,
+                              **({"held_once": False} if fresh else {})) is None:
             fail(host, device, sid, page, coordinates)
+
+
+def _waiting(host, device, sid, row):
+    """Sealed and in nobody's hands yet. A submitted form stays sealed while it queues for the Agent (`queued_card`)."""
+    return row["s"] == "held" and not getattr(host.sends.get(device, sid), "queued_card", False)
+
+
+def _any_waiting(host):
+    return any(_waiting(host, device, sid, row) for (device, sid), row in host.receipts.items.items())
+
+
+async def _submit_card(host, session, device, sid, page, coordinates):
+    """Queue a sealed form answer. Until the harness takes it the seal is what a restart finds, and it is sent then;
+    `recv` is written just before the hand-over, so from there on a restart never sends it again."""
+    send = host.sends.get(device, sid)
+    if send is None:                                 # after a restart: only the seal and its page are left
+        send = compose.Send(device, sid, page["id"])
+        host.sends.add(send)
+    send.queued_card = True                          # synchronous: two reconnects never queue it twice
+    phone = session.login_phone
+
+    async def prepare():
+        if not phone.still_paired(host):
+            fail(host, device, sid, page, coordinates)
+            return False
+        write = host.receipts.mark(device, sid, "recv", page["id"], reply_page=_page_coordinates(host.hist, page, device))
+        if write is not None:
+            await asyncio.wrap_future(write)
+        return True
+    send.delivery_prepare = prepare
+
+    def allowed():
+        return send.state != "cancelled" and phone.still_paired(host)
+    from . import main_thread
+    main_thread.owner_queued(host)
+    if await host._accept(session, page["src"]["text"], sid, held_page=page, held_guard=allowed) is None:
+        fail(host, device, sid, page, coordinates)
 
 
 def kick(host):
     if getattr(host, "_upgrade_messages_task", None) and not host._upgrade_messages_task.done():
         return
-    if not any(r["s"] == "held" for r in host.receipts.items.values()):
+    if not _any_waiting(host):
         return
     async def drain():
-        while not host.stopping.is_set() and any(r["s"] == "held" for r in host.receipts.items.values()):
-            await resume(host)
+        while not host.stopping.is_set() and _any_waiting(host):
+            async with host.say_turnstile():        # before what the phone says next
+                await resume(host)
             await asyncio.sleep(2)
     host._upgrade_messages_task = host._bg(drain(), "upgrade_held_messages")

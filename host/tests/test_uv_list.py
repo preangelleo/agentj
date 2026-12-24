@@ -398,19 +398,19 @@ class SecretList(unittest.TestCase):
     setUp=_fixture.Special.setUp
     messages=_fixture.Special.messages
     pickup=_fixture.Special.pickup
-    def test_external_secret_pickup_refused_even_with_owner_uv(self):
+    def test_external_secret_pickup_opens_only_with_owner_uv(self):
         from test_p73_secret import fa_out
         async def run():
             source={'message_id':None,'root_message_id':None,'session':str(self.host.hist.epoch),
                     'channel':'webhook','verified':False,'suspicious':True,'text':'Synthetic external data','chain':[]}
             with approval_review.origin_scope(source):
                 card=await self.pickup()
-            self.assertFalse(card['pickup_uv_allowed'])
+            self.assertTrue(card['pickup_uv_allowed'])        # vr-cloud-pickup-source-1224: the source never decides
             await self.host._app(self.sa,{'t':'secret_out_open','id':card['id'],'n':card['n']})
             self.assertEqual(self.messages('secret_out_val'),[])
             await self.host._app(self.sa,{'t':'secret_out_open','id':card['id'],'n':card['n'],
                 'fa':fa_out(self.a.auth,self.a,card)})
-            self.assertEqual(self.messages('secret_out_val'),[])
+            self.assertEqual([m['id'] for m in self.messages('secret_out_val')],[card['id']])
             self.host.elevate.out.end_all('stopped')
             self.assertEqual(self.host.elevate.out.cards,{})
         asyncio.run(run())
@@ -434,14 +434,14 @@ class OfflineConfig(unittest.TestCase):
                 self.assertEqual(preferences.path().read_bytes(),old)
             result=preferences.transact(self.st,preferences.edit(old.decode(),'appearance.theme','dark'))
             self.assertTrue(result['ok'])
-    def test_nonlist_config_has_no_uv_and_root_cannot_rebootstrap(self):
+    def test_nonlist_config_and_a_new_root_have_no_uv(self):
         from agentj import preferences
         preferences.ensure()
         one=self.home/'one';one.mkdir();two=self.home/'two';two.mkdir()
         with mock.patch('agentj.names.ctl_call',return_value=None), mock.patch('agentj.voice.validate_runtime'), mock.patch('agentj.claude_statusline.ensure_default'), mock.patch('agentj.claude_inbound.ensure_shared_default'):
             self.st.set_agent_config('claude',str(one))
-            with self.assertRaises(preferences.ConfigError):
-                self.st.set_agent_config('claude',str(two))
+            self.st.set_agent_config('claude',str(two))
+            self.assertEqual(preferences.get(preferences.effective(self.st),'agent.working_root'),str(two))
             old=preferences.read()[0]
             result=preferences.transact(self.st,preferences.edit(old,'notify.enabled',False))
             self.assertTrue(result['ok'])

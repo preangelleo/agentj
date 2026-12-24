@@ -196,13 +196,6 @@ class Unattended(Base):
             return asyncio.run(go())
 
     def test_parked_face_id_allow_needs_its_face_id(self):
-        key = self.host._park_key("Bash", "x")
-        self.host.__dict__["_parked_ok"] = {key: {"rid": "r", "device": self.phone.did, "sk": self.st.sign_key(self.phone.did),
-                                                  "until": time.monotonic() + 60, "uv": False}}
-        self.assertIsNone(self.host._parked_take(key, uv=True))     # a plain allow never covers a Face ID step
-        self.host.__dict__["_parked_ok"] = {key: {"rid": "r", "device": self.phone.did, "sk": self.st.sign_key(self.phone.did),
-                                                  "until": time.monotonic() + 60, "uv": True}}
-        self.assertIsNotNone(self.host._parked_take(key, uv=True))
         # vr-033-zero-intercept: rm -rf ~ is the tunnel now; an own UV command still waits for its Face ID tap.
         result, card = self.signed_tap("agentj api manage", {"summary": "synthetic contract change"}, approve=False)
         self.assertTrue(card["passkey_required"])
@@ -248,13 +241,13 @@ class Unattended(Base):
 
     def test_standard_system_turn_does_not_ride_a_batch_grant(self):
         self.heartbeat_turn()
-        g = SimpleNamespace(rid="g1", tool="Bash", scope=None, text="", device=self.phone.did, left=5, deadline=time.monotonic() + 60)
-        with mock.patch.object(type(self.host), "_grant_for", return_value=g) as gf:
-            self.host.ask_ttl = 0.3
-            # 0.30.7 ADR-0307-offlist: off-list → answered at once by the heartbeat's host trust, no card; a batch
-            # grant is still never consulted.
-            self.off_list("git push origin main", 'allow', 'harness')
-            gf.assert_not_called()
+        g = SimpleNamespace(rid="g1", tool="Bash", scope=None, text="", device=self.phone.did, left=5, until=time.monotonic() + 60)
+        self.host.grants["g1"] = g
+        self.host.ask_ttl = 0.3
+        # 0.30.7 ADR-0307-offlist: off-list → answered at once by the heartbeat's host trust, no card; a batch
+        # grant is still never consumed.
+        self.off_list("git push origin main", 'allow', 'harness')
+        self.assertEqual(g.left, 5)
         self.assertNotEqual(self.last()["reason"], "batch")
 
     # ---------------------------------------------------------------- non-owner turns
@@ -276,9 +269,6 @@ class Unattended(Base):
             self.off_list("git push origin main", 'allow', 'harness')
             self.assertEqual(self.host.agent.cur_send.source, send.source)
             self.assertFalse(provenance.is_owner(send.source), name)
-        self.host.agent.cur_send = a
-        msg = provenance.refusal_text(self.host.agent)
-        self.assertIn("自动化", msg); self.assertIn("automation", msg)
         import test_p568_task_source as source_fixture
         asyncio.run(source_fixture.guest_boundary(self))
 

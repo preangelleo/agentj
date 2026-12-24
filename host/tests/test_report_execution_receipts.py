@@ -95,35 +95,13 @@ class AskObservation(Base):
             self.assertEqual(len(self.host.asks),count)
             self.assertEqual(count,0)  # completed native timeout does not leave a retired offline parked card
 
-    def test_actual_parked_rewait_timeout_denied_and_stale_allow(self):
-        from types import SimpleNamespace
-        self.host.ask_ttl=.01
-        async def run():
-            base={'rid':'b'*32,'agent':'claude','tool':'Bash','input_sha256':'0'*64,'shown_sha256':'0'*64,'cats':[]}
-            for decision,expected in ((None,'timeout'),('deny','device'),('allow','unknown')):
-                with self.subTest(decision=decision):
-                    future=asyncio.get_running_loop().create_future()
-                    if decision:future.set_result((decision,self.phone.did,None,None))
-                    a=SimpleNamespace(fut=future,tool='Bash',summary='fixture',tool_input={'command':'git push origin main'})
-                    receipt={}
-                    with patch.object(self.host,'_parked_take',return_value=None):
-                        answer=await self.host._parked_rewait(a,base,None,('fixture',),_receipt=receipt)
-                    self.assertEqual(answer['behavior'],'deny')
-                    self.assertEqual(receipt,{'reason':expected,'approval_card_shown':None})
-        asyncio.run(run())
-
     def test_reused_card_unknown_reason_does_not_claim_denial_or_shown(self):
         self._listed()
-        from unittest.mock import AsyncMock
         receipt={}
-        # The list adapter never consults the legacy parked grant hooks. The
-        # real request times out with an unknown display receipt instead.
-        with patch.object(self.host,'_parked_find',side_effect=AssertionError('retired parked hook')) as find, \
-             patch.object(self.host,'_parked_rewait',new=AsyncMock(side_effect=AssertionError('retired parked rewait'))) as rewait:
-            answer=self.ask('git push origin main',_receipt=receipt)
+        # The real request times out with an unknown display receipt.
+        answer=self.ask('git push origin main',_receipt=receipt)
         self.assertEqual((answer['behavior'],answer['reason']),('deny','timeout'))
         self.assert_actual_receipt(receipt, 'timeout', None)
-        find.assert_not_called();rewait.assert_not_awaited()
         self.assertEqual(len(self.cards()),1)
 
     def test_actual_policy_socket_preserves_no_device_reason(self):

@@ -38,8 +38,6 @@ class ApprovalPaths(Base):
     def test_live_phone_batch_grant_not_used(self):
         self.host.grants['fake'] = SimpleNamespace(tool='Bash', scope=('x','y'))
         with patch.object(self.host, '_grant_live', side_effect=AssertionError('must not inspect owner grants')):
-            self.assertIsNone(self.host._grant_for('Bash', ('x','y')))
-        with patch.object(self.host, '_grant_for', side_effect=AssertionError('owner grant bypass')):
             self.assertEqual(self.ask('git push origin main', answer=False)['behavior'], 'deny')
         self.assertEqual(len(self.cards()), 1)
 

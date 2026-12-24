@@ -22,6 +22,7 @@ MAX_JOURNAL = 128000
 NEW_BINDING_ROOM = MAX_TARGETS*85 + 8192     # journal bytes a new binding needs: all it can revoke, and `devices`
 MAX_BINDINGS = 64
 SYNC_TIMEOUT = 12.0
+SEQ_ROOM = 10000     # poll sequences per write of their file
 # a verified list that the journal cannot take on: `keep_out` has removed whoever it revokes
 REFUSED_LIST = ('revocation_unowned', 'revocation_capacity', 'revocation_regression', 'revocation_epoch', 'revocation_binding')
 
@@ -208,7 +209,7 @@ def snapshot(env, st, seq, now, keys=None, link=None):
 
 
 def _put(st, path, data):
-    # Idle 4 s rounds: the same bytes already in our 0600 regular file get the usual deferred fsync, no rewrite.
+    # Idle 4 s rounds: the same bytes already in our 0600 regular file are not written again (whoever wrote them synced them).
     try:
         m=os.lstat(path)
         if m.st_mode&0o177777==0o100600 and m.st_nlink==1 and m.st_uid==os.geteuid() and path.read_bytes()==data: return diskq.settle(path)
@@ -223,6 +224,7 @@ class Revocations:
         self.backoff = Backoff()
         self.host = host
         self.seq = int(time.time()*1000)
+        self.reserved = 0  # up to here `seq` may go without another write
         self.lock = asyncio.Lock()
         self.results = []
         self.inflight = None
@@ -240,6 +242,18 @@ class Revocations:
         return post(cloud.api_url(h.st,link)+'/v1/host/credential-revoke',
                                cloud.envelope(POLL_CONTEXT,body,h.sk),max_response=64*1024)
 
+    def reserve_seq(self):
+        """Persist before send: a restart/clock rollback cannot reuse an earlier signed response's poll sequence. The file
+        holds the end of a reserved range, so an unchanged round (every 4 s) writes nothing. Off the loop."""
+        st = self.host.st
+        with st.devices_lock():
+            path=st.root/'credential_revoke_seq.json'
+            last=json.loads(path.read_text()) if _present(path) else 0
+            if type(last) is not int or not 0<=last<cloud.MAX_SEQ: raise ValueError('revocation_seq')
+            seq=max(self.seq+1,last+1,int(time.time()*1000)); end=min(seq+SEQ_ROOM,cloud.MAX_SEQ-1)
+            st.write_private(path,json.dumps(max(seq,end)).encode())
+        self.seq, self.reserved = seq, end
+
     async def sync(self, *, post=None, force=False, link=None):
         """Required before relay acceptance; signed response binds this exact request, host and account.
         force: the owner waits for this one round, so it does not wait for the retry delay of the background rounds.
@@ -252,14 +266,9 @@ class Revocations:
                 return True
             if (self.backoff.remaining() and not force) or (self.inflight is not None and not self.inflight.done()):
                 raise ValueError('revocation_sync')
-            # Persist before send: a restart/clock rollback cannot reuse an earlier signed response's poll sequence.
-            with h.st.devices_lock():
-                path=h.st.root/'credential_revoke_seq.json'
-                last=json.loads(path.read_text()) if _present(path) else 0
-                if type(last) is not int or not 0<=last<cloud.MAX_SEQ: raise ValueError('revocation_seq')
-                self.seq=max(self.seq+1,last+1,int(time.time()*1000))
-                h.st.write_private(path,json.dumps(self.seq).encode())
-            seq = self.seq
+            if self.seq < self.reserved: self.seq += 1
+            else: await diskq.run('revoke', self.reserve_seq)
+            seq, reserved, self.reserved = self.seq, self.reserved, 0   # a round that fails gives the rest up
             deadline = time.monotonic() + SYNC_TIMEOUT
             from .poll_backoff import response_delay
             try:
@@ -301,6 +310,7 @@ class Revocations:
                     items.append({'fingerprint':fp.rsplit(':',1)[1],'devices':sorted(set(current+prior)),'status':'matched' if current else
                                   'revoked' if fp in journal['fingerprints'] or fp.rsplit(':',1)[-1] in journal.get('local_fingerprints',[]) else 'historical_overwritten' if prior or fp in history(h.st) else 'unknown_or_overwritten'})
                 self.results.append({'id':query['id'],'items':items})
+            self.reserved = reserved
             return True
 
     async def for_unlink(self, host_id):
@@ -326,59 +336,80 @@ class Revocations:
         every credential it names stays refused as `local_fingerprints`, also one that no remote here has now and that would come
         back with a new pairing. This only tightens. No room for all of them: those of today's allowlist."""
         h = self.host; st = h.st
-        with st.devices_lock():
-            try:
-                journal, raw = read(st), json.loads(st.devices_path.read_text())
-            except (OSError, ValueError):
-                return  # a journal that cannot be read allows no remote at all
-            hit = {did: lineage_of(rec).intersection(q['fingerprints']) for did, rec in raw.items()}
-            hit = {did: fps for did, fps in hit.items() if fps}
-            before = set(journal.get('local_fingerprints', []))
-            named, listed = set(q['fingerprints']), set().union(*hit.values())
-            # Everything it names, if a later binding still has its room (journal_for); else today's allowlist, as long as the
-            # journal can be read back. The records below go in any case.
-            for fps, room in ((named, NEW_BINDING_ROOM), (listed, 0)):
-                kept = before | {fp.rsplit(':',1)[-1] for fp in fps.difference(journal['fingerprints'])}
-                data = json.dumps({**journal, 'local_fingerprints': sorted(kept)}).encode()
-                if kept == before or len(data) + room <= MAX_JOURNAL:
-                    break
-            else:
-                kept = before
-            if kept != before:
-                _put(st, st.root/'credential_revocations.json', data)
-            if not hit:
-                return
-            _put(st, st.devices_path, json.dumps({k: v for k, v in raw.items() if k not in hit}).encode())
+
+        def take():
+            with st.devices_lock():
+                try:
+                    journal, raw = read(st), json.loads(st.devices_path.read_text())
+                except (OSError, ValueError):
+                    return {}  # a journal that cannot be read allows no remote at all
+                hit = {did: lineage_of(rec).intersection(q['fingerprints']) for did, rec in raw.items()}
+                hit = {did: fps for did, fps in hit.items() if fps}
+                before = set(journal.get('local_fingerprints', []))
+                named, listed = set(q['fingerprints']), set().union(*hit.values())
+                # Everything it names, if a later binding still has its room (journal_for); else today's allowlist, as long as the
+                # journal can be read back. The records below go in any case.
+                for fps, room in ((named, NEW_BINDING_ROOM), (listed, 0)):
+                    kept = before | {fp.rsplit(':',1)[-1] for fp in fps.difference(journal['fingerprints'])}
+                    data = json.dumps({**journal, 'local_fingerprints': sorted(kept)}).encode()
+                    if kept == before or len(data) + room <= MAX_JOURNAL:
+                        break
+                else:
+                    kept = before
+                with st.denied(hit):
+                    if kept != before:
+                        _put(st, st.root/'credential_revocations.json', data)
+                    if hit:
+                        _put(st, st.devices_path, json.dumps({k: v for k, v in raw.items() if k not in hit}).encode())
+                return hit
+        hit = await diskq.run('revoke', take)
+        if not hit:
+            return
         for did in hit:
-            st.note_removed(did, 'revoked')
+            await diskq.run('revoke', lambda did=did: st.note_removed(did,'revoked'))
             await h._drop_device(did, 'credential_revoked', True)
         st.log('credential_revoke', epoch=q['epoch'], result='kept_out', count=len(hit))
 
     async def apply(self, q):
         h = self.host; st = h.st
-        # One journal, one allowlist lock. Within a binding it cannot regress, even with overlapping polls/restarts.
-        with st.devices_lock():
-            try:
+
+        def pairing():  # the device of a pairing that this epoch ends
+            pending=getattr(h,'pairing',None)
+            session=h.sessions.get(pending.cid) if pending and pending.remote and pending.cid is not None else None
+            return session.device if session and pending.remote.get('epoch',0)<q['epoch'] else None
+
+        def take(paired):
+            # One journal, one allowlist lock. Within a binding it cannot regress, even with overlapping polls/restarts.
+            with st.devices_lock():
                 old, rebound = journal_for(st, q)
-                refused = None
-            except ValueError as e:
-                refused = e
-            else:
                 raw = json.loads(st.devices_path.read_text())
                 victims = set(old['devices'])
-                if q['epoch'] > old['epoch']:
-                    pending=getattr(h,'pairing',None)
-                    session=h.sessions.get(pending.cid) if pending and pending.remote and pending.cid is not None else None
-                    if session and pending.remote.get('epoch',0)<q['epoch']:
-                        victims.add(session.device)  # includes a grant suspended after allowlist insertion, before completion
+                if q['epoch'] > old['epoch'] and paired:
+                    victims.add(paired)  # includes a grant suspended after allowlist insertion, before completion
                 for did, rec in raw.items():
                     if blocked(st,did,rec,{**old,'fingerprints':q['fingerprints']}):
                         victims.add(did)
                 new={**old,'epoch':q['epoch'],'fingerprints':q['fingerprints'],'devices':sorted(victims)}
-                _put(st,st.root/'credential_revocations.json',json.dumps({**new,'binding_mark':_mark(new)}).encode())
-                # Filtered State.devices() already makes all frames/restore/tickets fail here, before the first await.
-                _put(st,st.devices_path,json.dumps({k:v for k,v in raw.items() if k not in victims}).encode())
-        if refused:
+                # From here State.devices() makes all frames/restore/tickets of a victim fail, however long the disk takes.
+                with st.denied(victims):
+                    _put(st,st.root/'credential_revocations.json',json.dumps({**new,'binding_mark':_mark(new)}).encode())
+                    _put(st,st.devices_path,json.dumps({k:v for k,v in raw.items() if k not in victims}).encode())
+            return old, rebound, raw, victims
+        # In a thread: this runs every 4 s, and a busy disk can hold the lock or a write for seconds.
+        paired = pairing()
+        try:
+            old, rebound, raw, victims = await diskq.run('revoke', lambda: take(paired))
+            late = pairing()
+            if q['epoch'] > old['epoch'] and late and late not in victims:  # it got that far while the disk was busy
+                def add():
+                    with st.devices_lock(), st.denied({late}):
+                        journal=read(st);journal['devices']=sorted(set(journal['devices'])|{late})
+                        st.write_private(st.root/'credential_revocations.json',json.dumps(journal).encode())
+                        rows=json.loads(st.devices_path.read_text());rows.pop(late,None)
+                        _put(st,st.devices_path,json.dumps(rows).encode())
+                await diskq.run('revoke', add)
+                victims.add(late)
+        except ValueError as refused:
             await self.keep_out(q)
             raise refused
         if q['epoch'] > old['epoch']:
@@ -405,12 +436,14 @@ class Revocations:
         cleanup=victims-set(old.get('cleaned',[]))
         cleanup.update(s.device for s in h.sessions.values() if s.device in victims)
         for did in cleanup:
-            st.note_removed(did,'revoked')
+            await diskq.run('revoke', lambda did=did: st.note_removed(did,'revoked'))
             await h._drop_device(did,'credential_revoked',True)
-        if cleanup:
+
+        def cleaned():
             with st.devices_lock():
                 journal=read(st);journal['cleaned']=sorted(set(journal.get('cleaned',[]))|cleanup)
                 st.write_private(st.root/'credential_revocations.json',json.dumps(journal).encode())
+        if cleanup: await diskq.run('revoke', cleaned)
         for fp in set(q['fingerprints'])-set(old['fingerprints']):
             st.log('credential_revoke',actor='account',target=q['host'][:8],fingerprint=fp.rsplit(':',1)[-1],epoch=q['epoch'],phase='applied')
         changed=bool(cleanup or victims&raw.keys()) or q['epoch']!=old.get('ack_epoch')  # raw: a victim was still listed
@@ -418,11 +451,13 @@ class Revocations:
             st.log('credential_revoke',epoch=q['epoch'],result='applied',count=len(victims))
         # ACK is a separate durable commit AFTER allowlist/session/resource cleanup and audit.
         # A journal-first crash must be re-applied, never acknowledged on the next poll as already complete.
-        with st.devices_lock():
-            journal=read(st)
-            if _owner(journal)!=q['host']: raise ValueError('revocation_binding')
-            journal['ack_epoch']=q['epoch']
-            _put(st,st.root/'credential_revocations.json',json.dumps(journal).encode())
+        def ack():
+            with st.devices_lock():
+                journal=read(st)
+                if _owner(journal)!=q['host']: raise ValueError('revocation_binding')
+                journal['ack_epoch']=q['epoch']
+                _put(st,st.root/'credential_revocations.json',json.dumps(journal).encode())
+        await diskq.run('revoke', ack)
         b=self.beat;b[1]+=1;b[2]+=changed
         if self.clock()-b[0]>=3600:  # hourly liveness: count=rounds, change=rounds that changed state
             st.log('credential_revoke',result='alive',count=b[1],change=b[2]);self.beat=[self.clock(),0,0]

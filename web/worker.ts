@@ -14,6 +14,7 @@ export interface WebEnv {
   LEGACY_WEB_HOST?: string;    // alpha-web.agentjarvis.net
   RELAY_URL: string;           // wss://relay.agentj.app
   LEGACY_RELAY_URL?: string;   // wss://alpha-relay.agentjarvis.net
+  RELEASE_CACHE?: string;      // ADR-A209: "on" | "current" (previous release down) | "off"; anything else acts as off and the answer says so (x-agentj-setting)
 }
 
 const RELAY_RE = /^wss:\/\/[a-z0-9.-]+$/;
@@ -179,7 +180,9 @@ async function seatAsset(req: Request, env: WebEnv, seat: string, rest: string):
   return new Response(JSON.stringify(seatManifest(base, seat, url.searchParams)), { status: 200, headers: { "content-type": "application/manifest+json" } });
 }
 
-/** Only these generated assets have immutable URLs. Other routes keep their normal cache policy. */
+/** The generated styles and language modules: their address names their content, and it is checked before it leaves. Not kept by the
+ *  phone (until vr-cloud-web-cache-tail-1224 they were, for a year): the pages that use these addresses, a seat's and the plain one,
+ *  check nothing on arrival, so a copy changed once would have stayed. Only /r/<release>/ is kept. */
 export function versionedAsset(path: string, search: URLSearchParams) {
   const css = /^\/(app|brand\/base)\.css$/.exec(path);
   const revision = search.get("rev");
@@ -202,6 +205,170 @@ async function decodedStyle(body: ReadableStream<Uint8Array>) {
   }
   return new Blob(chunks as BlobPart[]).arrayBuffer();
 }
+// ---------------------------------------------------------------- ADR-A208: precompressed public files (vr-cloud-web-fast-1224)
+// `no-transform` (G-A130) forbids everybody BETWEEN this Worker and the phone to change the body; it also stops Cloudflare from
+// compressing it, so every file went out at full size. Compressing here is not such a change: we are the origin, pack.mjs made
+// the twins from the originals, the reply says so (content-encoding, its own etag, vary) and `no-transform` stays on it, so
+// what we sent is still what arrives. Decoded, it is the exact file version.json lists. Any doubt → the original file:
+// no / unknown / malformed accept-encoding, no index, a missing twin, a twin whose SHA-256 or size is not the index's.
+type Coding = "br" | "gzip";
+interface PackedIndex {
+  v: number; files: Record<string, string>; packed: Record<string, Partial<Record<Coding, [string, number]>>>;
+  current?: string; page?: string; releases?: Record<string, Record<string, string>>; raw?: Record<string, string>;   // ADR-A209
+}
+const PACKED_DIR = ".packed";
+const packedIndexes = new WeakMap<object, PackedIndex>();   // one per deployment (assets and Worker are published together)
+
+/** The codings this visitor takes, best first; [] = send the original. Cloudflare rewrites accept-encoding on its way in and
+ *  keeps the visitor's own value in cf.clientAcceptEncoding, so that one decides when it is there. */
+export function acceptedCodings(req: Request): Coding[] {
+  const own = (req as unknown as { cf?: { clientAcceptEncoding?: unknown } }).cf?.clientAcceptEncoding;
+  const value = typeof own === "string" ? own : req.headers.get("accept-encoding") || "";
+  const q = new Map<string, number>([["br", 0], ["gzip", 0], ["identity", 0]]);
+  for (const part of value.toLowerCase().split(",")) {
+    const m = /^\s*(br|gzip|identity)\s*(?:;\s*q=(0(?:\.\d{0,3})?|1(?:\.0{0,3})?)\s*)?$/.exec(part);
+    if (m) q.set(m[1], m[2] === undefined ? 1 : Number(m[2]));
+  }
+  return (["br", "gzip"] as Coding[]).filter((c) => q.get(c)! > 0 && q.get(c)! >= q.get("identity")!).sort((a, b) => q.get(b)! - q.get(a)!);
+}
+const packedRequest = (req: Request, file: string) => new Request(new URL(`/${PACKED_DIR}/${file}`, req.url).toString());
+async function packedIndex(req: Request, env: WebEnv): Promise<PackedIndex | null> {
+  const known = packedIndexes.get(env.ASSETS);
+  if (known) return known;
+  try {
+    const res = await env.ASSETS.fetch(packedRequest(req, "index.json"));
+    if (res.status !== 200) return null;
+    const index = await res.json() as PackedIndex;
+    if (index?.v !== 1 || !index.files || !index.packed) return null;
+    packedIndexes.set(env.ASSETS, index);
+    return index;
+  } catch { return null; }
+}
+/** The packed answer for one public file, or null = answer with the original. `digest` = the versioned files (their URL names the
+ *  content); every other file is asked for through `plain`, so its status, redirects and content type stay the asset server's. */
+async function packedAsset(req: Request, env: WebEnv, codings: Coding[], headOnly: boolean, path: string, digest: string | null, plain: () => Promise<Response>): Promise<Response | null> {
+  if (!codings.length || req.headers.has("range")) return null;   // a range counts bytes of the original: the asset server answers it
+  if (!digest && path.endsWith(".css.gz")) return null;           // asked for by file name it is that .gz file; only ?rev= means the style in it
+  const index = await packedIndex(req, env);
+  const sha = index && Object.hasOwn(index.files, path) ? index.files[path] : "";
+  // A versioned URL is caller-written: its digest must be the one of THIS path, not of any packed file.
+  if (!index || !HEX256.test(sha) || (digest && digest !== sha) || !Object.hasOwn(index.packed, sha)) return null;
+  const coding = codings.find((c) => index.packed[sha][c]);
+  if (!coding) return null;
+  const [hash, size] = index.packed[sha][coding]!;
+  const etag = `"${sha}.${coding}"`;
+  const same = !digest && (req.headers.get("if-none-match") || "").split(",").some((t) => t.trim().replace(/^W\//, "") === etag);
+  try {
+    const [head, body] = await Promise.all([
+      digest ? null : plain(),
+      same || headOnly ? null : env.ASSETS.fetch(packedRequest(req, sha + (coding === "br" ? ".br" : ".gz")))
+        .then(async (r) => (r.status === 200 ? r.arrayBuffer() : null)),
+    ]);
+    if (head && head.status !== 200) return null;
+    if (!same && !headOnly && (!body || body.byteLength !== size || await previewDigest(body) !== hash)) return null;
+    const headers = new Headers(head?.headers);
+    headers.delete("content-length");
+    if (!digest) headers.set("etag", etag);
+    if (same) return new Response(null, { status: 304, headers });
+    headers.set("content-encoding", coding);
+    headers.set("content-length", String(size));
+    // encodeBody manual: the bytes are already encoded, the runtime must not encode them again.
+    return new Response(body, { headers, encodeBody: "manual" } as ResponseInit);
+  } catch { return null; }
+}
+// ---------------------------------------------------------------- ADR-A209: /r/<release>/<path> (vr-cloud-web-cache-1224)
+// The root page names its scripts, styles, font and pictures inside its release's own directory, and only such an address may be
+// kept by the phone. <release> is `combined` of version.json. An answer needs both: the release is this one or the one before it,
+// AND the path is in the list of THAT release; the bytes are then checked against that list. Everything else is a 404 nobody keeps.
+// Paths are compared as they were sent, never decoded. The page itself, version.json, sw.js, the manifests, every seat's page and
+// every preview stay no-store. <release>.<8 hex> is the same directory under another address: 「更新并刷新」 picks a new one, so a
+// damaged file the phone kept is not used again (connect-src does not let the page re-fetch it, and that stays so).
+const RELEASE_FILE = /^\/r\/([0-9a-f]{64})(?:\.[0-9a-f]{8})?\/(.+)$/;
+// Cookies of the root page only. __Host-: a sibling site under .agentj.app can neither set nor shadow them (plain names on http, for tests).
+const FRESH_COOKIE = /^(?:__Host-)?aj_fresh=([0-9a-f]{8})([0-9a-f]{8})$/;   // <first 8 of the release><number>: counts for that release only
+const PLAIN_COOKIE = /^(?:__Host-)?aj_plain=1$/;   // release-start.js: this browser cannot check modules, so it keeps no files
+// The browser takes no integrity for a Worker's script, so nobody would check a kept copy: from the directory, but never kept.
+const UNKEPT = ["vendor/pdfjs/pdf.worker.min.mjs"];
+function releaseCookie(req: Request, form: RegExp, counts: (m: RegExpExecArray) => boolean = () => true): RegExpExecArray | null {
+  const secure = new URL(req.url).protocol === "https:";
+  for (const c of (req.headers.get("cookie") || "").split(";")) {
+    const m = form.exec(c.trim());
+    if (m && m[0].startsWith("__Host-") === secure && counts(m)) return m;
+  }
+  return null;
+}
+const RELEASE_TYPES: Record<string, string> = { js: "text/javascript; charset=utf-8", mjs: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8",
+  json: "application/json", svg: "image/svg+xml", png: "image/png", webp: "image/webp", woff2: "font/woff2" };
+
+async function storedBody(req: Request, env: WebEnv, index: PackedIndex, sha: string, at: string, codings: Coding[]): Promise<{ bytes: ArrayBuffer; coding: Coding | null } | null> {
+  const load = async (path: string) => {
+    const r = await env.ASSETS.fetch(new Request(new URL("/" + path, req.url).toString()));
+    if (r.status !== 200 || !r.body) return null;
+    return path.endsWith(".raw") ? decodedStyle(r.body) : r.arrayBuffer();   // .raw = gzip of the original
+  };
+  const twins = Object.hasOwn(index.packed, sha) ? index.packed[sha] : {}, coding = codings.find((c) => twins[c]);
+  if (coding) {
+    const [hash, size] = twins[coding]!;
+    const bytes = await load(`${PACKED_DIR}/${sha}${coding === "br" ? ".br" : ".gz"}`).catch(() => null);
+    if (bytes && bytes.byteLength === size && await previewDigest(bytes) === hash) return { bytes, coding };
+  }
+  const bytes = await load(at);
+  return bytes && await previewDigest(bytes) === sha ? { bytes, coding: null } : null;
+}
+function releaseResponse(req: Request, bytes: ArrayBuffer, coding: Coding | null, type: string, relays: string, cache: string | null): Response {
+  const headers = new Headers(webHeaders(relays, connectSelf(req.url)));
+  headers.set("content-type", type); headers.set("content-length", String(bytes.byteLength)); headers.set("vary", "accept-encoding");
+  if (coding) headers.set("content-encoding", coding);
+  if (cache) headers.set("cache-control", cache);
+  return new Response(req.method === "HEAD" ? null : bytes, { headers, encodeBody: coding ? "manual" : "automatic" } as ResponseInit);
+}
+/** The releases that may be asked for now, this one first; [] = no directories (not built, or a build without them). */
+function openReleases(index: PackedIndex | null, env: WebEnv): string[] {
+  if (!index?.current || !index.releases || !index.raw || !Object.hasOwn(index.releases, index.current)) return [];
+  return env.RELEASE_CACHE === "on" ? [index.current, ...Object.keys(index.releases).filter((d) => d !== index.current)] : [index.current];
+}
+const releaseCacheOn = (env: WebEnv) => env.RELEASE_CACHE === "on" || env.RELEASE_CACHE === "current";
+/** pack.mjs stops at any other value; one set past it (dashboard, --var) keeps nothing on phones, and must not look like a chosen "off". */
+const releaseCacheUnknown = (env: WebEnv) => !releaseCacheOn(env) && env.RELEASE_CACHE !== "off";
+async function releaseFile(req: Request, env: WebEnv, path: string, relays: string): Promise<Response> {
+  const m = RELEASE_FILE.exec(path);
+  if (!m) return notFound();
+  try {
+    const index = await packedIndex(req, env), [, release, file] = m;
+    if (!openReleases(index, env).includes(release)) return notFound();
+    const list = index!.releases![release], sha = Object.hasOwn(list, file) ? list[file] : "", type = RELEASE_TYPES[file.split(".").pop()!];
+    if (!HEX256.test(sha) || !type) return notFound();
+    const at = release === index!.current ? file : Object.hasOwn(index!.raw!, sha) ? index!.raw![sha] : "";
+    const body = at ? await storedBody(req, env, index!, sha, at, acceptedCodings(req)) : null;
+    if (!body) return notFound();
+    // Switched off, this release still answers the pages that are open, but nothing more is kept.
+    return releaseResponse(req, body.bytes, body.coding, type, relays, releaseCacheOn(env) && !UNKEPT.includes(file) ? "private, max-age=31536000, immutable, no-transform" : null);
+  } catch { return notFound(); }
+}
+/** The root page over the release's directory, or null = index.html as it is (switched off, not built, a browser that cannot check
+ *  modules, or any doubt). */
+async function releasePage(req: Request, env: WebEnv, relays: string): Promise<Response | null> {
+  if (!releaseCacheOn(env) || new URL(req.url).searchParams.has("plain") || releaseCookie(req, PLAIN_COOKIE)) return null;
+  try {
+    const index = await packedIndex(req, env), release = openReleases(index, env)[0], page = index?.page || "";
+    if (!release || !HEX256.test(page) || !Object.hasOwn(index!.raw!, page)) return null;
+    const fresh = releaseCookie(req, FRESH_COOKIE, (m) => release.startsWith(m[1]));
+    const codings = acceptedCodings(req), body = await storedBody(req, env, index!, page, index!.raw![page], fresh ? [] : codings);
+    if (!body) return null;
+    let { bytes, coding } = body;
+    if (fresh) {
+      const html = new TextDecoder().decode(bytes).replaceAll(`/r/${release}/`, `/r/${release}.${fresh[2]}/`);
+      coding = codings.includes("gzip") ? "gzip" : null;
+      const plain = new Blob([html]);
+      bytes = await (coding ? new Response(plain.stream().pipeThrough(new CompressionStream("gzip"))) : plain).arrayBuffer();
+    }
+    const out = releaseResponse(req, bytes, coding, "text/html; charset=utf-8", relays, null);
+    out.headers.set("vary", "accept-encoding, cookie");
+    // Set again from here: a cookie written by script lasts 7 days in Safari.
+    if (fresh) out.headers.append("set-cookie", `${fresh[0]}; Path=/; Max-Age=34560000; SameSite=Strict${new URL(req.url).protocol === "https:" ? "; Secure" : ""}`);
+    return out;
+  } catch { return null; }
+}
 export async function handle(req: Request, env: WebEnv): Promise<Response> {
   const host = new URL(req.url).hostname;
   if (!env.WEB_HOST || (host !== env.WEB_HOST && !(env.LEGACY_WEB_HOST && host === env.LEGACY_WEB_HOST))) return notFound();
@@ -215,6 +382,12 @@ export async function handle(req: Request, env: WebEnv): Promise<Response> {
   if (req.method !== "GET" && req.method !== "HEAD") return notFound();
   const relays = relaySources(env);
   if (!relays) return notFound();
+  if (path.startsWith("/r/")) return releaseFile(req, env, path, relays);
+  if (seat?.rest?.startsWith("/r/")) return notFound();   // a seat has no release directory: its page and files stay no-store
+  if (path === "/" || SPA_PATHS.includes(path)) {
+    const page = await releasePage(req, env, relays);
+    if (page) return page;
+  }
   if (seat && seat.rest === null) {
     return new Response(null, { status: 308, headers: { location: `/${seat.seat}/${new URL(req.url).search}`, "cache-control": "no-store", "x-robots-tag": "noindex, nofollow" } });
   }
@@ -228,11 +401,25 @@ export async function handle(req: Request, env: WebEnv): Promise<Response> {
     const headers = new Headers(req.headers);
     for (const h of ["range", "if-range", "if-none-match", "if-modified-since"]) headers.delete(h);
     assetReq = new Request(url, {headers});
+  } else if (/\.(?:br|gzip)"$/.test(req.headers.get("if-range") || "")) {
+    // A range that continues a packed body: its bytes are not the original's, so the file starts over.
+    const headers = new Headers(req.headers);
+    for (const h of ["range", "if-range"]) headers.delete(h);
+    assetReq = new Request(url, {method: req.method, headers, redirect: "manual"});
   }
   const selected = seat && seat.rest ? await previewAsset(assetReq, env, seat.seat, rest) : null;
-  const res = selected || (seat ? await seatAsset(assetReq, env, seat.seat, rest) : await env.ASSETS.fetch(assetRequest(assetReq)));
-  let out = new Response(res.body, res);
-  if (versioned && res.ok) {
+  const original = (r: Request) => (seat ? seatAsset(r, env, seat.seat, rest) : env.ASSETS.fetch(assetRequest(r)));
+  const key = rest === "/" || SPA_PATHS.includes(rest) ? "index.html" : rest.slice(1);
+  const packed = selected || (seat && MANIFESTS.includes(rest)) ? null   // a seat's preview and its own manifest are made per seat
+    : await packedAsset(assetReq, env, acceptedCodings(req), req.method === "HEAD", key, versioned?.digest ?? null, () => {
+      const headers = new Headers(assetReq.headers);
+      for (const h of ["if-none-match", "if-modified-since"]) headers.delete(h);
+      return original(new Request(assetReq.url, { method: "HEAD", headers, redirect: "manual" }));   // /index.html stays a redirect to /
+    });
+  const res = packed || selected || await original(assetReq);
+  let out = packed || new Response(res.body, res);
+  if (packed && versioned) out.headers.set("content-type", versioned.compressed ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8");
+  if (!packed && versioned && res.ok) {
     try {
       if (!res.body || res.status !== 200) return notFound();
       const bytes = versioned.compressed ? await decodedStyle(res.body) : await res.arrayBuffer();
@@ -245,7 +432,14 @@ export async function handle(req: Request, env: WebEnv): Promise<Response> {
     } catch { return notFound(); }
   }
   for (const [k, v] of Object.entries(webHeaders(relays, connectSelf(req.url)))) out.headers.set(k, v);
-  if (versioned && res.ok && !selected) out.headers.set("cache-control", "private, max-age=31536000, immutable, no-transform");
+  if (!selected && (res.ok || res.status === 304)) out.headers.append("vary", "accept-encoding");
+  // ADR-A209: which directories exist, for pack.mjs of the next deploy: one or two public digests, `off` (switched off), or
+  // `unavailable` (on, but the list cannot be read now). No header at all = a Worker older than this.
+  if (path === "/version.json" && res.ok) {
+    const open = releaseCacheOn(env) ? openReleases(await packedIndex(req, env).catch(() => null), env) : [];
+    out.headers.set("x-agentj-releases", !releaseCacheOn(env) ? "off" : open.length ? open.join(", ") : "unavailable");
+  }
+  if (releaseCacheUnknown(env) && (path === "/version.json" || path === "/")) out.headers.set("x-agentj-setting", "RELEASE_CACHE is not on, current or off");
   if (selected) {
     out.headers.set("vary", "Cookie");
     out.headers.set("content-security-policy", csp(relays, connectSelf(req.url) + " " + new URL(`/${seat!.seat}${PREVIEW_PATH}/auth`, req.url).href));
@@ -276,7 +470,8 @@ export function previewInternalPath(path: string): boolean {
   try {
     let value = path;
     for (let i = 0; i < 4; i++) {
-      if (value.replace(/\\/g, "/").split("/").includes(".preview")) return true;
+      const parts = value.replace(/\\/g, "/").split("/");
+      if (parts.includes(".preview") || parts.includes(PACKED_DIR)) return true;   // ADR-A208: twins are answered under the original's URL only
       const next = decodeURIComponent(value); if (next === value) return false; value = next;
     }
     return true;

@@ -32,6 +32,8 @@
     // 0390: fallback diagnosis layers to skip: deepseek, glm, local / 兜底诊断跳过的层; default=[]
     "fallback_skip": [],
     "background_continuation": true,
+    // 0.33.4: a message goes into the task Claude Code is doing (shared session) / 任务进行中插话（共享会话的 Claude Code）; default=false
+    "insert_while_busy": false,
     "default_agent": true,
     // 0.31.13: Default Agent data region auto / cn / global (数据地区 自动 / 境内 / 境外); default="auto"
     "default_agent_region": "auto",

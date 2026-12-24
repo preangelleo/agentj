@@ -10,7 +10,7 @@ import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: plac
 const pw=guardPlaywright(createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const art=readFileSync(process.env.P464_LOGO_FILE||'web/public/brand/img/logo-mark.png');
 const out='reports/qa/p464/legacy'+(process.env.P464_BASELINE==='1'?'-before':'');mkdirSync(out,{recursive:true});
-const web=await startWebServer(),fake=await startFakeHost(),B=await pw.chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+const web=await startWebServer(),fake=await startFakeHost(),B=await pw.chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});
 try{
  const ctx=await B.newContext({viewport:{width:390,height:844},colorScheme:'dark'}),p=await ctx.newPage();
  await p.route('**/*',r=>{const u=new URL(r.request().url());if(!['localhost','127.0.0.1'].includes(u.hostname))return r.abort();if(process.env.P464_BASELINE==='1'&&['/js/logo.js','/js/relay.js'].includes(u.pathname))return r.fulfill({status:200,contentType:'text/javascript',body:execFileSync('git',['show','e96cc19ae:web/public'+u.pathname])});return r.continue()});

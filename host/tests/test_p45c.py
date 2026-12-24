@@ -199,6 +199,7 @@ class Cli(unittest.TestCase):
 
     def test_reset_all_with_yes_on_a_pipe(self):
         self.run_("config","set","appearance.theme","dark")
+        self.approve_preferences("approval.timeout",90)          # a fingerprint key the reset would change back
         r=self.run_("config","reset","--all",ok=False)
         self.assertEqual(r.returncode,1)
         self.assertIn("--yes",r.stdout)
@@ -210,6 +211,11 @@ class Cli(unittest.TestCase):
         self.approve_preferences(reset=True)
         with patch.dict(os.environ, {"XDG_CONFIG_HOME":self.env["XDG_CONFIG_HOME"]}):
             self.assertEqual(preferences.get(preferences.read()[1],"appearance.theme"),"system")
+        self.run_("config","set","appearance.theme","dark")
+        self.run_("config","set","agent.working_root",str(self.work))
+        self.run_("config","reset","--all","--yes")              # no fingerprint key differs: applied at once
+        with patch.dict(os.environ, {"XDG_CONFIG_HOME":self.env["XDG_CONFIG_HOME"]}):
+            self.assertIsNone(preferences.get(preferences.read()[1],"appearance.theme"))
 
     def test_human_tier_keeps_only_devices_and_account(self):
         human = sorted(k for k, m in preferences.SCHEMA.items() if m["tier"] == "human")

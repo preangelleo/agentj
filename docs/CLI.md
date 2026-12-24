@@ -1609,7 +1609,7 @@ agentj busy --help
 
 ```text
 usage: agentj busy [-h]
-                   {list,start,run,register,delegate,capacity,show,stop} ...
+                   {list,start,run,register,step,delegate,capacity,show,stop} ...
 ```
 
 | Argument | Default | Required | Choices | Help |
@@ -1740,7 +1740,8 @@ usage: agentj busy run [-h] [--who WHO] [--label LABEL] [--kind {ceo,temp}]
                        [--sealed-review SEALED_REVIEW] [--review-fd REVIEW_FD]
                        [--after-unit AFTER_UNIT] [--ok-exit 0,1]
                        [--dispatch-token-file DISPATCH_TOKEN_FILE]
-                       [--todo TODO] [--watch WATCH] [--watch-git] [--detach]
+                       [--todo TODO] [--watch WATCH] [--watch-git] [--redo ID]
+                       [--detach]
                        ...
 ```
 
@@ -1765,6 +1766,7 @@ usage: agentj busy run [-h] [--who WHO] [--label LABEL] [--kind {ceo,temp}]
 | `--todo` | `null` | false | — | `linked To-do id (tN); completion requires separate acceptance and an explicit todo done` |
 | `--watch` | `[]` | false | — | `explicit bounded directory metadata progress` |
 | `--watch-git` | `false` | false | — | `watch working directory .git metadata only` |
+| `--redo` | `null` | false | — | `do this job again on the same progress card` |
 | `--detach` | `false` | false | — | `managed one-shot background run` |
 | `--launch-token` | `null` | false | — | `internal option (hidden from --help)` |
 | `--managed` | `false` | false | — | `internal option (hidden from --help)` |
@@ -1822,6 +1824,25 @@ usage: agentj busy start [-h] [--who WHO] [--label LABEL] [--kind {ceo,temp}]
 | `--parent` | `null` | false | — | `self-reported display metadata (not detection): parent` |
 | `--key` | `""` | false | — | `the name to stop it with` |
 | `--pid` | `null` | false | — | `removed when this pid ends` |
+
+### agentj busy step
+
+```text
+a job reports its own steps
+```
+
+```bash
+agentj busy step --help
+```
+
+```text
+usage: agentj busy step [-h] ...
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `words` | `null` | false | — | `` |
 
 ### agentj busy stop
 
@@ -5086,7 +5107,7 @@ usage: agentj hook create [-h]
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `--preset` | `null` | false | `alert`, `automation-report`, `bearer`, `callback`, `form`, `github`, `hmac`, `ping`, `stripe` | `scenario preset` |
 | `--name` | `null` | false | — | `名字（≤ 40 字）` |
-| `--life` | `null` | false | `once`, `ttl`, `resident` | `once 一次性 · ttl 临时 · resident 常驻（要主人手机批准）` |
+| `--life` | `null` | false | `once`, `ttl`, `resident` | `once 一次性 · ttl 临时 · resident 常驻（主人开口才建，建好就收）` |
 | `--ttl` | `null` | false | — | `有效期：30m · 24h · 7d（once ≤ 7d，ttl ≤ 30d）` |
 | `--target` | `null` | false | — | `送到：main · owner · wait · order:<单号> · bot:<id>` |
 | `--auth` | `null` | false | `stripe`, `github`, `hmac`, `bearer`, `token` | `signature check` |
@@ -5340,7 +5361,7 @@ usage: agentj hook triage [-h] [--why WHY] delivery {continue,ask,spam}
 ### agentj hook update
 
 ```text
-IP / 开关 / 叫醒规则；放宽常驻要主人批准
+IP / 开关 / 叫醒规则；放宽常驻的要主人开口
 ```
 
 ```bash
@@ -5373,13 +5394,13 @@ usage: agentj hook update [-h] [--order ORDER] [--json] [--name NAME]
 | `--actions` | `null` | false | — | `GitHub: wake only on these actions; other deliveries are verified and logged only. Events without an action (push) still wake` |
 | `--wake-on` | `null` | false | — | `wake only when this top-level JSON body field equals one of the values; a missing field or unreadable body still wakes` |
 | `--wake-all` | `false` | false | — | `remove the wake rule` |
-| `--life` | `null` | false | `resident` | `改成常驻（要主人手机批准）` |
+| `--life` | `null` | false | `resident` | `改成常驻（主人开口才改）` |
 | `--ip` | `null` | false | — | `` |
-| `--no-ip` | `false` | false | — | `去掉 IP 白名单（常驻要批准）` |
+| `--no-ip` | `false` | false | — | `去掉 IP 白名单（常驻的要主人开口）` |
 | `--enable` | `false` | false | — | `` |
 | `--disable` | `false` | false | — | `` |
 | `--encrypt` | `false` | false | — | `改成端到端加密投递（立即生效）` |
-| `--no-encrypt` | `false` | false | — | `改回明文经过中继（常驻要批准）` |
+| `--no-encrypt` | `false` | false | — | `改回明文经过中继（常驻的要主人开口）` |
 
 ### agentj hook wait
 
@@ -6209,7 +6230,7 @@ usage: agentj notify [-h] [--from NAME] [--title TITLE] [--text TEXT]
 | `--allow` | `null` | false | — | `登记并打开一个自动化（建自动化时就决定）` |
 | `--deny` | `null` | false | — | `关掉一个自动化（它再发会被拒绝）` |
 | `--forget` | `null` | false | — | `删除一个自动化的登记` |
-| `--request` | `null` | false | — | `向手机发登记卡（主人回合）` |
+| `--request` | `null` | false | — | `同 --allow，由运行中的 Agent J 登记` |
 
 ### agentj onboarding
 
@@ -10785,7 +10806,7 @@ agentj busy --help
 
 ```text
 usage: agentj busy [-h]
-                   {list,start,run,register,delegate,capacity,show,stop} ...
+                   {list,start,run,register,step,delegate,capacity,show,stop} ...
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
@@ -10916,7 +10937,8 @@ usage: agentj busy run [-h] [--who WHO] [--label LABEL] [--kind {ceo,temp}]
                        [--sealed-review SEALED_REVIEW] [--review-fd REVIEW_FD]
                        [--after-unit AFTER_UNIT] [--ok-exit 0,1]
                        [--dispatch-token-file DISPATCH_TOKEN_FILE]
-                       [--todo TODO] [--watch WATCH] [--watch-git] [--detach]
+                       [--todo TODO] [--watch WATCH] [--watch-git] [--redo ID]
+                       [--detach]
                        ...
 ```
 
@@ -10941,6 +10963,7 @@ usage: agentj busy run [-h] [--who WHO] [--label LABEL] [--kind {ceo,temp}]
 | `--todo` | `null` | false | — | `linked To-do id (tN); completion requires separate acceptance and an explicit todo done` |
 | `--watch` | `[]` | false | — | `explicit bounded directory metadata progress` |
 | `--watch-git` | `false` | false | — | `watch working directory .git metadata only` |
+| `--redo` | `null` | false | — | `重做这个任务，用同一张进度卡` |
 | `--detach` | `false` | false | — | `一次性托管并登记` |
 | `--launch-token` | `null` | false | — | `内部参数（--help 隐藏）` |
 | `--managed` | `false` | false | — | `内部参数（--help 隐藏）` |
@@ -10998,6 +11021,25 @@ usage: agentj busy start [-h] [--who WHO] [--label LABEL] [--kind {ceo,temp}]
 | `--parent` | `null` | false | — | `self-reported display metadata (not detection): parent` |
 | `--key` | `""` | false | — | `稍后 stop 用的名字` |
 | `--pid` | `null` | false | — | `这个进程结束就自动撤下` |
+
+### agentj busy step
+
+```text
+任务自己报进度：先 plan，再逐步报
+```
+
+```bash
+agentj busy step --help
+```
+
+```text
+usage: agentj busy step [-h] ...
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `words` | `null` | false | — | `` |
 
 ### agentj busy stop
 
@@ -14262,7 +14304,7 @@ usage: agentj hook create [-h]
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `--preset` | `null` | false | `alert`, `automation-report`, `bearer`, `callback`, `form`, `github`, `hmac`, `ping`, `stripe` | `场景预置` |
 | `--name` | `null` | false | — | `名字（≤ 40 字）` |
-| `--life` | `null` | false | `once`, `ttl`, `resident` | `once 一次性 · ttl 临时 · resident 常驻（要主人手机批准）` |
+| `--life` | `null` | false | `once`, `ttl`, `resident` | `once 一次性 · ttl 临时 · resident 常驻（主人开口才建，建好就收）` |
 | `--ttl` | `null` | false | — | `有效期：30m · 24h · 7d（once ≤ 7d，ttl ≤ 30d）` |
 | `--target` | `null` | false | — | `送到：main · owner · wait · order:<单号> · bot:<id>` |
 | `--auth` | `null` | false | `stripe`, `github`, `hmac`, `bearer`, `token` | `验签方式` |
@@ -14549,13 +14591,13 @@ usage: agentj hook update [-h] [--order ORDER] [--json] [--name NAME]
 | `--actions` | `null` | false | — | `GitHub 用：只有这些动作叫醒，如 opened,ready_for_review,closed；其余验签后只记日志。没有 action 的事件（如 push）照常叫醒` |
 | `--wake-on` | `null` | false | — | `通用：只有正文 JSON 顶层字段 FIELD 等于其中一个值才叫醒；字段缺失或正文解析不了照常叫醒` |
 | `--wake-all` | `false` | false | — | `去掉叫醒规则，恢复每条都叫醒` |
-| `--life` | `null` | false | `resident` | `改成常驻（要主人手机批准）` |
+| `--life` | `null` | false | `resident` | `改成常驻（主人开口才改）` |
 | `--ip` | `null` | false | — | `` |
-| `--no-ip` | `false` | false | — | `去掉 IP 白名单（常驻要批准）` |
+| `--no-ip` | `false` | false | — | `去掉 IP 白名单（常驻的要主人开口）` |
 | `--enable` | `false` | false | — | `` |
 | `--disable` | `false` | false | — | `` |
 | `--encrypt` | `false` | false | — | `改成端到端加密投递（立即生效）` |
-| `--no-encrypt` | `false` | false | — | `改回明文经过中继（常驻要批准）` |
+| `--no-encrypt` | `false` | false | — | `改回明文经过中继（常驻的要主人开口）` |
 
 ### agentj hook wait
 
@@ -15385,7 +15427,7 @@ usage: agentj notify [-h] [--from NAME] [--title TITLE] [--text TEXT]
 | `--allow` | `null` | false | — | `登记并打开一个自动化（建自动化时就决定）` |
 | `--deny` | `null` | false | — | `关掉一个自动化（它再发会被拒绝）` |
 | `--forget` | `null` | false | — | `删除一个自动化的登记` |
-| `--request` | `null` | false | — | `向手机发登记卡（主人回合）` |
+| `--request` | `null` | false | — | `同 --allow，由运行中的 Agent J 登记` |
 
 ### agentj onboarding
 

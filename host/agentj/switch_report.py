@@ -128,6 +128,14 @@ def bind(st, job, origin=None):
     st.write_private(st.root/SCOPE, json.dumps(scope).encode())
 
 
+def bound(host, turn):
+    """This card is already bound to an admitted job, so that job's receipt (or `close`) ends it — also when serve stops
+    before `host_job` returned the job id to it (a busy disk: it still writes the receipt and the log)."""
+    scope = _read(host.st.root/SCOPE)
+    return (scope.get('channel') == 'cmd' and scope.get('message') == turn and scope.get('epoch') == host.hist.epoch
+            and not scope.get('published'))
+
+
 def receive(host, req, pid, uid):
     if set(req) != {'cmd','job'} or uid != os.getuid() or ctl_auth.refusal(pid, os.getpid(), host._agent_pids()):
         return {'ok':False, 'error':'refused'}

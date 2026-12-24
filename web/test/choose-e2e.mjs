@@ -52,7 +52,7 @@ async function start() {
     if (path === '/') {res.setHeader('Content-Type','text/html; charset=utf-8'); res.end(html); return;}
     res.setHeader('Content-Type',path.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8');
     if (path === '/fixture.js') {res.end(fixture); return;}
-    if (!(path === '/app.css' || /^\/(js|brand)\/(?:[a-z\d_-]+\/)*[a-z\d_.-]+\.(?:css|js)$/i.test(path))) {res.writeHead(404).end(); return;}
+    if (!(path === '/app.css' || path === '/version.js' || /^\/(js|brand)\/(?:[a-z\d_-]+\/)*[a-z\d_.-]+\.(?:css|js)$/i.test(path))) {res.writeHead(404).end(); return;}
     try {
       res.end(readFileSync(new URL(path.slice(1), assets)));
     } catch {
@@ -183,7 +183,7 @@ test('offline Chromium choose and steps', {timeout:90_000}, async t=>{
       assert.equal(await check(p,'视频').isChecked(),false);
       assert.equal(await check(p,'照片').count(),0);
     }));
-    await t.test('streaming raw JSON suppressed; invalid closed fence stays source; read-only and steps',()=>pageFor(async p=>{
+    await t.test('streaming raw JSON suppressed; invalid closed fence becomes words; read-only and steps',()=>pageFor(async p=>{
       const partial='\x60\x60\x60agentj\n{"component":"choose","title":"not-yet-public"}';
       await show(p,'partial',partial,{streaming:true});
       await root(p,'partial').getByText(/正在准备选项/).waitFor();
@@ -194,7 +194,8 @@ test('offline Chromium choose and steps', {timeout:90_000}, async t=>{
       for(const [i,invalid] of invalids.entries()){
         await show(p,'invalid'+i,invalid);
         assert.equal(await root(p,'invalid'+i).getByRole('radio').count(),0);
-        assert.match(await root(p,'invalid'+i).innerText(),/"component":"choose"/);
+        const words=await root(p,'invalid'+i).innerText();   // vr-cloud-form-submit-1224: its words, never its source
+        assert.match(words,/制作偏好/);assert.doesNotMatch(words,/[{}]|"component"/);
       }
       for(const id of ['friend','forwarded','reader','quote']){
         await show(p,id,choose,id==='quote' ? {quote:true} : {readOnly:true});

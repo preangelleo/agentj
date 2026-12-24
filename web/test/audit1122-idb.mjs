@@ -2,7 +2,7 @@
 // runs — a slow or hung read, a hung / blocked / failing open, a lost connection, a store error on one key. One Map per
 // database name (the X25519 probe database never touches the page's records). Every put and delete is logged.
 export function fakeIDB() {
-  const dbs = new Map();
+  const dbs = new Map(), writing = new Map();          // name → settles when the last readwrite transaction asked for is over
   const ctl = {
     open: 'ok',            // ok | fail | hang | blocked | throw  (the page's database; the probe database follows `probe`)
     openDelay: 0,          // ms before an `ok` open answers
@@ -17,26 +17,41 @@ export function fakeIDB() {
   class DB {
     constructor(name) { this.name = name; this.data = dbs.get(name) ?? dbs.set(name, new Map()).get(name); this.closed = false; this.lost = false; log.live.add(this); log.all.push(this); }
     createObjectStore() {}
+    get objectStoreNames() { return { contains: () => true }; }
     close() { this.closed = true; log.live.delete(this); }
     loseConnection() { this.lost = true; log.live.delete(this); this.onclose && this.onclose(); }
     transaction(_store, mode) {
       if (this.closed || this.lost) throw err('InvalidStateError');
-      const tx = { error: null, done: false, abort() { this.done = true; } }, main = this.name.startsWith('agentjarvis');
+      const tx = { error: null, done: false, abort() { if (this.done) return; end(); setTimeout(() => tx.onabort && tx.onabort(), 0); } }, main = this.name.startsWith('agentjarvis');
+      // like the browser: readwrite transactions on one database run one after another, whichever tab asked
+      // A readonly one waits for the writes asked for before it. One that fails or is aborted leaves nothing of what it wrote.
+      let over = () => {}; const turn = writing.get(this.name), before = [];
+      const set = (k, v) => { before.push([k, this.data.has(k), this.data.get(k)]); if (v === undefined) this.data.delete(k); else this.data.set(k, v); };
+      const end = (ok = false) => { tx.done = true; if (!ok) for (const [k, had, v] of before.reverse()) { if (had) this.data.set(k, v); else this.data.delete(k); } over(); };
+      if (mode === 'readwrite') writing.set(this.name, new Promise((r) => { over = r; }));
+      let open = 0;                                    // like the browser: a transaction completes once no request is left, also one asked for in an onsuccess
       const req = (k, fnv, bad) => {
+        if (tx.done) throw err('TransactionInactiveError');
         const r = { result: undefined };
+        open++;
         if (main && ctl.hang.has(k)) return r;
-        setTimeout(() => {
+        const go = () => setTimeout(() => {
           if (tx.done) return;
-          if (main && bad) { tx.done = true; tx.error = err(bad); tx.onerror && tx.onerror(); return; }
+          if (main && bad) { tx.error = err(bad); end(); tx.onerror && tx.onerror(); return; }
           r.result = fnv();
-          setTimeout(() => { if (!tx.done) { tx.done = true; tx.oncomplete && tx.oncomplete(); } }, 0);
+          try { r.onsuccess && r.onsuccess({ target: r }); } catch { tx.error = err('AbortError'); tx.abort(); return; }   // thrown in a handler: aborted
+          open--;
+          setTimeout(() => { if (!tx.done && !open) { end(true); tx.oncomplete && tx.oncomplete(); } }, 0);
         }, main ? ctl.slow.get(k) ?? 0 : 0);
+        if (turn) turn.then(go); else go();
         return r;
       };
       tx.objectStore = () => ({
         get: (k) => req(k, () => this.data.get(k), ctl.failGet.get(k)),
-        put: (v, k) => req(k, () => { if (mode !== 'readwrite') throw err('ReadOnlyError'); if (main) log.puts.push(k); this.data.set(k, v); return k; }, ctl.failPut.get(k)),
-        delete: (k) => req(k, () => { if (main) log.dels.push(k); this.data.delete(k); }),
+        put: (v, k) => req(k, () => { if (mode !== 'readwrite') throw err('ReadOnlyError'); if (main) log.puts.push(k); set(k, v); return k; }, ctl.failPut.get(k)),
+        delete: (k) => req(k, () => { if (main) log.dels.push(k); set(k); }),
+        openCursor: () => { const all = [...this.data], r = {}; let i = 0; const step = () => { const q = req('', () => (i < all.length ? { key: all[i][0], value: all[i++][1], continue: step } : null)); q.onsuccess = () => { r.result = q.result; r.onsuccess && r.onsuccess({ target: r }); }; }; step(); return r; },
+        clear: () => req('', () => { for (const k of [...this.data.keys()]) set(k); }),
       });
       return tx;
     }
@@ -50,8 +65,12 @@ export function fakeIDB() {
       if (how === 'hang') return r;
       setTimeout(() => {
         if (how === 'blocked') { r.onblocked && r.onblocked(); return; }
-        if (how === 'fail') { r.error = err('UnknownError'); r.onerror && r.onerror(); return; }
-        r.result = new DB(name); r.onupgradeneeded && r.onupgradeneeded(); r.onsuccess && r.onsuccess();
+        if (how === 'fail') { r.error = err('UnknownError'); r.onerror && r.onerror({ target: r, preventDefault() {} }); return; }
+        const made = !dbs.has(name); let refused = false;                  // only a database that is not there yet is upgraded; aborting that = not made
+        r.result = new DB(name); r.transaction = { abort() { refused = true; } };
+        if (made && r.onupgradeneeded) r.onupgradeneeded();
+        if (refused) { dbs.delete(name); r.error = err('AbortError'); r.onerror && r.onerror({ target: r, preventDefault() {} }); return; }
+        r.onsuccess && r.onsuccess();
       }, main ? ctl.openDelay : 0);
       return r;
     },

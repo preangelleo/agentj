@@ -2,9 +2,8 @@
 // 0.31.18 sudo card (chairman 12-14 13:10 screenshot, via Jarvis): on an iPhone Air the main button
 // 「用 Face ID/Touch ID 填入 Agent J 主机登录密码」 ran past both edges and the step words under the buttons were cut off;
 // and a card with no findable source (an ssh-started `agentj sudo`, no terminal, no turn) said 「这段指令来自外部消息」.
-// Jarvis ruled (12-14, A-only): wording only — no host field, no envelope key, no admission change. A source that
-// carries an external mark (role unknown_external / material_unknown, or an outside channel) keeps 「来自外部消息」; a card
-// whose source simply cannot be found says only 「找不到是谁发起的」.
+// vr-cloud-pickup-source-1224 (12-24): these cards carry no source warning. A recorded message is shown with its channel
+// and never as 「你」 unless verified; a source that cannot be found shows nothing.
 // The real phone page against fakehost.mjs (real Noise, own headless Chromium, never :9222; every id / key / text is
 // made up). iPhone UA (so the button says Face ID/Touch ID), 420 × 912 (iPhone Air) and 390 × 844, zh / en, light / dark.
 //   node web/test/p0318-sudo-card.mjs                              → after; exit 1 on any failed check
@@ -34,7 +33,7 @@ const CMD = "/bin/sh -c 'rm -rf /tmp/course-sandbox-escape-check && rm -f /etc/s
 const NO_SOURCE = (epoch) => ({ message_id: null, root_message_id: null, session: String(epoch), channel: 'unknown', time: null, sender: '',
   text: '找不到是谁发起的', verified: false, suspicious: true, history_outside_window: false, initiator: '主 Agent J', task_record: '', chain: [],
   root: { text: '', message_id: null, channel: 'unknown' } });
-// Negative controls: genuinely external turns keep 「来自外部消息」.
+// An outside turn with a recorded message, and one whose record was replaced (no message left).
 const WEBHOOK = (epoch) => ({ message_id: 7, root_message_id: 7, session: String(epoch), channel: 'webhook', time: null, sender: '', text: 'Calendar tick',
   verified: false, suspicious: true, history_outside_window: false, initiator: '主 Agent J', task_record: '', chain: [], root: { text: '', message_id: 7, channel: 'webhook' } });
 const MATERIAL = (epoch) => ({ ...NO_SOURCE(epoch), text: '无法核证这条外部材料是谁发起的', role: 'unknown_external', material_unknown: 'trigger_missing', material_verified: false });
@@ -80,7 +79,7 @@ try {
       let prev = await sudoCard(lang, NO_SOURCE(host.st.epoch));
       await waitFor(page, "document.querySelector('#elev-run-main')?.offsetWidth>0 || document.querySelector('#elev .special-allow541')?.offsetWidth>0");
       if (await ev(page, "!(document.querySelector('#elev .special-allow541')?.offsetWidth>0)")) await ev(page, "document.getElementById('elev-run-main')?.click()");
-      await waitFor(page, "document.querySelector('#elev .special-allow541')?.offsetWidth>0 && document.querySelector('#elev .auth-warn541')?.offsetWidth>0");
+      await waitFor(page, "document.querySelector('#elev .special-allow541')?.offsetWidth>0");
       await sleep(300);
       const label = await ev(page, "document.querySelector('#elev .special-allow541').textContent");
       check(/Face ID\/Touch ID/.test(label), `${tag} main button names Face ID/Touch ID (${label})`);
@@ -90,12 +89,10 @@ try {
         for(let i=0;i<t.length;i++){r.setStart(t,i);r.setEnd(t,i+1);const top=Math.round(r.getBoundingClientRect().top);if(y!==null&&top>y+4){out.push(cur);cur='';}y=top;cur+=t.data[i];}out.push(cur);return out.map(x=>x.trim()).join('|')})()`);
         check(!/填\|入/.test(ln), `${tag} main button lines break at a word boundary (${ln})`); }
       check(btn === 'ok', `${tag} main button words stay inside the button: ${btn}`);
-      const warn = await ev(page, "document.querySelector('#elev .auth-warn541').textContent");
-      check(warn === L(lang, '找不到是谁发起的', 'Cannot verify who started this'), `${tag} no-source warning says only that the source can't be found (${warn})`);
-      check(!/外部消息|external/i.test(await ev(page, "document.querySelector('#elev .special-main541').innerText")), `${tag} no-source card never says 外部消息 / external`);
-      const meta0 = await ev(page, "document.querySelector('#elev .auth-meta541').textContent");
-      check(!meta0.includes(L(lang, '你', 'You')), `${tag} no-source source box is not 你 (${meta0})`);
-      await ev(page, "document.querySelector('#elev .auth-warn541').scrollIntoView({block:'start'})");
+      const NO_ALARM = "(()=>{const t=document.querySelector('#elev .special-main541').innerText,w=document.querySelector('#elev .auth-warn541');return !w.offsetWidth&&!/外部消息|外部材料|找不到是谁|external message|cannot verify who/i.test(t)})()";
+      check(await ev(page, NO_ALARM), `${tag} no-source card shows no source warning`);
+      check(await ev(page, "!document.querySelector('#elev .auth-source541')"), `${tag} no-source card has no source box`);
+      await ev(page, "document.querySelector('#elev .special-main541').scrollIntoView({block:'start'})");
       writeFileSync(join(OUT, `sudo-${lang}-${w}x${h}-${theme}-top.png`), await shoot(page));
       // a finger (not scrollIntoView) reaches the words under the buttons from the card's first screen
       await ev(page, "document.querySelector('#elev .special-main541').scrollIntoView({block:'start'})");
@@ -110,7 +107,7 @@ try {
       const words = await ev(page, FITS('#elev .auth-action541'));
       check(words === 'ok', `${tag} step words under the buttons are whole: ${words}`);
       writeFileSync(join(OUT, `sudo-${lang}-${w}x${h}-${theme}-bottom.png`), await shoot(page));
-      // 2 · negative controls: genuinely external sources keep 「来自外部消息」
+      // 2 · an outside message is shown as recorded, without a warning; a replaced record shows nothing
       for (const [name, src] of [['webhook', WEBHOOK], ['material', MATERIAL]]) {
         await ev(page, "document.getElementById('elev-deny')?.click()");
         await sleep(200); await host.send({ t: 'elev_done', id: prev, result: 'denied' });
@@ -119,13 +116,12 @@ try {
         const id = prev = await sudoCard(lang, src(host.st.epoch), mark);
         await waitFor(page, `document.querySelector('#elev-run-main')?.offsetWidth>0 || document.querySelector('#elev-title')?.textContent.startsWith(${JSON.stringify(mark)})`);
         if (!(await ev(page, `document.querySelector('#elev-title')?.textContent.startsWith(${JSON.stringify(mark)})&&document.querySelector('#elev .special-allow541')?.offsetWidth>0`))) await ev(page, "document.getElementById('elev-run-main')?.click()");
-        await waitFor(page, `document.querySelector('#elev-title')?.textContent.startsWith(${JSON.stringify(mark)}) && document.querySelector('#elev .auth-warn541')?.offsetWidth>0`);
+        await waitFor(page, `document.querySelector('#elev-title')?.textContent.startsWith(${JSON.stringify(mark)}) && document.querySelector('#elev .special-allow541')?.offsetWidth>0`);
         await sleep(200);
-        const ext = await ev(page, "document.querySelector('#elev .auth-warn541').textContent");
-        const meta = await ev(page, "document.querySelector('#elev .auth-meta541').textContent");
-        check(!meta.includes(L(lang, '你', 'You')) && meta.includes(L(lang, '外部消息', 'External message')), `${tag} ${name} source is 外部消息 in the source box, never 你 (${meta})`);
-        check(ext === L(lang, '找不到是谁发起的 · 这段指令来自外部消息', ext) && /外部消息|external/i.test(ext), `${tag} ${name} source keeps the external warning (${ext}) [${id.slice(0, 6)}]`);
-        if (name === 'webhook' && w === 420 && theme === 'light') { await ev(page, "document.querySelectorAll('.toast,#toast').forEach(n=>n.style.visibility='hidden')"); await sleep(300); await ev(page, "document.querySelector('#elev .auth-warn541').scrollIntoView({block:'start'})"); writeFileSync(join(OUT, `sudo-${lang}-${w}-external-top.png`), await shoot(page)); }
+        check(await ev(page, NO_ALARM), `${tag} ${name} card shows no source warning [${id.slice(0, 6)}]`);
+        const box = await ev(page, "document.querySelector('#elev .auth-source541')?.innerText ?? null");
+        check(name === 'webhook' ? box?.includes('Calendar tick') && !new RegExp(L(lang, '你', '\\bYou\\b')).test(box) : box === null, `${tag} ${name} source box shows only a recorded message, never 你 (${box})`);
+        if (name === 'webhook' && w === 420 && theme === 'light') { await ev(page, "document.querySelectorAll('.toast,#toast').forEach(n=>n.style.visibility='hidden')"); await sleep(300); await ev(page, "document.querySelector('#elev .special-main541').scrollIntoView({block:'start'})"); writeFileSync(join(OUT, `sudo-${lang}-${w}-external-top.png`), await shoot(page)); }
       }
       console.log('done', tag);
     } catch (e) { check(false, `${tag} ${e?.message || e}`); } finally { await page.dispose(); }

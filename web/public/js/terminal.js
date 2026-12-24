@@ -39,6 +39,7 @@ import { assertPrf, salt32 } from './vault.js';   // P414 (M3): PRF eval.first +
 import { SVG } from './icons.js';
 import { offerLocalSetup, paintPk, setupStepsAside, faState, webauthnErr } from './pkassist.js';   // P539: no own passkey here · why a tap failed
 import { UNSAFE } from './bang.js';               // P414 (H1c): Unicode format characters / > 8 spaces never go out
+import { guarded, integrity } from './release.js';
 
 const LINE_MAX = 4096, KEEP_CHARS = 200000, HIDDEN_MS = 60000, NONCE_MS = 110000, CLOSE_SHOW_MS = 1600;
 /** Control characters (C0 incl. TAB / CR / LF, DEL, C1) and the two Unicode line breaks: never in a term_line. */
@@ -71,6 +72,7 @@ const $ = (id) => document.getElementById(id);
 function css() {
   if (document.getElementById('term-css')) return;
   const l = document.createElement('link');
+  l.integrity = integrity('terminal.css');
   l.id = 'term-css'; l.rel = 'stylesheet'; l.href = new URL('../terminal.css', import.meta.url).href;
   document.head.appendChild(l);
 }
@@ -1090,10 +1092,14 @@ function loadPty() {
   let ok, no;
   const w = { p: new Promise((a, b) => { ok = a; no = b; }) };
   w.ok = ok; ptyWait = w;
-  const s = document.createElement('script');
-  s.type = 'module'; s.src = new URL('./termpty.js', import.meta.url).href;
-  s.onerror = () => { if (ptyWait === w) ptyWait = null; s.remove(); no(new Error('load')); };
-  document.head.appendChild(s);
+  const failed = () => { if (ptyWait === w) ptyWait = null; no(new Error('load')); };
+  guarded('js/termpty.js').then(() => {
+    const s = document.createElement('script');
+    s.integrity = integrity('js/termpty.js');
+    s.type = 'module'; s.src = new URL('./termpty.js', import.meta.url).href;
+    s.onerror = () => { s.remove(); failed(); };
+    document.head.appendChild(s);
+  }).catch(failed);
   setTimeout(() => { if (ptyWait === w) { ptyWait = null; no(new Error('timeout')); } }, 15000);
   return w.p;
 }

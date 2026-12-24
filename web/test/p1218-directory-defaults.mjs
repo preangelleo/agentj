@@ -34,7 +34,7 @@ try {
         const b = document.querySelector('#set-dirs-revoke'), row = b.closest('.setrow');
         return [b.offsetHeight, row.scrollWidth - row.clientWidth, row.innerText, b.offsetWidth, getComputedStyle(b).minHeight];
       })()`);
-      // WORKFLOW §⑤: Settings inherits the existing settings action height. 56px is the main composer.
+      // WORKFLOW §④: Settings inherits the existing settings action height. 56px is the main composer.
       assert.ok(layout[0] >= 44 && layout[3] >= 44 && layout[1] <= 1, JSON.stringify(layout));
       assert.equal(layout[0], parseFloat(layout[4]));
       assert.match(layout[2], /Claude Code/);

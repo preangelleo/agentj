@@ -57,7 +57,7 @@ def refused_word(why: str) -> str:
 
     if why.startswith("passkey"):
         return "passkey"
-    if why == "unverified_trigger":
+    if why == "context_changed":
         return "context"
     return why if why in ("late", "stale", "replay", "bad_signature", "no_key") else "shape"
 
@@ -1610,11 +1610,8 @@ class Elevator:
             adapter = card.get('review_adapter')
             if adapter is None:
                 return True
-            source = adapter.envelope['source']
-            quoted_by_owner = source.get('suspicious') is True and (source.get('root') or {}).get('verified') is True
             return (adapter.card is card and adapter.host is self.host and not adapter.terminal
-                    and self.host.__dict__.get('_approval_special', {}).get(adapter.rid) is adapter
-                    and source.get('verified') is True and (source.get('suspicious') is not True or quoted_by_owner))
+                    and self.host.__dict__.get('_approval_special', {}).get(adapter.rid) is adapter)
         except Exception:
             return False
 
@@ -2002,7 +1999,7 @@ class Elevator:
                 detail = "passkey_rejected" if why == "passkey_bad" else "passkey_missing"
                 return self._sudo_verification_failed(c, detail)
             await self.host.send_app(s, {"t": "elev_refused", "id": c["id"], "why": refused_word(why)})
-            if why == "unverified_trigger" and (c["kind"] == "secret" or "_owner_live" in c) and not c.get("busy") and self._signed_by(s, c, obj):
+            if why == "context_changed" and (c["kind"] == "secret" or "_owner_live" in c) and not c.get("busy") and self._signed_by(s, c, obj):
                 self._finish(c, {"result": "refused", "why": "authority_changed"})
             return
         sk = self.st.sign_key(s.device)
@@ -2355,7 +2352,7 @@ class Elevator:
     def _check(self, s, c: dict, obj: dict) -> str | None:
         from . import approval_special
         if obj.get('ok') is True and not self._source_allows(c):
-            return 'unverified_trigger'
+            return 'context_changed'      # the Agent / conversation / request ended or was withdrawn; never the source
         if not approval_special.pending(c) and obj.get('ok') is not False:
             return 'questioned'
         ok, n, ts, sig = obj.get("ok"), obj.get("n"), obj.get("ts"), obj.get("sig")
@@ -2864,8 +2861,6 @@ class Elevator:
                         incoming_origin = proof[1] if proof and proof[0] is agent else None
                     else:
                         incoming_origin = await asyncio.to_thread(approval_material.secret_request_origin, self.host, peer)
-                elif req['t'] == 'secret_out' and uid == os.getuid():
-                    incoming_origin = await asyncio.to_thread(approval_material.pickup_caller_origin, self.host, peer)
                 elif chat_source:
                     incoming_origin = chat_source[1]
                 elif req['t'] == 'secret' and uid == os.getuid():
@@ -3264,7 +3259,7 @@ class Elevator:
                 return
             if isinstance(req, dict) and req.get("t") in ("automation_grant", "notify_request"):   # 0304 A3
                 from . import automation_grant, notify_pending
-                res = await (notify_pending.request(self.host, req, peer) if req["t"] == "notify_request" else
+                res = await (notify_pending.request(self.host, req) if req["t"] == "notify_request" else
                              automation_grant.control(self.host, req, peer))
                 w.write((json.dumps(res, ensure_ascii=False) + "\n").encode())
                 await w.drain()

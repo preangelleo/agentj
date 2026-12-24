@@ -930,9 +930,27 @@ def install_env(info):
 
 
 def uv_install_umask(cmd, options):
-    """Set permissions for the replacement uv tree without changing the host process's umask."""
-    if os.name == 'posix' and getattr(cmd, 'env', {}).get('UV_TOOL_DIR') and list(cmd[1:3]) == ['tool', 'install']:
+    """Set permissions for the replacement package tree without changing the host process's umask. pipx and pip installs
+    count too: under umask 002 they leave the tree group-writable, and `agentj local record` then refuses it."""
+    args = list(cmd)
+    uv_tool = getattr(cmd, 'env', {}).get('UV_TOOL_DIR') and args[1:3] == ['tool', 'install']
+    pipx = args[1:2] == ['install'] and os.path.basename(str(args[0])) == 'pipx'
+    pip = args[1:4] == ['-m', 'pip', 'install'] or args[1:3] == ['pip', 'install']
+    if os.name == 'posix' and uv_tool:
         options.setdefault('umask', 0o022)
+    elif os.name == 'posix' and (pipx or pip):
+        options.setdefault('umask', _own_umask() | 0o022)     # never wider than the owner's own: 077 stays 077
+
+
+def _own_umask():
+    """Read without a change on Linux. Elsewhere the only way is to set it: the strictest value, for one instant."""
+    try:
+        with open('/proc/self/status') as f:
+            return next(int(line.split()[1], 8) for line in f if line.startswith('Umask:'))
+    except (OSError, ValueError, StopIteration):
+        mask = os.umask(0o077)
+        os.umask(mask)
+        return mask
 
 
 def run_env(cmd):

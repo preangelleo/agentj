@@ -39,6 +39,9 @@ export const speechFailureWhy = (error) => {
   return ['custom_tts','unsafe_text','novoice','empty','unsupported','engine','missing_key','provider_rejected','provider_busy','provider_unavailable','network','busy','not_ready','too_long'].includes(why)?why:'engine';
 };
 
+/** Failures this device's own voice may cover. The rest needs the owner (a key, credit, private or too long text, a tap). */
+const HOST_DOWN = new Set(['custom_tts', 'engine', 'network', 'not_ready', 'busy', 'provider_busy', 'provider_unavailable']);
+
 /** P208: does this reading go through the spoken rewrite? auto = only for a local model / cloud voice (never the free phone path). */
 export function spokenOn(p = prefs) {
   const s = p.tts?.spoken;
@@ -109,6 +112,9 @@ export class Speaker {
     this.onState = onState;
     this.onNotice = onNotice;
     this.fallbackNotices = new Set();
+    this.passage = null;    // what a host reading would fall back to: {words, loop, script}
+    this.native = false;    // this passage is a host reading that this device's own voice took over
+    try { window.speechSynthesis?.getVoices?.(); } catch { /* asks a phone to load its voices before the first tap */ }
     this.id = null;
     this.st = 'idle';
     this.gen = 0;
@@ -118,9 +124,11 @@ export class Speaker {
     if (id === this.id) this.st = st;
     this.onState(id, st, why);
   }
-  stop() {
-    const id = this.id;
+  /** Drop every sound and pending request. The passage keeps its id and state: a fallback goes on under both. */
+  release() {
     this.gen++;
+    this.passage = null;
+    this.native = false;
     this.audioRequest?.abort();
     this.audioRequest = null;
     clearTimeout(this.startTimer);
@@ -135,9 +143,18 @@ export class Speaker {
     if (this.url) { URL.revokeObjectURL(this.url); this.url = null; }
     if (this.unlockUrl) { URL.revokeObjectURL(this.unlockUrl); this.unlockUrl = null; }
     try { window.speechSynthesis.cancel(); } catch { /* nothing playing */ }
+  }
+  stop() {
+    const id = this.id;
+    this.release();
     this.id = null;
     this.st = 'idle';
     if (id !== null) this.onState(id, 'idle');
+  }
+  /** The connection to the host ended. A reading this device does itself goes on, and one still waiting for the host
+   *  hears about it from its own request and falls back; anything else stops, as before. */
+  offline() {
+    if (this.id !== null && !this.native && !(this.audioRequest && this.passage?.words)) this.stop();
   }
   unlock() {
     if (typeof Audio !== 'function') return;
@@ -145,12 +162,21 @@ export class Speaker {
     if (this.unlocked || this.url || this.unlockUrl) return;
     this.audio.muted = true;
     const silence = 'UklGRsQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
-    this.unlockUrl = URL.createObjectURL(new Blob([Uint8Array.from(atob(silence), c => c.charCodeAt(0))], { type: 'audio/wav' }));
-    this.audio.src = this.unlockUrl;
-    try { this.audio.play()?.then(() => { this.unlocked = true; }, () => {}); } catch { /* try actual audio below */ }
+    const url = this.unlockUrl = URL.createObjectURL(new Blob([Uint8Array.from(atob(silence), c => c.charCodeAt(0))], { type: 'audio/wav' }));
+    this.audio.src = url;
+    // A touch's pointerdown is no gesture yet, so play() is refused there: let the click that follows try again.
+    const refused = () => { if (this.unlockUrl === url) { URL.revokeObjectURL(url); this.unlockUrl = null; } };
+    try { this.audio.play()?.then(() => { this.unlocked = true; }, refused); } catch { /* try actual audio below */ }
+  }
+  /** On a tap anywhere, for replies that are read without a tap of their own: both the player and this device's voices. */
+  unlockAuto() {
+    this.unlock();
+    if (this.id !== null || !supported()) return;
+    const ss = window.speechSynthesis, zh = globalThis.AJLang?.get?.() !== 'en';
+    for (const lang of zh ? ['zh', 'en'] : ['en', 'zh']) this.warmNativeSpeech(ss, lang);
   }
   warmNativeSpeech(ss, lang) {
-    if (this.nativeWarmed || window.navigator?.userActivation?.isActive === false) return;
+    if (this.nativeWarmed || ss.speaking || ss.pending || window.navigator?.userActivation?.isActive === false) return;
     const voice = localVoice(lang);
     if (!voice) return;
     try {
@@ -169,6 +195,23 @@ export class Speaker {
     if (why !== 'tap_play') this.stop();
     this.set(id, 'failed', why);
   }
+  /** The host or its speech service is out of reach, or sent audio that does not play: this device's own voice reads the
+   *  same passage. The host gets no second request, so nothing is synthesised (or billed) again. */
+  async hostFailed(id, error) {
+    const why = speechFailureWhy(error), passage = this.passage;
+    if (!passage?.words || !HOST_DOWN.has(why) || !supported()) return this.fail(id, why);
+    this.release();
+    this.native = true;
+    const generation = this.gen;
+    if (this.st !== 'gen') this.set(id, 'gen');
+    const ss = window.speechSynthesis;
+    if (!(ss.getVoices() || []).length) await waitForVoices();
+    if (generation !== this.gen) return;
+    const text = passage.script || passage.words(), voice = text?.trim() && localVoice(langOf(text));
+    if (!voice) return this.fail(id, why);
+    if (!this.hostNoticed) { this.hostNoticed = true; this.onNotice('host_fallback'); }
+    this.speakNative(id, text, voice, passage.loop);
+  }
   async playAudio(id) {
     const gen = this.gen;
     try {
@@ -176,10 +219,12 @@ export class Speaker {
       await this.audio.play();
       if (gen === this.gen && !this.audio.paused) this.set(id, 'playing');
     } catch (error) {
-      if (gen === this.gen) this.fail(id, speechFailureWhy(error));
+      // A quick pause also rejects play(): that is the owner's own tap.
+      if (gen === this.gen && !(error?.name === 'AbortError' && this.st === 'paused')) await this.hostFailed(id, error);
     }
   }
-  async hostTap(id, { loop = false, shared = false, text, cardKind, trigger, command } = {}) {
+  /** `words()` gives the passage's own text; without it (nothing to read here) a failure is only reported. */
+  async hostTap(id, { loop = false, shared = false, text, cardKind, trigger, command, words } = {}) {
     if (this.id === id && this.audio && this.url) {
       if (this.audio.paused) return this.playAudio(id);
       if (!loop && shared) return this.stop();
@@ -191,11 +236,15 @@ export class Speaker {
     this.id = id;
     if (typeof Audio !== 'function') return this.fail(id, 'unsupported');
     this.unlock();
+    // A fallback speaks after a network wait, when this tap no longer counts: prime this device's voices now.
+    if (words && supported()) this.warmNativeSpeech(window.speechSynthesis, langOf(words()));
     this.set(id, 'gen');
     const generation = this.gen;
+    const passage = this.passage = { words, loop };
     try {
       this.audioRequest = window.AbortController && new window.AbortController();
-      const blob = await speechAudio(id, { shared, text, cardKind, trigger, command, signal: this.audioRequest?.signal });
+      const blob = await speechAudio(id, { shared, text, cardKind, trigger, command, signal: this.audioRequest?.signal,
+        onScript: script => { passage.script = script; } });
       if (generation !== this.gen) return;
       this.audioRequest = null;
       this.url = URL.createObjectURL(blob);
@@ -203,10 +252,11 @@ export class Speaker {
       this.audio.loop = loop;
       if (this.unlockUrl) { URL.revokeObjectURL(this.unlockUrl); this.unlockUrl = null; }
       this.audio.onended = () => { if (generation === this.gen) this.stop(); };
-      this.audio.onerror = () => { if (generation === this.gen) this.fail(id, 'engine'); };
+      // While paused nothing may start by itself: the resuming play() reports the same fault.
+      this.audio.onerror = () => { if (generation === this.gen && this.st !== 'paused') this.hostFailed(id, { why: 'engine' }); };
       await this.playAudio(id);
     } catch (error) {
-      if (generation === this.gen) this.fail(id, speechFailureWhy(error));
+      if (generation === this.gen) await this.hostFailed(id, error);
     }
   }
   /** Learning cards pass literal text and loop. Reply cards pass Markdown and a history turn ID. */
@@ -216,7 +266,10 @@ export class Speaker {
     const command = shared && sharedPrefs.command;
     const host = shared ? command || sharedPrefs.provider !== 'phone' : !raw && !notification && prefs.tts?.mode && prefs.tts.mode !== 'phone';
     if (this.id === id && this.st === 'gen') return this.stop();
-    if (host) return this.hostTap(id, { loop, shared, cardKind, trigger, command, text: raw ? words : undefined });
+    if (host && !(this.native && this.id === id)) {
+      return this.hostTap(id, { loop, shared, cardKind, trigger, command, text: raw ? words : undefined,
+        words: () => (raw ? words : speakText(words)) });
+    }
     if (!supported()) { this.onState(id, 'failed', 'unsupported'); return; }
     const ss = window.speechSynthesis;
     if (this.id === id) {
@@ -258,7 +311,11 @@ export class Speaker {
       this.fallbackNotices.add(notice);
       this.onNotice('voice_fallback');
     }
-
+    this.speakNative(id, text, voice, loop);
+  }
+  /** Read `text` with a voice of this device, under the current passage. */
+  speakNative(id, text, voice, loop) {
+    const ss = window.speechSynthesis, generation = this.gen;
     const parts = chunks(text);
     let at = 0;
     const next = () => {

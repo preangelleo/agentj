@@ -1,6 +1,7 @@
 """0.33.3: a Google upload has no card any more, so what the card used to show is asked of what Google really receives."""
 import _hermetic  # noqa: F401
 import os
+from unittest import mock
 
 from test_p436_google_all import Adapter
 
@@ -35,6 +36,29 @@ class WhatGoogleReceives(Adapter):
             os.replace(other, self.clip)
         self.assertTrue(self.upload(swap)['ok'])
         self.assertEqual(self.srv.uploads['bytes'], self.payload, 'the checked file, not the one now at its path')
+
+    def test_a_file_written_to_after_the_check_makes_no_video(self):
+        """0.33.4: the same file, still being written (or replaced in place), before or in the middle of the upload."""
+        import agentj.google_api as g
+        more = lambda: self.clip.write_bytes(self.payload[:12] + b'another' * 40)
+        grown = lambda: self.clip.open('ab').write(b'tail')
+        real = g._Reader.read
+        for name, between, during in (('rewritten', more, None), ('grown', grown, None), ('in the middle', lambda: None, more)):
+            with self.subTest(name):
+                self.clip.write_bytes(self.payload)
+                self.srv.uploads.pop('bytes', None)
+                left = [during] if during else []
+
+                def read(r, k=-1):
+                    b = real(r, 20)                      # small pieces: a big film takes many
+                    if left and r.left < len(self.payload) - 40:
+                        left.pop()()
+                    return b
+                with mock.patch.object(g._Reader, 'read', read):
+                    result = self.upload(between)
+                self.assertEqual((result['ok'], result['why'], left), (False, 'file_changed', []), result)
+                self.assertNotIn('id', result)
+                self.assertLess(len(self.srv.uploads.get('bytes', b'')), len(self.payload))
 
 
 if __name__ == '__main__':

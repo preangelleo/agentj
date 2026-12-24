@@ -27,12 +27,19 @@ from .state import State
 from . import tg_cursor
 from . import tg_pair
 
+def polled_only(config):
+    """Enrolled before config.json carried the binding: no section, or just the old channel entry. Then the poller's copy
+    counts. A section that is a binding but broken is no enrollment: the copy may still name the owner before (review-1223 P4)."""
+    if 'telegram' not in config:return True
+    cfg=config['telegram']
+    return isinstance(cfg,dict) and cfg.get('type')=='telegram' and not {'owner_id','key_env','generation','at'}&set(cfg)
+
+
 def enrollment(st=None):
     st=st or State()
     if not st.exists():return None
-    cfg=st.config().get('telegram')
-    if not isinstance(cfg,dict) or type(cfg.get('owner_id')) is not int or cfg['owner_id']<=0:
-        cfg=tg_cursor.load(st.root).get('enrollment')
+    config=st.config();cfg=config.get('telegram')
+    if polled_only(config):cfg=tg_cursor.load(st.root).get('enrollment')
     if not isinstance(cfg,dict) or type(cfg.get('owner_id')) is not int or cfg['owner_id']<=0:return None
     cfg=dict(cfg)
     name=cfg.get('key_env', 'AGENTJ_TELEGRAM_BOT_TOKEN')
@@ -43,6 +50,8 @@ def enrollment(st=None):
 def configuration(st=None):
     cfg=enrollment(st)
     return cfg if cfg and os.environ.get(cfg['key_env']) else None
+
+def channel_on(preferences):return any(x.get('type')=='telegram' and not x.get('disabled') for x in p.get(preferences,'channels.items',[]))
 
 IN_SERVE=False
 
@@ -212,7 +221,7 @@ class Telegram:
         from .reply_choices import Buttons
         self.buttons=Buttons()   # R-0105: the owner's reply buttons (host-made ids)
         self.pairing=None;self.pair_offset=None;self.id_replied=collections.OrderedDict();self.strangers=0;self.guests=0
-    def enabled(self):return any(x.get('type')=='telegram' and not x.get('disabled') for x in p.get(self.host.preferences,'channels.items',[]))
+    def enabled(self):return channel_on(self.host.preferences)
     def group(self, chat_id, sender_id):
         for row in p.get(self.host.preferences, 'telegram.groups', []):
             if row['id'] == str(chat_id) and sender_id in row['members']:
@@ -396,7 +405,7 @@ class Telegram:
         sender=m.get('from') or {};chat=m.get('chat') or {};uid=sender.get('id')
         if pr is None or type(uid) is not int or sender.get('is_bot') or m.get('sender_chat'):return None
         if chat.get('type')!='private' or chat.get('id')!=uid:return None        # groups never pair
-        if 'forward_origin' in m or 'forward_date' in m:return None             # a forwarded code is not the sender's own
+        if 'forward_origin' in m or 'forward_date' in m or 'via_bot' in m:return None             # a forwarded code is not the sender's own
         text=m.get('text')
         code=tg_pair.parse(text,pr.username)
         if code is None or not (pr.live() or tg_pair.is_start(text)):return None
@@ -667,12 +676,16 @@ class Telegram:
         msgs=[m]+[x for x in album or () if isinstance(x,dict) and (x.get('from') or {}).get('id')==uid and (x.get('chat') or {}).get('id')==chat_id and not x.get('sender_chat')]
         private_owner = uid == cfg['owner_id'] and chat_id == cfg['owner_id'] and chat.get('type') == 'private'
         group = self.group(chat_id,uid) if type(chat_id) is int and chat_id < 0 and chat.get('type') in ('group','supergroup') else None
+        if private_owner:
+            from .owner_channels import bindings
+            bindings(self.host,'telegram')     # the binding this very message was checked against
         if not private_owner and not group:
             if chat.get('type')=='private' and chat_id==uid and not await self.guest(cfg,update):
                 await self.stranger(cfg,m)
             return False
-        # Forwarding is not endorsement, even in the enrolled owner chat.
-        forwarded = private_owner and any("forward_origin" in x or "forward_date" in x for x in msgs)
+        # Forwarding is not endorsement, even in the enrolled owner chat. Nor is picking an inline bot's result (`via_bot`):
+        # that bot wrote the words, and they need not be what it showed.
+        forwarded = private_owner and any("forward_origin" in x or "forward_date" in x or "via_bot" in x for x in msgs)
         owner = private_owner and not forwarded
         words=[x.get('text') or x.get('caption') or '' for x in msgs]
         if any(not isinstance(w,str) for w in words):return False

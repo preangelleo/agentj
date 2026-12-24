@@ -270,12 +270,6 @@ def locate_qr(cdp: CDP, session: str, selectors: list[str], origins=()) -> tuple
     return ("loading" if loading else "absent"), None
 
 
-def find_qr(cdp: CDP, session: str, selectors: list[str], origins=()) -> tuple[float, float, float, float] | None:
-    """The QR rectangle in main-viewport CSS pixels, or None."""
-    state, rect = locate_qr(cdp, session, selectors, origins)
-    return rect if state == "found" else None
-
-
 def _qr_dom(cdp, session, selectors, tree, origins):
     root = tree.get("frame", {})
     evaluate = getattr(type(cdp), "qr_evaluate", None)

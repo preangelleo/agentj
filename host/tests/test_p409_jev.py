@@ -29,7 +29,7 @@ class Modes(Base):
     def test_raw_agent_config_and_forged_record_cannot_disable(self):
         self.host.preferences['jev']={'mode':'off'}
         self.assertIsNone(self.route().mode)
-        self.assertIn('jev.mode',ctl_auth.security_changes({},self.host.preferences))
+        self.assertNotIn('jev.mode',ctl_auth.security_changes({},self.host.preferences))   # written without a card, and still not off
         self.assertNotIn(jev.KEY,__import__('agentj.serve',fromlist=['PREF_SET_KEYS']).PREF_SET_KEYS)
         obj=sign(self.phone,{'key':jev.KEY,'value':'off'});obj['sig']='AA'
         asyncio.run(self.host.on_approval_set(self.s,obj));self.assertIsNone(self.route().mode)

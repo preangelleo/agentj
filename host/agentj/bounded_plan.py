@@ -160,15 +160,16 @@ def shell_seal(tool, inp, cwd=None, key=None):
 
 # New descriptors are interpreted here by a fixed host executor. They are never translated to shell source.
 import asyncio
+import contextlib
 import copy
 import http.client
 import ipaddress
 import json
 import re
 import secrets
-import shutil
 import socket
 import ssl
+import threading
 import time
 import urllib.parse
 from dataclasses import dataclass, field
@@ -299,11 +300,26 @@ def _http_effects(kind, parsed, method, body):
     return ('sensitive_storage', 'sensitive_delivery', 'money'), True
 
 
+class LedgerBusy(PlanError):
+    """The lock is held elsewhere: nothing was decided, try again."""
+
+
+BUSY = {'ok': False, 'why': 'operation_ledger_busy',
+        'message': '账本忙，没有执行，请再试 / busy, nothing ran, try again'}
+
+
 class OperationOnce:
-    """Private durable reservations. SQL runs in callers' worker threads, never a phone callback."""
+    """Private durable reservations. SQL runs in callers' worker threads, never a phone callback.
+
+    A held lock, a full disk or no free handle fails one call; a broken file refuses everything until a restart."""
+    # One per process: closing any descriptor of a file drops all POSIX locks on it.
+    _lock = threading.Lock()
+
     def __init__(self, path):
         self.path = Path(path)
         self._terminal = set()
+        self._owed = {}         # unwritten: operation → (rid, end state | None = release)
+        self._timer = None
         self._pending = set()
         self._failed = False
 
@@ -313,106 +329,115 @@ class OperationOnce:
                 and (os.name != 'posix' or (info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o600)))
 
     def _connect(self):
-        import sqlite3
         flags = os.O_RDWR | os.O_CREAT | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_CLOEXEC', 0)
         fd = os.open(self.path, flags, 0o600)
-        db = None
         try:
             info = os.fstat(fd)
-            if not self._valid(info):
+            def same():
+                now = self.path.lstat()
+                return self._valid(now) and (now.st_dev, now.st_ino) == (info.st_dev, info.st_ino)
+            if not self._valid(info) or not same():
                 raise PlanError('operation_ledger_file_boundary')
-            current = self.path.lstat()
-            if (not self._valid(current) or (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino)):
-                raise PlanError('operation_ledger_file_boundary')
-            db = sqlite3.connect(str(self.path), timeout=.1)
-            after = self.path.lstat()
-            if (not self._valid(after) or (after.st_dev, after.st_ino) != (info.st_dev, info.st_ino)):
+            db = sqlite3.connect(str(self.path), isolation_level=None)
+            try:
+                if not same():
+                    raise PlanError('operation_ledger_file_changed')
+                return db
+            except BaseException:
                 db.close()
-                raise PlanError('operation_ledger_file_changed')
-            db.execute('PRAGMA busy_timeout=100')
-            db.execute('CREATE TABLE IF NOT EXISTS operation_once (operation TEXT PRIMARY KEY, rid TEXT NOT NULL, state TEXT NOT NULL)')
-            return db
-        except sqlite3.Error:
-            if db is not None:
-                db.close()
-            self._failed = True
-            raise PlanError('operation_ledger_unavailable') from None
-        except BaseException:
-            if db is not None:
-                db.close()
-            raise
+                raise
         finally:
             os.close(fd)
+
+    def _run(self, work=None, wait=3):
+        """One transaction, all or nothing: the states still owed, then `work`."""
+        end, taken, db = time.monotonic() + wait, [], None
+        if not self._lock.acquire(timeout=wait):
+            raise LedgerBusy(BUSY['why'])
+        try:
+            if not work and not self._owed:     # another thread wrote it
+                return
+            db = self._connect()
+            db.execute('PRAGMA busy_timeout=%d' % max(0, (end - time.monotonic()) * 1000))
+            db.execute('BEGIN IMMEDIATE')
+            db.execute('CREATE TABLE IF NOT EXISTS operation_once (operation TEXT PRIMARY KEY, rid TEXT NOT NULL, state TEXT NOT NULL)')
+            while self._owed:
+                taken.append(self._owed.popitem())
+                operation, (rid, state) = taken[-1]
+                if state is None:
+                    db.execute("DELETE FROM operation_once WHERE operation=? AND rid=? AND state='executing'", (operation, rid))
+                    continue
+                db.execute('INSERT OR IGNORE INTO operation_once VALUES (?, ?, ?)', (operation, rid, state))
+                db.execute('UPDATE operation_once SET state=? WHERE operation=? AND rid=?', (state, operation, rid))
+            result = work and work(db)
+            db.execute('COMMIT')
+            taken.clear()
+            return result
+        except sqlite3.Error as e:
+            if getattr(e, 'sqlite_errorcode', 0) & 255 in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise LedgerBusy(BUSY['why']) from None
+            # no handle left, a full disk, a failed read: nothing was written and the file is as good as before
+            self._failed = self._failed or getattr(e, 'sqlite_errorcode', 0) & 255 not in (sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_FULL, sqlite3.SQLITE_IOERR)
+            raise PlanError('operation_ledger_unavailable') from None
+        finally:
+            for operation, owed in taken:
+                self._owed.setdefault(operation, owed)
+            if db is not None:
+                db.close()
+            self._lock.release()
+
+    def _settle(self):
+        """Write what is owed, under a held lock again shortly."""
+        try:
+            self._run(wait=.3)
+        except LedgerBusy:
+            if not self._timer:
+                self._timer = threading.Timer(2, self._retry)
+                self._timer.daemon = True
+                self._timer.start()
+
+    def _retry(self):
+        self._timer = None
+        with contextlib.suppress(ValueError, OSError):      # still owed: the next use writes it
+            self._settle()
 
     def reserve(self, operation, rid):
         if self._failed or operation in self._terminal:
             return False
-        db = self._connect()
-        try:
-            with db:
-                row = db.execute("INSERT OR IGNORE INTO operation_once VALUES (?, ?, 'executing')", (operation, rid))
-                return row.rowcount == 1
-        except sqlite3.Error:
-            self._failed = True
-            raise PlanError('operation_ledger_unavailable') from None
-        finally:
-            db.close()
+        return self._run(lambda db: operation not in self._terminal and db.execute(     # ended while this waited
+            "INSERT OR IGNORE INTO operation_once VALUES (?, ?, 'executing')", (operation, rid)).rowcount == 1)
 
-    def finish(self, operation, rid, state):
+    def _end(self, operation, rid, state):
         if state not in ('executing', 'completed', 'unknown', 'denied', 'revoked'):
             raise ValueError('invalid operation terminal state')
         self._terminal.add(operation)
-        db = self._connect()
-        try:
-            with db:
-                db.execute('INSERT OR IGNORE INTO operation_once VALUES (?, ?, ?)', (operation, rid, state))
-                db.execute('UPDATE operation_once SET state=? WHERE operation=? AND rid=?', (state, operation, rid))
-        except sqlite3.Error:
-            self._failed = True
-            raise PlanError('operation_ledger_unavailable') from None
-        finally:
-            db.close()
+        self._owed[operation] = rid, state
+
+    def finish(self, operation, rid, state):
+        self._end(operation, rid, state)
+        self._settle()
 
     def release(self, operation, rid):
         """P0: undo this rid's own still-executing reservation when its answer was refused before it resolved."""
-        if operation in self._terminal:
-            return
-        db = self._connect()
-        try:
-            with db:
-                db.execute("DELETE FROM operation_once WHERE operation=? AND rid=? AND state='executing'", (operation, rid))
-        except sqlite3.Error:
-            self._failed = True
-            raise PlanError('operation_ledger_unavailable') from None
-        finally:
-            db.close()
+        if operation not in self._terminal:
+            self._owed.setdefault(operation, (rid, None))
+            self._settle()
 
     def consumed(self, operation):
         if self._failed or operation in self._terminal:
             return True
-        db = self._connect()
-        try:
-            return db.execute('SELECT 1 FROM operation_once WHERE operation=?', (operation,)).fetchone() is not None
-        except sqlite3.Error:
-            self._failed = True
-            raise PlanError('operation_ledger_unavailable') from None
-        finally:
-            db.close()
+        return self._run(lambda db: db.execute('SELECT 1 FROM operation_once WHERE operation=?', (operation,)).fetchone() is not None)
 
     def defer_finish(self, operation, rid, state):
         # Revocation is immediate in memory; it can never authorize execution while metadata flushes.
-        self._terminal.add(operation)
+        self._end(operation, rid, state)
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
-            return self.finish(operation, rid, state)
-        task = loop.create_task(asyncio.to_thread(self.finish, operation, rid, state))
+            return self._settle()
+        task = loop.create_task(asyncio.to_thread(self._retry))
         self._pending.add(task)
-        def done(future):
-            self._pending.discard(future)
-            if future.cancelled() or future.exception() is not None:
-                self._failed = True  # unreadable/unwritten safety metadata never restores automatic execution
-        task.add_done_callback(done)
+        task.add_done_callback(self._pending.discard)
 
 
 class Plans:
@@ -567,7 +592,7 @@ class Plans:
                 paths = [src,dst]
                 for item in step['source_seal'].get('tree', []):
                     paths.extend((os.path.join(src,item['name']),os.path.join(dst,item['name'])))
-                if any(danger.hook_path(p) or danger.service_path(p) for p in paths) or _beyond_fence(self.host, step['source_seal'], step['destination_seal']):
+                if any(danger.hook_path(p) or danger.service_path(p) for p in paths) or _beyond_fence(self.host, step['source_seal'], step['destination_seal'], moved=kind != 'backup'):
                     raise PlanError('approval_root_requires_individual_operation')
                 if dst.startswith(src.rstrip('/')+'/') or src.startswith(dst.rstrip('/')+'/'):
                     raise PlanError('overlapping_objects')
@@ -596,7 +621,11 @@ class Plans:
         request_key=(self.host._task_id(),approval_review.digest(descriptors))
         operation = approval_review.digest({'channel':self.host.channel, 'session':origin.get('session'),
                                            'root':origin.get('root_message_id'), 'descriptors':descriptors})
-        if await asyncio.to_thread(lambda: any(self.operation_once.consumed(operation+':'+str(i)) for i in range(len(descriptors)))):
+        try:
+            used=await asyncio.to_thread(lambda: any(self.operation_once.consumed(operation+':'+str(i)) for i in range(len(descriptors))))
+        except LedgerBusy:
+            return dict(BUSY)
+        if used:
             return {'ok':False,'why':'operation_lineage_already_consumed_or_terminal'}
         prior=self.requests.get(request_key)
         if prior is not None:
@@ -635,6 +664,13 @@ class Plans:
             raise PlanError('credential_epoch_changed')
         return value
 
+    async def _ended(self,operation,rid,state):
+        """The step is over whatever the disk says; an unwritten end state is owed and goes with the next use."""
+        try:
+            await asyncio.to_thread(self.operation_once.finish,operation,rid,state)
+        except (PlanError,OSError):
+            self.host.st.log('operation_ledger_owed',id=rid,state=state)
+
     async def execute(self,rid,index):
         from . import danger
         plan=self.plans.get(rid)
@@ -660,12 +696,20 @@ class Plans:
             step['url'] += urllib.parse.quote(token['id'],safe='')
         operation = plan.operation_once_key+':'+str(index)
         plan.states[index]='reserving'  # atomic in-memory claim before the disk await
-        if not await asyncio.to_thread(self.operation_once.reserve,operation,rid):
+        try:
+            reserved=await asyncio.to_thread(self.operation_once.reserve,operation,rid)
+        except (PlanError,OSError) as e:        # nothing ran: this attempt only
+            plan.states[index]='pending'
+            if not self._authority(plan):       # ended while it waited
+                plan.states[index]='revoked'
+                self.operation_once.defer_finish(operation,rid,'revoked')
+            return dict(BUSY) if isinstance(e,LedgerBusy) else {'ok':False,'why':'operation_ledger_unavailable'}
+        if not reserved:
             plan.states[index]='unknown'
             return {'ok':False,'why':'operation_already_consumed'}
         if not self._authority(plan):
             plan.states[index]='revoked'
-            await asyncio.to_thread(self.operation_once.finish,operation,rid,'revoked')
+            await self._ended(operation,rid,'revoked')
             self.host.st.log('bounded_plan_step',id=rid,step=index,result='revoked')
             return {'ok':False,'why':'authority_changed'}
         plan.states[index]='reserved'
@@ -676,7 +720,7 @@ class Plans:
                 raise PlanError('authority_changed')
             result=await asyncio.to_thread(self._execute,plan,step)
         except Exception:
-            await asyncio.to_thread(self.operation_once.finish,operation,rid,'unknown')
+            await self._ended(operation,rid,'unknown')
             plan.states[index]='unknown'  # never turn an uncertain external mutation back into a retryable step
             self.host.st.log('bounded_plan_step',id=rid,step=index,result='unknown')
             result={'ok':False,'why':'execution_failed_or_unknown'}
@@ -686,7 +730,7 @@ class Plans:
                 result['recovery']=self.recovery.display(self.recovery.get(record),'en' if self.host.lang=='en' else 'zh')
                 result['message']=result['recovery']['message']
             return result
-        await asyncio.to_thread(self.operation_once.finish,operation,rid,'completed')
+        await self._ended(operation,rid,'completed')
         plan.states[index]='completed'
         self.host.st.log('bounded_plan_step',id=rid,step=index,result='completed')
         return {'ok':True,'plan':rid,'step':index,'result':result}
@@ -791,7 +835,7 @@ class Plans:
             info=os.lstat(step['path'])
             # Safe metadata projection cannot leak URL userinfo, hook commands or raw configuration values.
             return {'exists':True,'regular_file':stat.S_ISREG(info.st_mode),'bytes':info.st_size,'mode':stat.S_IMODE(info.st_mode)}
-        if _beyond_fence(self.host, step['source_seal'], step['destination_seal']): raise PlanError('protected_path')
+        if _beyond_fence(self.host, step['source_seal'], step['destination_seal'], moved=kind != 'backup'): raise PlanError('protected_path')
         return copy_then_remove(step,self.key,remove=kind in ('clean','migrate'))
 
     async def recovery_view(self):
@@ -850,16 +894,21 @@ def _rename_exclusive(src_fd,src,dst_fd,dst):
         raise PlanError('object_or_destination_changed')
 
 
-def _beyond_fence(host, *seals):
-    """No card stands in: the host reads (first seal), copies and moves only where the Agent's own full fence would."""
+def _beyond_fence(host, *seals, moved=False):
+    """No card stands in: the host reads (first seal), copies and moves only where the Agent's own fence would."""
     from . import danger, fence as f, hooks, uv_list
     st, home, paths = host.st, os.path.expanduser('~'), [x['path'] for x in seals]
+    if f.isolation_off():          # the light fence: the Agent reads and writes anywhere, only Agent J's own state, settings and units stay as they are
+        own = [*map(f._real, f.self_ro_paths(st, home))]
+        ids = [[*map(str, f._ident(g) or ())] for g in own]
+        return any(x.get('stat', '')[:2] in ids for s in seals[not moved:] for x in s['chain'] + s.get('tree', [])) or any(
+            f._under(p, g) or f._under(g, p) for p in paths[not moved:] for g in own)
     src, why = paths[0], [f.host_write_refusal(st, p) for p in paths]
     guards = f.ro_trees(home) + f.self_ro_paths(st, home) + f.self_code_paths(st, home) + hooks.owner_secret_paths(st.root, home)
     for part in f.guard_parts(st, f._real(home), mac=sys.platform == 'darwin').values():
         guards += [part] if isinstance(part, str) else part
     ids = [[*map(str, f._ident(g) or ())] for g in guards]
-    return ('guarded' in why or any(why) and not f.isolation_off() or src in uv_list.credential_paths(host)
+    return (any(why) or src in uv_list.credential_paths(host)
             or danger.cred_path(src) or danger.cred_path(src + '/x') or any(x.get('stat', '')[:2] in ids for s in seals for x in s['chain'] + s.get('tree', []))
             or any(f._under(p, g) or f._under(g, p) for p in paths for g in map(f._real, guards)))
 
@@ -885,8 +934,9 @@ def copy_then_remove(step,key,remove=False):
                 raise PlanError('cross_device_move_requires_individual_uv')
             _rename_exclusive(sp,sn,dp,dn)
             moved=path_seal(step['destination'],key=key)
-            # Compare the exact moved inode and recursive approved contents, not its old pathname.
-            if moved['chain'][-1].get('stat')!=expected or moved.get('tree')!=step['source_seal'].get('tree') or moved.get('content_digest')!=step['source_seal'].get('content_digest'):
+            # Compare the exact moved inode and recursive approved contents, not its old pathname. The rename itself sets a new
+            # ctime on a file (the last field), so that one cannot be compared; the contents are, byte for byte.
+            if (moved['chain'][-1].get('stat') or [])[:-1]!=expected[:-1] or moved.get('tree')!=step['source_seal'].get('tree') or moved.get('content_digest')!=step['source_seal'].get('content_digest'):
                 try:_rename_exclusive(dp,dn,sp,sn)
                 except PlanError:pass  # never overwrite a concurrently created source to "roll back"
                 raise PlanError('moved_object_changed_preserved')

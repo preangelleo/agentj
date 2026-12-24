@@ -1,15 +1,15 @@
 ---
 document: agentj-install
-version: 0.28.140
-released: 2026-12-23
+version: 0.28.141
+released: 2026-12-24
 status: beta (anyone can sign up; not advertised yet, pages are not indexed)
 host_package: agentj (the `agentj` command)
-host_version: 0.33.3
-source_tag: v0.33.3
-host_wheel: agentj-0.33.3-py3-none-any.whl
-host_wheel_sha256: 32cfe805a324dd3941c54d41c6a2fc7a17f038d7e08497871da41fe6e50cbc5e
-host_sdist: agentj-0.33.3.tar.gz
-host_sdist_sha256: 30199ef66fd14a6503303b0c5b4fce94c0835918dca08def4a6fe7be27fae9a7
+host_version: 0.33.4
+source_tag: v0.33.4
+host_wheel: agentj-0.33.4-py3-none-any.whl
+host_wheel_sha256: f0a1d152424ccb0b69de390ee4dd9c190b4ff2fa8852c9ee1fe99e075dc552dd
+host_sdist: agentj-0.33.4.tar.gz
+host_sdist_sha256: bd6a3e299c05d760cf0af123feff2881436a8259db0218b25df53599211ae0df
 canonical_url: https://agentj.app/install.md
 sha256_url: https://agentj.app/install.md.sha256
 docs_index: https://agentj.app/llms.txt (also https://agentj.app/docs/index.json; every page as raw Markdown at https://agentj.app/docs/<slug>/en.md and /zh.md)
@@ -829,7 +829,7 @@ DeepSeek says a preview may break; Agent J was measured on 0.2.0-rc.2.
 carry over). So start every command line from here on with `export PATH="$HOME/.local/bin:$PATH";` — or call
 `~/.local/bin/agentj` by its full path. This document writes `agentj` for short.
 
-The program is pinned to one release: the tag `v0.33.3` (front matter `source_tag`). The tag never moves, and its
+The program is pinned to one release: the tag `v0.33.4` (front matter `source_tag`). The tag never moves, and its
 `host/` folder is byte for byte the same code as the two files on our site whose SHA-256 is in this document's front matter.
 ```bash
 cd ~/.agentj-install
@@ -871,13 +871,13 @@ uv tool install "./$W"          # the wheel; its dependencies come from PyPI or 
 `https://agentj.app/dl/latest.txt` and `https://agentj.app/dl/latest-sdist.txt` name the same two files. `agentj --version` is the program's own version (`0.26.9`); it is
 numbered separately from this document (`0.27.7`).
 
-Alternative from the matching published source tag: `uv tool install "git+https://github.com/preangelleo/agentj@v0.33.3#subdirectory=host"`.
+Alternative from the matching published source tag: `uv tool install "git+https://github.com/preangelleo/agentj@v0.33.4#subdirectory=host"`.
 
-Alternative without uv: `pipx install "git+https://github.com/preangelleo/agentj@v0.33.3#subdirectory=host"` (needs Python 3.11+).
+Alternative without uv: `pipx install "git+https://github.com/preangelleo/agentj@v0.33.4#subdirectory=host"` (needs Python 3.11+).
 
 **What each route checks.** The wheel and the source archive above are checked against the SHA-256 in this document. Each
 also has a minisign signature beside it (`<file>.minisig`, key `B79F925B0585F9D4` — front matter `signature`), which
-`agentj update apply` and the nightly automatic upgrade verify before they install (Section U). The two `git+https://…@v0.33.3`
+`agentj update apply` and the nightly automatic upgrade verify before they install (Section U). The two `git+https://…@v0.33.4`
 routes check **neither**: Git trusts GitHub's HTTPS and the tag name, and nothing compares that code with this document.
 Use them only when the checked files cannot be downloaded, and say so in the final feedback.
 `agentj doctor` lists what is ready and what is not (prerequisites, the fence, connectivity, which agents are usable).
@@ -1917,7 +1917,7 @@ agentj doctor
 The matching published tag is another source, after verifying the tag object against the upgrade email (no signature or
 hash check on this route — Step 4):
 ```bash
-uv tool install --force "git+https://github.com/preangelleo/agentj@v0.33.3#subdirectory=host"
+uv tool install --force "git+https://github.com/preangelleo/agentj@v0.33.4#subdirectory=host"
 ```
 **0.14 independent session** (`agent.session_mode=independent`): 0.14's fence keeps Agent J's own program read-only and
 hides the service manager, so the Agent on the phone cannot reinstall or restart from inside it (measured: the install
@@ -2892,7 +2892,7 @@ files are parsed once per change instead of on every pass, and the load check ru
 ### 0.22.1a1 reload without a restart, auto-continue at the quota reset, choice cards everywhere
 `agentj reload` (also ≡ All commands → Reload configuration, `/reload`, Alt+Shift+L) re-reads the configuration and the service
 key file without restarting the service; the Agent's launch settings (instructions, isolation, Docker, high-risk warnings,
-approvals) apply before its next message, the conversation kept; a security key an Agent edited still needs the owner's card.
+approvals) apply before its next message, the conversation kept; a key in `agentj uv list` still needs the owner's fingerprint.
 When a quota runs out, the turn or background task continues by itself at the reset time (once; the phone banner can cancel it).
 `agentj ask` lets every harness — Claude Code, Codex, OpenCode, Kimi, Qwen — show the phone's choice card, and an Agent never
 says a card appeared when it did not. A Volcengine Ark Coding Plan preset (`agentj provider ark`, mainland China). One dark
@@ -3043,8 +3043,8 @@ Messages from the owner's own automations: the owner's scripts and timers post a
 `agentj notify --from <name> --title <title> --text <text> --file <path>` (title, text and files optional). Each
 name is off until registered: an unregistered name's posts are held (5 per name, 50 in all, 24 h) and the paired phone
 gets a registration card (allow registers it and sends them once; deny deletes them, no new card for 24 h); the owner can
-also run `agentj notify --allow <name>`, switch it on in the phone's settings, or have the Agent send the card in the
-owner's own turn with `agentj notify --request <name>`. An Agent can never post this way; a long task
+also run `agentj notify --allow <name>`, switch it on in the phone's settings, or ask the Agent, which registers
+it at once with `agentj notify --request <name>`, without a card. An Agent can never post this way; a long task
 declares `"notify_webapp": true|false` in its `task.json` when it is made (default false). Each post also goes to the main
 Agent as one queued turn marked as data from a script (not the owner's words, not an instruction); with nothing to add the
 Agent replies `[silent]` and nothing is shown. `--json` reports `"agent": "queued" | "no_agent" | "failed"`. The phone's
@@ -3434,7 +3434,7 @@ macOS 登录项使用 Agent J 签名 App；主机与救援建议保持开启，�
 交互卡可直接填写答案，确认后随签名回传，不必另发聊天消息；每题最多 2000 字。Question cards accept your own answer in the card (up to 2,000 characters per question); Confirm sends it with the signature, without another chat message.
 
 
-回复内嵌组件 / Inline reply components：按 `agentj-reply-components` 内置技能输出流程图、柱图/折线图、步骤条和表单。结构化 `agentj` 围栏出错只显示原文；表单与确认卡只填草稿，由主人检查后发送，不替代权限审批。Use the bundled skill for flowcharts, charts, steps and forms; invalid blocks stay text, and form/confirmation actions only prepare a draft for the owner to send. Screens: https://agentj.app/docs/scenes/ .
+回复内嵌组件 / Inline reply components：按 `agentj-reply-components` 内置技能输出流程图、柱图/折线图、步骤条和表单。结构化 `agentj` 围栏出错时改用文字显示；表单点「提交」即作为主人的一条普通消息发出，长按才填草稿，不替代权限审批。Use the bundled skill for flowcharts, charts, steps and forms; an invalid block is shown in words. Submit sends a form as one ordinary owner message, holding it fills the draft instead, and it approves no tool. Screens: https://agentj.app/docs/scenes/ .
 ### Empty recordings / 空录音
 
 Recordings shorter than half a second or with too little audio data are discarded without a recovery prompt. Empty saved recordings showing 0:00 are cleaned up automatically. In the recovery dialog, Discard is on the left and Put them back is on the right. Empty audio attachments are blocked with “Recording too short. Not sent.” iPhone MP4/AAC recordings and WebM recordings keep their actual format.

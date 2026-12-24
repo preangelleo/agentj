@@ -118,16 +118,6 @@ class Avatar(unittest.TestCase):
         snap=avatar_log.snapshot(host,'1970-01-01')
         self.assertTrue(snap['truncated']);self.assertLess(len(json.dumps(snap,ensure_ascii=False).encode()),hb.REQ_MAX)
 
-    def test_delivery_record_is_allowlisted_projection(self):
-        from agentj.external_channels import ExternalChannels
-        import hashlib
-        rid=hashlib.sha256(b'mail:m1').hexdigest()
-        channel=SimpleNamespace(store=SimpleNamespace(data={'records':{rid:{'state':'replied'}}},save=lambda:None))
-        ExternalChannels.record_delivery(channel,'mail','m1','sent')
-        self.assertEqual(channel.store.data['records'][rid]['delivery'],'sent')
-        ExternalChannels.record_delivery(channel,'mail','m1','failed')
-        self.assertEqual(channel.store.data['records'][rid]['delivery'],'unknown')
-
 class SocketCLI(unittest.IsolatedAsyncioTestCase):
     async def test_encrypted_store_to_fenced_agent_cli(self):
         from agentj.wechat_store import Store

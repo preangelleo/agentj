@@ -2,6 +2,7 @@
 A restore never proves a new channel. Verification is a signed control + fresh WebAuthn
 assertion on a genuinely new pairing, after it has resumed. No agent-driven reset.
 """
+import asyncio
 import json
 import re
 import time
@@ -97,7 +98,7 @@ class Rotation:
                 h.st.write_private(h.st.devices_path,json.dumps({d:v for d,v in devs.items() if d not in victims}).encode())
                 j['done']=True;save(h.st,j)
         for did in victims:
-            h.st.note_removed(did,'revoked');await h._drop_device(did,'security_rotation',True)
+            await asyncio.to_thread(h.st.note_removed,did,'revoked');await h._drop_device(did,'security_rotation',True)
         h.st.log('security_rotation',actor=s.device,action=action,result='applied',count=len(victims))
         controls.log(h.st,action=action,device=s.device,result='applied',obj=target,sig=obj['sig'],n=obj['n'],ts=obj['ts'])
         await res(True)

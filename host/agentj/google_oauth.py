@@ -80,11 +80,6 @@ def save_client(st, purpose: str, buf) -> bool:
     return True
 
 
-def has_client(st, purpose: str) -> bool:
-    c = _load(st, purpose, "client.json")
-    return bool(c and isinstance(c.get("client_id"), str))
-
-
 # ------------------------------------------------------------------ HTTP (TLS straight to Google; tests patch the URLs)
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """A redirect is returned as its 3xx, never followed: the Authorization header goes to the URL we named only."""

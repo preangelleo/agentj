@@ -30,19 +30,18 @@ class Live(unittest.TestCase):
         c=self.host.elevate.out.cards[card['id']]
         self.assertTrue(approval_special.source_allows(c,self.host))
         self.mutate(kind)
-        if kind=='source':
-            # 0.31.1 card_turn (003eff414a, chairman 12-05): a later turn never voids the owner's card; only an explicit
-            # owner withdrawal (or a changed Agent / conversation / task, stop, deadline) does
-            self.assertTrue(approval_special.source_allows(c,self.host))
-            self.assertTrue(card_turn.owner_said(self.host,'撤回那张卡'))
+        # 0.31.1 card_turn, vr-cloud-pickup-source-1224: a later turn, another task or another Agent never voids the
+        # owner's sealed pickup; an explicit owner withdrawal (or a stop, the deadline) does
+        self.assertTrue(approval_special.source_allows(c,self.host))
+        self.assertTrue(card_turn.owner_said(self.host,'撤回那张卡'))
         self.assertFalse(approval_special.source_allows(c,self.host))
         await self.host._app(self.sa,{'t':'secret_out_open','id':card['id'],'n':card['n'],'fa':fa_out(self.a.auth,self.a,card)})
         self.assertFalse(self.messages('secret_out_val'))
         self.host.elevate.out.end_all('stopped')
         await asyncio.sleep(.01)
 
-    def test_same_epoch_new_agent_refused(self):asyncio.run(self.stale_pickup('agent'))
-    def test_same_epoch_new_task_refused(self):asyncio.run(self.stale_pickup('task'))
+    def test_same_epoch_new_agent_then_withdrawn_refused(self):asyncio.run(self.stale_pickup('agent'))
+    def test_same_epoch_new_task_then_withdrawn_refused(self):asyncio.run(self.stale_pickup('task'))
     def test_same_epoch_unknown_source_refused(self):asyncio.run(self.stale_pickup('source'))
 
     def test_frozen_request_context_cannot_hide_live_source_change(self):
@@ -65,8 +64,11 @@ class Live(unittest.TestCase):
             self.assertTrue(approval_special.source_allows(c,self.host))
             old=copy.deepcopy(send.approval_review)
             send.approval_review['event_id']='forged-event'
-            self.assertFalse(approval_special.source_allows(c,self.host))
+            # the sealed pickup does not lean on the turn; the strict question bridge still rejects forged metadata
+            self.assertTrue(approval_special.source_allows(c,self.host))
+            self.assertFalse(approval_special._context_allows(c['review_adapter'],self.host))
             send.approval_review=old
+            self.assertTrue(approval_special._context_allows(c['review_adapter'],self.host))
             fresh=self.messages('approval_review_result')[-1]['ask']
             await self.host._app(self.sa,intent(self.a,fresh,'reopen'))
             self.assertEqual(c['review_state'],'pending')
@@ -85,7 +87,7 @@ class Live(unittest.TestCase):
                 if c.get('busy'):break
                 await asyncio.sleep(.001)
             self.assertTrue(c.get('busy'))
-            self.mutate('task');self.host.send_lock.release()
+            self.assertTrue(card_turn.owner_said(self.host,'撤回那张卡'));self.host.send_lock.release()
             await asyncio.wait_for(task,2)
             kinds=[wire.unpad_json(call.args[1],wire.MAX_JSON_P33).get('t') for call in self.sa.send.encrypt.call_args_list]
             self.assertNotIn('secret_out_val',kinds)

@@ -584,20 +584,20 @@ class ControlSocket(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(out.get("ok"), out)
         self.assertEqual(self.host.preferences["appearance"]["theme"], "dark")
         self.host.ask = AsyncMock(return_value={"behavior": "deny"})
-        raw2 = p.edit(p.read()[0], "agent.high_risk_warnings", True)
+        raw2 = p.edit(p.read()[0], "agent.allow_docker", True)
         out, = await self.raw({"cmd": "config_apply", "raw": raw2})
         self.assertEqual(out["code"], "owner_approval")
         await asyncio.sleep(.1)
         self.host.ask.assert_awaited_once()
-        self.assertEqual(self.host.ask.await_args.args[1], {"changes": {"agent.high_risk_warnings": True}})
-        self.assertFalse(p.get(self.host.preferences, "agent.high_risk_warnings"))   # denied: unchanged
+        self.assertEqual(self.host.ask.await_args.args[1], {"changes": {"agent.allow_docker": True}})
+        self.assertFalse(p.get(self.host.preferences, "agent.allow_docker"))   # denied: unchanged
         self.host.ask = AsyncMock(return_value={"behavior": "allow"})
         out, = await self.raw({"cmd": "config_apply", "raw": raw2})
         for _ in range(50):
-            if p.get(self.host.preferences, "agent.high_risk_warnings"):
+            if p.get(self.host.preferences, "agent.allow_docker"):
                 break
             await asyncio.sleep(.05)
-        self.assertTrue(p.get(self.host.preferences, "agent.high_risk_warnings"))   # allowed on the phone: applied
+        self.assertTrue(p.get(self.host.preferences, "agent.allow_docker"))   # allowed on the phone: applied
 
     def test_security_changes(self):
         self.assertEqual(ctl_auth.security_changes({"agent": {"isolation": "fenced"}, "appearance": {"theme": "x"}},

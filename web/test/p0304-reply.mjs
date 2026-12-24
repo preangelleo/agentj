@@ -39,7 +39,7 @@ try{for(const lang of ['zh','en'])for(const theme of ['light','dark'])for(const 
   await fake.send({t:'status',s:'idle',agent:'claude',name:'Agent J'});
   const turn=await fake.addTurn({k:'phone',dev:'x',text:'Show options'},body,'done');
   await waitFor(p,`document.querySelector('#words [data-component=confirm] button:not(:disabled)')`);
-  const styles=await evaluate(p,`(()=>{const css=s=>getComputedStyle(document.querySelector(s));return {reply:css('#words .rbtn').paddingLeft,confirm:css('#words .rc-confirm').backgroundColor,form:css('#words .rc-draft').backgroundColor,link:css('#words a[href^="http"]').color,hint:document.querySelector('#words [data-component=confirm] .rc-note').textContent,theme:document.documentElement.dataset.theme,deep:css('html').getPropertyValue('--deep').trim(),menu:css('html').getPropertyValue('--menu-bg').trim(),state:css('html').getPropertyValue('--c-idle').trim(),canvas:css('body').backgroundColor}})()`);
+  const styles=await evaluate(p,`(()=>{const css=s=>getComputedStyle(document.querySelector(s));return {reply:css('#words .rbtn').paddingLeft,confirm:css('#words .rc-confirm').backgroundColor,form:css('#words .rc-form .rc-submit').backgroundColor,link:css('#words a[href^="http"]').color,hint:document.querySelector('#words [data-component=confirm] .rc-note').textContent,theme:document.documentElement.dataset.theme,deep:css('html').getPropertyValue('--deep').trim(),menu:css('html').getPropertyValue('--menu-bg').trim(),state:css('html').getPropertyValue('--c-idle').trim(),canvas:css('body').backgroundColor}})()`);
   assert.equal(styles.theme,theme);assert.equal(styles.deep,theme==='dark'?'28%':'0%');
   assert.equal(styles.menu,theme==='light'?'#faf9f5':'#2c2b26');
   assert.equal(styles.state,theme==='light'?'#629887':'#629887','idle state hue stays safe for Lotion reply text');
@@ -66,9 +66,9 @@ try{for(const lang of ['zh','en'])for(const theme of ['light','dark'])for(const 
   assert.equal((await evaluate(p,`document.getElementById('input').value.match(/Choice: Second/g)?.length||0`)),2,'600ms hold drafts exactly once');
   await evaluate(p,`(()=>{const b=document.querySelectorAll('#words [data-component=confirm] button')[1];b.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));b.click();})()`);
   assert.equal(fake.st.says.length,before,'hold and contextmenu must not send');
-  await evaluate(p,`document.querySelector('#words [data-component=form] button').click()`);
+  await evaluate(p,`document.querySelector('#words [data-component=form] .rc-submit').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))`);
   assert.match(await evaluate(p,`document.getElementById('input').value`),/Details/);
-  assert.equal(fake.st.says.length,before,'form remains draft-only');
+  assert.equal(fake.st.says.length,before,'a held Submit only drafts');
   await evaluate(p,`document.querySelector('#words [data-component=form]').scrollIntoView({block:'center'})`);
   await revealDraft(p,'Details');
   await shot(p,`sheet-${tag}-form-draft.png`,`${lang.toUpperCase()} / ${theme.toUpperCase()} / ${width}px / form draft: Details`);

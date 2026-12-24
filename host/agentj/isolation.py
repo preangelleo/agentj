@@ -252,13 +252,7 @@ async def on_phone(host, session, obj) -> None:
 
 def legacy_flag(st) -> None:
     """Apply the legacy CLI spelling through the ordinary preference transaction."""
-    import fcntl
-
-    fd = os.open(st.root / "preferences.lock", os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+    with preferences.write_lock(st, via_host=False):
         raw, doc = preferences.read()
         if selected(st, doc):
             preferences.transact(st, preferences.edit(raw, KEY, False))
-    finally:
-        os.close(fd)

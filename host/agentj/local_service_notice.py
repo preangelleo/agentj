@@ -128,8 +128,9 @@ def pin_alarm(host, info, *, day=None, now=time.monotonic):
 
 # Host-composed writes to the main conversation. The kind fixes how the write looks; a caller chooses only the words.
 # No kind has a card with buttons, an owner source or a permission. A Send keeps its caller's own source.
-PAGES = {'attachment_retry': {}, 'busy_wait': {'via': 'auto', 'name': 'agentj'}, 'owner_file': {'via': 'auto', 'name': 'Agent J'}}
-NOTICES = {'attachment_failed': {}, 'folder_wait': {'local': True, 'apart': True, 'card': {'kind': 'info'}}}
+PAGES = {'attachment_retry': {}, 'card_rewrite': {}, 'busy_wait': {'via': 'auto', 'name': 'agentj'}, 'owner_file': {'via': 'auto', 'name': 'Agent J'}}
+NOTICES = {'attachment_failed': {}, 'folder_wait': {'local': True, 'apart': True, 'card': {'kind': 'info'}},
+           'order_unread': {'apart': True}}
 
 
 def _write(host, src):

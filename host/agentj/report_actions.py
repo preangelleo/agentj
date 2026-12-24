@@ -136,7 +136,7 @@ async def report_decision(svc, fid, message, decision, *, blocked=None):
 async def flush(svc):
     if svc.host.stopped():
         return
-    if getattr(svc, '_reports', None) is None and not svc.store._p('reports.json').exists():
+    if getattr(svc, '_reports', None) is None and not svc.store.has('reports.json'):
         return
     rep = await reporter(svc)
     await rep.flush()
@@ -256,7 +256,7 @@ async def recover_replies(svc):
     """Reconcile durable send receipts and the original history cards before ingress starts."""
     from . import diskq
     svc.guards.recover_replies()
-    if svc.store._p('reports.json').exists():
+    if svc.store.has('reports.json'):
         rep = Reporter(svc.store, None, None, index=peer_guard.SecretIndex([]), clock=svc.clock)
         with svc.store.lock():
             data = rep._read()

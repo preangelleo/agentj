@@ -1,4 +1,4 @@
-import { backgroundReport, activityKind, activityFailed, activitySummary, mergeOwnerInputs, ownerInput, ownerQueue, pendingAutomation, queueGone } from './phone-activity.js';
+import { backgroundReport, activityKind, activityFailed, activitySummary, mergeOwnerInputs, ownerInput, ownerQueue, pendingAutomation, queueGone, insertingOf } from './phone-activity.js';
 import { notificationTrigger } from './notification-trigger.js';
 import {paintRepair,repairOf,replyName,paintFix,oldUpdaterWords,upgradeGuideWords} from './repair-actions.js';
 import * as stuckHint from './stuck-updater-hint.js';
@@ -40,12 +40,12 @@ import { topCard } from './ontop.js';
 import { applyViewport, watchViewport } from './viewport.js';
 import { historyDoubleTap, longPress as cornerLongPress } from './history-corners.js';   // P179 (P165: renamed — P181's longpress.js owns longPress)
 import { open as openRename } from './dev-rename.js';
-import { deviceInfo, refreshApp, upgradeFromKey } from './settings.js';
+import { deviceInfo, refreshApp, upgradeFromKey, pickingLanguage } from './settings.js';
 import { paint as paintActions, forgetActions } from './actbtn.js';   // [x](settings:do/<id>): a Settings button inside the Agent's own reply
 import { HANDLERS, passkey } from './actions.js';
 import { SharedNotice } from './shared-notice.js';
 import { quotaWindows } from './dashboard.js';
-import { openUsage, initUsage, accountNote, ageText } from './usagedlg.js';   // P207 §1: Weekly / 5H → the centred dark dialog
+import { openUsage, initUsage, accountNote, usingNote, ageText } from './usagedlg.js';   // P207 §1: Weekly / 5H → the centred dark dialog
 import { cycle, tier } from './quotapace.js';   // P303: day of the reset cycle + the faint pace / amount glow
 // The chat screen = relay's phone page (pwa/index.html <script>, ADR-022 … ADR-052 there), ported section by section.
 // What changed is only the transport and the wording: relay's HTTP calls (requests, the event stream, raw uploads) go through the
@@ -85,7 +85,7 @@ import { lookup as ixLookup, ROWS as IX_ROWS, GROUPS as IX_GROUPS, dispatchFunct
 import { createUnread } from './unread.js';   // P207 (追加 2): this device's unread mark
 import { open as openAgentName } from './agentname.js';
 import { askKind as friendAsk, renderAsk as renderFriendAsk, addFriendCmd, openFromCmd } from './friends.js';   // §17.7: friend request / friend's question cards
-import { wireComponents, chooseStore } from './components.js';
+import { wireComponents, repaintCards, chooseStore } from './components.js';
 import { linkSlash, rescueCard } from './slashlink.js';
 import { linkSettings } from './setloc.js';   // 0389: Settings locators — the Agent's links and 「去设置」 buttons   // 0.26.9 #433 #447: /commands in replies, system pages, command results = internal links
 import * as replyBtn from './replybtn.js';   // P368 (#78): [派](reply:派) one-tap answers + #tags in the reply
@@ -173,7 +173,7 @@ function renderWords(text, pending = false, label = "", waitLine = false, sys = 
   // P519: refresh once for each settled Agent reply, so host-side card installs/switches need no menu visit.
   const cardKey = shownKey + "\u0000" + tx;
   if (tx && !pending && !sys && !dataOnly && cardReplyKey !== cardKey){ cardReplyKey = cardKey; refreshCards(); }
-  const streamKey = shownKey + "|" + hist.epoch + "|" + historySync + "|" + sys;
+  const streamKey = shownKey + "|" + hist.epoch + "|" + sys;   // not historySync: a drop must not rebuild the words under a finger
   if (key === wordsSrc && wordsIdentity === streamKey && (pending || wordsFinished)) return;
   // P193 (B10): coalesce paint work; the Markdown stream below reparses only
   // its unresolved tail. The trailing timer always draws the latest source.
@@ -196,11 +196,12 @@ const externalEcho=p=>p?.source?.k!=='phone' && !!p?.source?.text?.trim() && p.s
 const replyDataOnly=p=>externalEcho(p)||p?.source?.k==='friend_report'||(p?.source?.k==='host'&&!!p.source.text?.trim()&&p.end==='done'&&!p.reply?.trim()&&!p.card&&!p.source.att?.length);
 // The main Agent's own finished reply on this host may carry a chooser or a settings button (docs: actbtn.js). An automation's
 // text, a friend's report, an official-assist page, host-written pages, half replies and the full-screen reader stay words.
-function ownReplyScope(p,reader){
+function ownReplyScope(p,reader,host=hostId()){
  if(reader || !p || p.end!=='done' || !Number.isSafeInteger(p.id) || p.source?.k==='auto' || isAssistSrc(p.source) || replyDataOnly(p) ||
-    !replyBtn.agentWords(p) || !hostId() || !hist.epoch) return null;
- return hostId()+':history:'+hist.epoch;
+    !replyBtn.agentWords(p) || !host || !hist.epoch) return null;
+ return host+':history:'+hist.epoch;
 }
+let lastHost=null;                // the computer of the last ready session (null: none yet, or unpaired)
 function enhanceReplySurface(root,p,reader=false){
  if(!root||!p)return;
  // 0.31.1 (chairman 12-04 23:1x): an official assist page offers reply: words only — no [x](reply:/command), no component taps
@@ -213,8 +214,10 @@ function enhanceReplySurface(root,p,reader=false){
  if(!replyDataOnly(p))linkSettings(root,loc=>C.goSetting?.(loc),t);   // 0389: the Agent's [label](settings:loc)
  (reader?renderReaderMedia:renderMedia)(root,p);
  renderForm(root,p);
- const tryChoose=words=>own()&&!historySync&&isReady()&&typeof words==='string'&&!/^[\/／!！]/.test(words.trim())&&sayReply(words,replyBtn.older(p,pages())?p:null);
- wireComponents(root,replyBtn.agentWords(p)&&!assistPage&&p.end!=='open'&&!reader,text=>{appendText('\n'+text+'\n');if(reader)closeReader();},words=>sayReply(words,replyBtn.older(p,pages())?p:null),scope&&scope+':turn:'+p.id,tryChoose);
+ // §29.4: a form or a chooser is submitted offline too, so its scope is the paired computer, connected or not.
+ const cardHost=()=>(lastHost=hostId()||lastHost||outbox.host), cardScope=ownReplyScope(p,reader,cardHost());
+ const tryCard=(words,card)=>{const q=currentPage();return !!cardScope&&ownReplyScope(q,reader,cardHost())===cardScope&&q.id===p.id&&q.reply===p.reply&&sayCard(p.id,words,card);};
+ wireComponents(root,replyBtn.agentWords(p)&&!assistPage&&p.end!=='open'&&!reader,text=>{appendText('\n'+text+'\n');if(reader)closeReader();},words=>sayReply(words,replyBtn.older(p,pages())?p:null),cardScope&&cardScope+':turn:'+p.id,tryCard,(title,n)=>cardState(p.id,title,n));
  replyBtn.paint(root,p,{pages,say:reader?async(words,parent)=>{const ok=await sayReply(words,parent);if(ok)closeReader();return ok;}:sayReply,find:search.find});
  terminalCommands(root,p);
  if(p.end!=='open')approval541.reopenButton(root,p,approvalById,approvalOptions());
@@ -285,8 +288,31 @@ function atBottom(){ return mainEl.scrollHeight - mainEl.scrollTop - mainEl.clie
 function afterWords(robot = false){
   document.body.dataset.waitLine = robot ? "1" : "0";     // P281: the words lead with the robot → no second one under them
   if (robot) leadRobot(el("words"));
-  if (stick) mainEl.scrollTop = NEW_AT === "end" ? mainEl.scrollHeight : 0;
+  const now = shownKey + "\u0000" + wordsSrc;
+  if (stick && now !== placed){ mainEl.scrollTop = NEW_AT === "end" ? mainEl.scrollHeight : 0; readTop = mainEl.scrollTop; }   // the same words again stay where they are
+  placed = now;
   paintMore();
+}
+// What is being read keeps its place when something below it gets shorter (the offline lines go, a form folds into its answers):
+// the browser would pull the page down to the new end. Runs after layout and before paint; the room goes as the reader scrolls up.
+let placed = null, readTop = 0, readView = 0;
+function keepRoom(top){
+  const cs = getComputedStyle(mainEl);
+  return top + mainEl.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+}
+function keepPlace(){
+  const view = window.visualViewport?.height || innerHeight, same = view === readView, max = mainEl.scrollHeight - mainEl.clientHeight;
+  readView = view;
+  if (!same || !mainEl.clientHeight || readTop <= max + 1) return;   // a keyboard that opens or closes is not ours to undo
+  const last = el("words").lastElementChild?.getBoundingClientRect(), off = mainEl.scrollTop - mainEl.getBoundingClientRect().top;
+  const top = last && last.bottom + off < readTop + 96 ? Math.max(max, last.top + off) : readTop;   // a card that folded away above the screen comes back into view
+  el("read").style.minHeight = keepRoom(top) + "px";
+  mainEl.scrollTop = readTop = top;
+}
+function readScrolled(){
+  keepPlace();                                            // the browser may have pulled the page down before the layout was watched
+  const room = el("read").style, need = keepRoom(readTop = mainEl.scrollTop);
+  if (parseFloat(room.minHeight) > need) room.minHeight = need + "px";
 }
 function paintMore(){
   el("rm").classList.toggle("more", mainEl.scrollHeight - mainEl.scrollTop - mainEl.clientHeight > 1);
@@ -433,6 +459,7 @@ function renderQuestion(card, a){
     qs.forEach((item, qi) => {
       if (qs.length === 1) {
         const question = document.createElement('p'); question.setAttribute('data-aj-owner','aj-choice');
+        question.dataset.question = String(qi);   // the element the display receipt reads (card-receipt.js)
         question.textContent = plainQuestionText(item.question, a?.displayOrigin?.role);
         box.appendChild(question);
       }
@@ -1112,6 +1139,12 @@ function paintUsage(u){
     bar.dataset.stale = x && x.stale ? '1' : '0';
     bar.setAttribute('aria-label', x && x.expired ? label + ' · ' + t('p565b.expired') : x ? t('r.meter.used', {label, pct:x.pct}) + (day ? ' ' + t('p303.dayAria', {n: c.step, of: c.steps}) : '')
       + (x.stale && x.account ? ' · ' + accountNote(x) : x.stale ? ' · ' + t('p433.staleWhy') : x.at ? ' · ' + t('p433.updated', {t: hm(x.at)}) : '') : '');
+    if (x && x.passed && !x.expired) {                     // vr-1224: its week is over — the old number is not this week's
+      bar.firstElementChild.style.width = '0'; bar.dataset.glow = '';
+      bar.querySelector('.lab').textContent = `${x.window} ${t('quota.passed')}`;
+      bar.setAttribute('aria-label', label + ' · ' + t('quota.passedWait'));
+    }
+    if (x && x.tasks) bar.setAttribute('aria-label', bar.getAttribute('aria-label') + ' · ' + usingNote(x));
     bar.title = bar.getAttribute('aria-label');
   }
   const w = el("water"), ctx = u.context_pct;
@@ -1159,7 +1192,7 @@ function quotaReset(u, w){
 function meterToast(e){
   const u = (cur && cur.usage) || {};
   const windows = u.source ? quotaWindows(u).map(x => ({window: x.window, reset: x.reset || quotaReset(u, x.window), label: t('r.meter.' + ({weekly:'week',daily:'daily',monthly:'monthly','5h':'h5'}[x.window])), pct: x.pct,
-    ...(x.at ? {at: x.at} : {}), ...(x.stale ? {stale: true} : {}), ...(x.account ? {account: x.account, session: x.session} : {}), ...(x.expired ? {expired: true} : {})})) : [];
+    ...(x.at ? {at: x.at} : {}), ...(x.stale ? {stale: true} : {}), ...(x.account ? {account: x.account, session: x.session} : {}), ...(x.tasks ? {tasks: x.tasks} : {}), ...(x.passed ? {passed: true} : {}), ...(x.expired ? {expired: true} : {})})) : [];
   const ctx = typeof u.context_pct === 'number' ? u.context_pct : null;
   const ctxText = ctx != null ? null : Number.isFinite(u.context_used) ? `${u.context_used} tokens` : postCompact ? t('p207set.usage.ctxPost') : null;
   openUsage({source: !!u.source, windows, ctx, ctxText, heartbeat: u.heartbeat_usage, reset_credits: u.reset_credits, age: u.age_s != null ? u.age_s : null}, e && e.currentTarget);
@@ -1573,6 +1606,7 @@ function noteHistory(s){
 export function stopSpeech() {
   if (speaker?.id != null) speaker.stop();
 }
+export function speechOffline() { speaker?.offline(); }
 function resetHistory(ep){
   stopSpeech();
   search.onEpoch(ep);                                // P188: a /clear empties the search cache
@@ -1592,6 +1626,8 @@ export function upsertTurn(p){
   p = displayTurn(p);
   const i = turnIndex(p.id);
   const previous = i >= 0 ? hist.turns[i] : undefined;
+  // his own message leaves the queue for the running turn: a page now, and he sees it unless he went back or is reading
+  if (previous && p.card?.inserting && !previous.card?.inserting && p.source?.dev === C.myDev() && onNewestPage() && !rdAt && !mediaViewerOpen()){ follow = true; shownKey = null; }
   if(previous?.end==='open' && p.end==='done' && !silentTurn(p)) announceTurn(p,true);
   if (i >= 0) hist.turns[i] = p;
   else if (!hist.turns.length || p.id > hist.turns[hist.turns.length - 1].id){
@@ -1991,7 +2027,8 @@ function showPage(){
     const moved = shownKey !== null && shownKey.split("|")[0] !== key.split("|")[0];
     shownKey = key;
     setOm(false);
-    if (moved) stick = true;
+    if (moved){ stick = true; el("read").style.minHeight = ""; readTop = 0; }
+    if (outbox.items.some(e => e.card)) paintOut();         // a saved card on screen says so itself; from another page the line does
   }
   delete om.dataset.approvalReview;
   if(p.card?.approval_review){
@@ -2005,7 +2042,8 @@ function showPage(){
   // P282 (追加): the working dots belong to the page being worked on. A closed page shown while another page is still open
   // (e.g. the Agent's 「切换已完成」 report landed after the owner's queued message) does not look busy itself.
   const gone = queueGone(p);                           // 0378: left the queue without a normal run (removed / undelivered / unconfirmed) — never busy
-  document.body.dataset.workElsewhere = gone || p.split === "head" && p.end !== "open" ? "1" : p.end !== "open" && Number.isInteger(activeTurn) && activeTurn !== p.id
+  const inserting = visibleReply(p) ? null : insertingOf(p);   // handed to the busy Claude Code, not read yet
+  document.body.dataset.workElsewhere = gone || inserting || p.split === "head" && p.end !== "open" ? "1" : p.end !== "open" && Number.isInteger(activeTurn) && activeTurn !== p.id
     && hist.turns.some(x => x.id === activeTurn && x.end === "open") ? "1" : "0";
   // P281: what a running /switch-harness is doing (host card.progress on the open page) — the wait line itself while no
   // words came yet, else the robot line under them; the host's own wait lines (card.wait: 「正在等待 …」, card.queued: the
@@ -2019,6 +2057,7 @@ function showPage(){
   // so 朗读 / 复制 / 转发 act on what is on screen (a page without a reply has them disabled: paintActs)
   if (gone === "dropped" && !visibleReply(p)) renderWords(t('p0319.dropped'), false, "", false, false, true);
   else if (absorbed) renderWords(t('p0269.queue.steered'), false, "", false, false, true);
+  else if (inserting) renderWords(t('c1222.insert.' + inserting), false, "", false, false, true);
   else if (oldFix) renderWords(oldFix, false, "", false, true, true);
   else renderWords((silentTurn(p) ? "" : (upgradeGuideWords(p) || p.reply)?.trim()) || (noticeOnly ? t('p0269w4.notice') : qd || p.end === "open" || p.id === null ? "" : t('r.noReply')), open || qd,
     qd ? "" : progress, hostWait, sysPage(p), replyDataOnly(p) || noticeOnly);
@@ -2785,7 +2824,7 @@ function mailTap(){
 // ---- the full-screen reader (relay ADR-049) ----------------------------------------------
 var RD_SIZES = [14, 16, 18, 20, 24, 28, 32], RD_MIN = 14, RD_MAX = 32, RD_DEFAULT = 20, RD_KEY = "aj.readerFs";
 // P260: file cards use the same double-tap bounds as the reply reader.
-var rdFs = RD_DEFAULT, rdAt = null, rdGuard = -1e9, rdMuteUntil = 0, rdPushed = false, rdSkipPop = false, rdPinch = null, rdPinchAt = -1e9, rdPtr = "";
+var rdFs = RD_DEFAULT, rdAt = null, rdGuard = -1e9, rdMuteUntil = 0, rdPushed = false, rdSkipPop = false, rdPinch = null, rdPinchAt = -1e9, rdTapsOff = 0, rdPtr = "";
 try{ const v = Number(localStorage.getItem(RD_KEY)); if (v >= RD_MIN && v <= RD_MAX) rdFs = Math.round(v); }catch(_){}
 function rdSave(){ try{ localStorage.setItem(RD_KEY, String(rdFs)); }catch(_){} }
 function rdSetFs(v, save){
@@ -3118,7 +3157,7 @@ function dblTap(node, ok, fn){
     if (now - d.t > RD_TAP_MS || Math.hypot(e.clientX - d.x, e.clientY - d.y) > RD_TAP_PX){ last = null; return; }
     if (last && now - last.t <= RD_DTAP_MS && Math.hypot(e.clientX - last.x, e.clientY - last.y) <= RD_PAIR_PX){
       last = null;
-      if (now - rdGuard > 400) fn();
+      if (now - rdGuard > 400 && now > rdTapsOff) fn();
       return;
     }
     last = {x: e.clientX, y: e.clientY, t: now};
@@ -3127,7 +3166,7 @@ function dblTap(node, ok, fn){
   node.addEventListener("dblclick", e => {
     if (!ok(e.target)) return;
     e.preventDefault();
-    if (rdPtr === "mouse" && performance.now() - rdGuard > 400) fn();
+    if (rdPtr === "mouse" && performance.now() - rdGuard > 400 && performance.now() > rdTapsOff) fn();
   });
 }
 const rdTarget = tg => !(tg && tg.closest && tg.closest("button, a, input, [role=link], .rmbar, .mcard:not([data-kind=audio])"));
@@ -3695,9 +3734,10 @@ function queuedWatchList(){
   for (const id of observedQueue.keys()) if (!ids.has(id)) observedQueue.delete(id);
   for (const p of rows) if (!observedQueue.has(p.id)) observedQueue.set(p.id, Date.now());
   const list = new Map(rows.map(p => [p.id, {turn: p.id, at: observedQueue.get(p.id)}]));
-  for (const q of queuedShown()) list.set(q.turn, q);
+  for (const q of queuedShown()) if (!isInserting(q.turn)) list.set(q.turn, q);
   return [...list.values()].sort((a,b) => a.turn - b.turn);
 }
+const isInserting = id => !!insertingOf(hist.turns.find(x => x.id === id));
 const queuedShown = () => { const now = Date.now(); return queued.filter(q => now - (q.at || 0) >= QUEUE_QUIET_MS); };
 function queuedTurn(id){ return Number.isInteger(id) && !steered.has(id) && queuedWatchList().some(q => q.turn === id); }
 /** 0.26.9 #471: when this page started waiting behind the running turn (ms; the host's own count wins in chatheal.js). */
@@ -3722,10 +3762,13 @@ function sawDelivered(){
 function sayCancelMode(){
   if(document.body.dataset.approvalReviewPage==='question'&&!inflight&&!queued.length)return null;
   const blue = cur && cur.status === "working" && document.body.dataset.conn === "on";
+  // vr-0334 (#62): a message put into the running task and not read yet, while that task asks the owner something: still its Stop
+  const asks = cur && cur.status === "waiting" && document.body.dataset.conn === "on" && hist.turns.some(insertingOf);
   if (inflight) return document.body.dataset.sending === "1" || blue ? "send" : null;   // idle: only after 400 ms (no flash)
   if (queued.length) return "queued";
-  if (blue && Date.now() - deliveredAt < DELIVERED_MS) return "delivered";
+  if ((blue || asks) && Date.now() - deliveredAt < DELIVERED_MS) return "delivered";
   if (blue && !(C && C.estopOn())) return "turn";
+  if (asks && !(C && C.estopOn())) return "turn";
   return null;
 }
 const PILL_WORD = {send: "r.say.cancel", queued: "r.say.cancel", delivered: "p398.delivered", turn: "p398.stopTurn"};
@@ -3831,7 +3874,8 @@ function withdrawn(q){
   if (q.gone) return;                 // say_state cancelled and say_cancel_res both say so: once
   q.gone = true;
   dequeue(q.sid, "back");
-  if (q.form){ toast(t('form.withdrawn'), 2600); return; }     // P212: an answer taken back — the form is open again, the field untouched
+  if (q.card) cardSent.delete(cardAt(q.card));
+  if (q.form || q.card){ toast(t('form.withdrawn'), 2600); return; }     // P212: an answer taken back — the form is open again, the field untouched
   if (!input.value){ input.value = q.text; input.dispatchEvent(new Event("input")); }
   const kept = [], full = [];
   for (const a of q.atts){
@@ -3866,7 +3910,7 @@ export function onSayState(m){
     return;
   }
   if (m.s === "done") q.unsure = true;             // finished, or no longer known there: its recordings wait for the history to say which
-  if (m.s === "delivered" || m.s === "taken"){ activeTurn = q.turn; sawDelivered(); dequeue(m.sid); }   // P282: taken = the Agent is on it (a shared Codex opens first)
+  if (m.s === "delivered" || m.s === "taken"){ if (!isInserting(q.turn)) activeTurn = q.turn; sawDelivered(); dequeue(m.sid); }   // P282: taken = the Agent is on it (a shared Codex opens first)
   else if (m.s === "cancelled") m.why === "dropped" ? dequeue(m.sid) : withdrawn(q);   // 0378: removed from the queue (any remote) — gone, never back in the field; its page says so
   else if (m.s === "failed"){ dequeue(m.sid, "ask"); toast(t('r.say.failedLater'), 3200); }
   else if (m.s === "done") dequeue(m.sid);         // P398 say_sync: finished / unknown on the host — nothing left to withdraw
@@ -4084,7 +4128,7 @@ async function say(voiceReady = false){
       if (rt.length && quotes === rt) cancelReply();
       settleField(text);     // P127: also when a dictation 「。」 / IME commit landed while say_res was on its way
       if (r.state === "queued" && !early.has(S.sid)) { queued.push({sid: S.sid, text, atts: live.slice(), rt, turn: r.turn, at: Date.now()}); recWait(S.sid, r.turn, live); }
-      else if (Number.isInteger(r.turn)){ activeTurn = r.turn; sawDelivered(); }
+      else if (Number.isInteger(r.turn)){ if (!isInserting(r.turn)) activeTurn = r.turn; sawDelivered(); }
       early.delete(S.sid);
       for (const a of live) removeAtt(a, false);
       for (const f of spoken) f();                                      // the words of a short take went with it
@@ -4122,11 +4166,50 @@ const outbox = new Outbox({}, {
   done: outDone,
   changed: () => { paintOut(); if (C) refreshSend(); },
 });
+// §29.4: a form / chooser of a reply always goes through the outbox (sealed on this phone before it is sent, one sid), so a
+// drop, a reload or a restart sends it once. What was submitted is on the reply's own page (turn.cards).
+const cardWait = new Map();   // sid → {done(ok), off: submitted while not connected}
+const cardSent = new Map();   // accepted, and its page has not come back with it yet
+const cardAt = c => JSON.stringify([c.turn, c.title, c.n]);
+function cardState(turn, title, n){
+  const key = cardAt({turn, title, n}), at = hist.turns.findIndex(x => x.id === turn);
+  const had = hist.turns[at]?.cards?.find(c => c.title === title && c.n === n);
+  if (had){ cardSent.delete(key); return {s: "sent", rows: had.rows}; }
+  const e = outbox.items.find(x => x.card && cardAt(x.card) === key);
+  if (e) return {s: isReady() ? "sending" : "saved", answers: e.card.answers};   // isReady: the first seconds of a drop look connected
+  if (cardSent.has(key)) return {s: "sent", answers: cardSent.get(key)};
+  if (peer.cardform1 || !isReady()) return {s: "open"};
+  // an older computer keeps no turn.cards: the owner's own message, quoting this reply, says it
+  const m = hist.turns.slice(at + 1).filter(x => x.source?.quote?.id === turn && ["：", ": "].some(c => x.source.text?.startsWith(title + c)))[n];
+  return m ? {s: "sent", text: m.source.text} : {s: "open"};
+}
+function sayCard(turn, text, {title, n, answers}){
+  if (C.estopOn()){ toast(t('r.say.stopped'), 3200); return false; }
+  if (cardState(turn, title, n).s !== "open") return true;
+  rdTapsOff = performance.now() + 1000;    // more taps on 「提交」 land on the next page: not a double tap for the reader
+  const sid = C.api.newSid(), off = !isReady();
+  const e = {sid, text, ts: Date.now(), rt: {id: turn, excerpt: null}, att: null, card: {turn, title, n, answers}};
+  if (!off) sendFollow();
+  return new Promise(done => {
+    cardWait.set(sid, {done, off});
+    if (outbox.add(e) === "full"){ cardWait.delete(sid); toast(t('offline.full', {n: OUT_MAX}), 3200); done(false); }
+    else if (!off) drainOut();
+  });
+}
+/** → was it sent while the owner looked on (no 「已送出」 line for what waited offline)? */
+function cardDone(e, r, kind){
+  const w = cardWait.get(e.sid); cardWait.delete(e.sid);
+  if (kind === "sent" && r.why !== "card_answered") cardSent.set(cardAt(e.card),e.card.answers);
+  w?.done(kind === "sent");
+  if (kind === "sent"){ if (w && !w.off) launchRocket(); return !!w && !w.off; }
+  toast(t(r.why === "stopped" ? 'r.say.stopped' : 'components.sendFailed'), 3200);
+}
 function paintOut(){
   if (!C) return;
   // P282 (追加): a message queued behind a running turn shows in ONE place — its own page, marked 「排队中」 (showPage) —
   // never also as a pending line here; the field's 「取消」 still takes it back. This line is the offline outbox only.
-  paintOutbox(el("outbox"), outbox.items, {line: t(peer.rescue ? 'p424.queueRescue' : 'offline.line'), lostNote: t('offline.attLost'),
+  repaintCards(el("words"));
+  paintOutbox(el("outbox"), outbox.items.filter(e => !e.card || !C.connected() && e.card.turn !== currentPage()?.id), {line: t(peer.rescue ? 'p424.queueRescue' : 'offline.line'), lostNote: t('offline.attLost'),
     isLost: e => !!(e.att && e.att.length && !held.has(e.sid)), showLine: !C.connected() && (outbox.items.length > 0 || navigator.onLine === false)});
 }
 function drainOut(){ if (outbox.items.length || outbox.unread) outbox.drain(); }   // N-W1: unread = a stored queue not read yet
@@ -4174,7 +4257,7 @@ async function outSay(e){
     if (live.some(a => a.st === "up")) return {ok: false, why: "offline"};          // the connection went again
     if (live.some(a => a.st !== "ready")) return {ok: false, why: "att_failed"};
     recTry(e.sid, live);
-    const r = await C.api.say({sid: e.sid, att: live.map(a => a.id), ...quoteArgs(e.text, e.rt ? [e.rt, ...(e.more || [])] : [])});
+    const r = await C.api.say({sid: e.sid, card: e.card || null, att: live.map(a => a.id),...quoteArgs(e.text, e.rt ? [e.rt, ...(e.more || [])] : [])});
     if (r.ok || r.why !== "att_gone" || n) return r;
     const gone = new Set(Array.isArray(r.att) ? r.att : live.map(a => a.id));
     for (const a of live) if (gone.has(a.id)){ a.up = null; a.st = "up"; }
@@ -4184,11 +4267,15 @@ let resent = 0, resentTimer = 0;
 function outDone(e, r, kind){
   const list = held.get(e.sid) || [];
   held.delete(e.sid);
+  const seen = e.card && cardDone(e, r, kind);
+  if (e.card && kind !== "sent") return;
   if (kind === "sent"){
-    resent++; clearTimeout(resentTimer);   // P424 (#145): what waited for the link is told once it went out
-    resentTimer = setTimeout(() => { if (resent) toast(t('p424.resent', {n: resent}), 3200); resent = 0; }, 800);
-    if (r.ok && r.state === "queued" && !early.has(e.sid)) { queued.push({sid: e.sid, text: e.text, atts: list.slice(), rt: null, turn: r.turn, at: Date.now()}); recWait(e.sid, r.turn, list); }
-    else if (r.ok && Number.isInteger(r.turn)){ activeTurn = r.turn; sawDelivered(); }
+    if (!seen){
+      resent++; clearTimeout(resentTimer);   // P424 (#145): what waited for the link is told once it went out
+      resentTimer = setTimeout(() => { if (resent) toast(t('p424.resent', {n: resent}), 3200); resent = 0; }, 800);
+    }
+    if (r.ok && r.state === "queued" && !early.has(e.sid)) { queued.push({sid: e.sid, text: e.text, atts: list.slice(), rt: null, turn: r.turn, at: Date.now(), ...(e.card ? {card: e.card} : {})}); recWait(e.sid, r.turn, list); }
+    else if (r.ok && Number.isInteger(r.turn)){ if (!isInserting(r.turn)) activeTurn = r.turn; sawDelivered(); }
     early.delete(e.sid);
     for (const a of list) if (a.url){ URL.revokeObjectURL(a.url); a.url = null; }
     for (const a of list) if (a.rec){   // P182
@@ -5714,7 +5801,7 @@ export function forgetLocal(){
   clearTimeout(draftTimer); lastSent = null;
   if (inflight){ inflight.cancelled = true; inflight.forgotten = true; if (inflight.wake) inflight.wake(); }
   queued.length = queuedPart.length = 0; holds.clear(); queueWatch.reset(); observedQueue.clear(); queueStuck = false;
-  outbox.wipe(); spoken.clear();
+  outbox.wipe(); spoken.clear(); cardWait.clear(); cardSent.clear(); lastHost = null;
   for (const l of held.values()) for (const a of l) if (a.url){ URL.revokeObjectURL(a.url); a.url = null; }
   held.clear();
   if (cardReading()) closeReader();
@@ -5738,7 +5825,7 @@ const swallow = e => { e.preventDefault(); e.stopImmediatePropagation(); };
 
 // ---- language switch: everything this module wrote --------------------------------------------------
 function relang(){
-  RelayMD.LABELS.copy = t('r.md.copy'); RelayMD.LABELS.copyAria = t('r.md.copyAria'); RelayMD.LABELS.copied = t('r.md.copied'); RelayMD.LABELS.image = t('r.md.image'); RelayMD.LABELS.tapCopy = t('r.md.tapCopy'); RelayMD.LABELS.details = t('p339.details'); RelayMD.LABELS.choosePreparing = t('components.choosePreparing');
+  RelayMD.LABELS.copy = t('r.md.copy'); RelayMD.LABELS.copyAria = t('r.md.copyAria'); RelayMD.LABELS.copied = t('r.md.copied'); RelayMD.LABELS.image = t('r.md.image'); RelayMD.LABELS.tapCopy = t('r.md.tapCopy'); RelayMD.LABELS.details = t('p339.details'); RelayMD.LABELS.choosePreparing = t('components.choosePreparing'); RelayMD.LABELS.formPreparing = t('components.formPreparing');
   wordsSrc = null; qsKey = null;
   renderMenu();
   pttUI(ptt); paintTray(); for (const a of atts) paintChip(a);
@@ -5781,7 +5868,7 @@ export function init(ctx){
   });
   registerLayer({element:()=>el('full541'),open:()=>el('full541').open,close:()=>el('full541').close(),fallback:()=>el('detailsFull541'),rank:TOP_RANK+1});
   registerLayer({element:()=>el('sheet'),open:()=>document.body.dataset.sheet==='1',close:foldApprovalSheet,fallback:()=>el('pendTag'),rank:TOP_RANK});   // P551: the card is on top of everything
-  RelayMD.LABELS.copy = t('r.md.copy'); RelayMD.LABELS.copyAria = t('r.md.copyAria'); RelayMD.LABELS.copied = t('r.md.copied'); RelayMD.LABELS.image = t('r.md.image'); RelayMD.LABELS.tapCopy = t('r.md.tapCopy'); RelayMD.LABELS.details = t('p339.details'); RelayMD.LABELS.choosePreparing = t('components.choosePreparing');
+  RelayMD.LABELS.copy = t('r.md.copy'); RelayMD.LABELS.copyAria = t('r.md.copyAria'); RelayMD.LABELS.copied = t('r.md.copied'); RelayMD.LABELS.image = t('r.md.image'); RelayMD.LABELS.tapCopy = t('r.md.tapCopy'); RelayMD.LABELS.details = t('p339.details'); RelayMD.LABELS.choosePreparing = t('components.choosePreparing'); RelayMD.LABELS.formPreparing = t('components.formPreparing');
   // 0389: 「打开设置 → 朗读」 is a button that shows the key row in place
   const speakFailed = (key) => key === 'tts.missingKey' ? toastAction(t(key), t('loc.go'), () => C.goSetting?.('tts-keys'), 8000) : toast(t(key), 2600);
   speaker = new Speaker((id, st, why) => {
@@ -5794,15 +5881,17 @@ export function init(ctx){
     if (st === "idle") { spokenPage = null; speakSt.delete(id); } else speakSt.set(id, st);
     if (st === "failed"){ speakFailed(errorKey); setTimeout(() => { if (speakSt.get(id) === "failed"){ speakSt.delete(id); paintSpeak(); } }, 3000); }
     paintSpeak();
-  }, why=>{if(why==='voice_fallback')toast(t('r.speak.voice_fallback'),2600);});
+  }, why=>{if(why==='voice_fallback'||why==='host_fallback')toast(t('r.speak.'+why),2600);});
   bindLearningSpeaker(speaker);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden || document.visibilityState === 'hidden') stopSpeech();
   });
   window.addEventListener('pagehide', stopSpeech);
   document.addEventListener('pointerdown',()=>speaker?.unlock(),{passive:true});
-  mainEl.addEventListener("scroll", () => { stick = atBottom(); paintMore(); }, {passive: true});   // @ix page.scroll
-  try{ const ro = new ResizeObserver(() => paintMore()); ro.observe(mainEl); ro.observe(el("read")); }
+  // A reply that is read by itself has no tap of its own, and on a touch screen only the click counts as a gesture.
+  document.addEventListener('click',()=>{if(userPreferences.voice?.speak_replies)speaker?.unlockAuto();},{passive:true,capture:true});
+  mainEl.addEventListener("scroll", () => { stick = atBottom(); readScrolled(); paintMore(); }, {passive: true});   // @ix page.scroll
+  try{ const ro = new ResizeObserver(() => { keepPlace(); paintMore(); }); ro.observe(mainEl); ro.observe(el("read")); }
   catch(_){ addEventListener("resize", paintMore); }
   el("words").addEventListener("click", copyCodeClick);
   el("words").addEventListener("click", () => { if (wordsSrc === NO_ECHO_SRC) refreshNewest(); });   // P135: 「点此刷新」
@@ -6739,7 +6828,7 @@ export function applyPreferences(value){
   if (newSpeechChanged || (!userPreferences.tts && legacySpeechChanged)) speaker?.stop();
   ownerAddr=cleanAddress(userPreferences.owner?.address);   // P205: the working line's address (rerender follows in app.js)
   const app=userPreferences.appearance||{};
-  if(app.language)window.AJLang?.set(app.language);
+  if(app.language&&!pickingLanguage())window.AJLang?.set(app.language);
   if(app.theme==='system')document.documentElement.removeAttribute('data-theme');
   else if(['light','dark'].includes(app.theme))document.documentElement.setAttribute('data-theme',app.theme);
   setHot(userPreferences.ui?.card_hot_action);   // P285: absent (an older host) = the default

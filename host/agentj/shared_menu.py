@@ -10,6 +10,8 @@ permissions. Native dialogs have a separate signed route with a live registry an
 stopped waiting on (host restart, hook timeout) can still be answered from a paired phone as an ordinary menu.
 P539: the "Session paused" card names only model names that pass a strict pattern; 「改一改再发」 hands the owner's OWN
 phone message back to that phone.
+vr-cloud-menu-rewind-1224: dialogs are read by their frame (_frame): the /rewind list offers its records, /config and
+/permissions are Esc-only panels, unnumbered lists are the whole screen with the keypad.
 """
 from __future__ import annotations
 import asyncio
@@ -195,13 +197,19 @@ def detect(text):
     text = text[-12000:]
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if not lines: return None
-    if outside.TITLE in lines[-24:] or outside.QUESTION in lines[-12:] or _SECRET_PROMPT.search('\n'.join(lines[-18:])):
+    if outside.TITLE in lines[-24:] or outside.QUESTION in lines[-12:]:
         return None  # a changed or partial permission dialog never becomes a keypad
-    offer = _autocompact_offer(lines) or _panel(lines) or _toggles(text)
+    frame = _frame(text)
+    settings = frame and _settings(frame)      # before the secret check: /status names where the API key comes from
+    if settings: return settings
+    if _SECRET_PROMPT.search('\n'.join(lines[-18:])): return None
+    offer = _autocompact_offer(lines) or _panel(lines) or _toggles(text) or (frame and (_rewind(frame) or _list(frame)))
     if offer: return offer
+    hint, n = _foot(lines)
+    if n > 1: lines[-n:] = [hint]              # a narrow terminal wraps the key hint
     if any(re.match(r'^[❯>](?!\s*\d{1,2}\.)', line) for line in lines[-2:]): return None
     tail = '\n'.join(lines[-18:])
-    if not re.search(r'Esc(?:ape)? to (?:cancel|exit|close)', tail, re.I): return None
+    if not _ESC.search(tail): return None
     end = max(i for i, line in enumerate(lines) if _ESC.search(line))
     if end < len(lines) - 2 or any(_RULE.match(x) or re.match(r'^[❯>](?!\s*\d{1,2}\.)', x) for x in lines[end + 1:]):
         return None
@@ -230,7 +238,8 @@ def detect(text):
     if _PERMISSION.search('\n'.join(region[-24:])) or any(_ANSWER.match(m[3]) for m in map(_MROW.match, region) if m):
         return None
     if _PAID.search('\n'.join(region[-24:])) or any(x.strip(_BOX) == 'Session paused' for x in region): return None
-    return parse_menu(region) or screen_card(region)
+    wide = frame and frame['foot'] and frame['lines'][0] in region       # a narrow terminal wraps one row over many lines
+    return parse_menu(region) or (wide and parse_menu(frame['lines'] + [frame['foot']], gap=8)) or screen_card(region)
 
 
 _SECRET_PROMPT = re.compile(r'(?:password|passphrase|api key|access token|verification code|验证码|密码)\s*[:?：？]|'
@@ -242,7 +251,7 @@ _ANSWER = re.compile(r"(?:Yes|No|Allow|Deny|Approve|Reject|Trust|Don.t|Always|Ne
 _PAID = re.compile(r"usage credits|extra usage|Upgrade (?:your )?plan", re.I)
 _MROW = re.compile(r'^(❯\s*)?(\d{1,2})\.\s+(\S.*?)(\s+✔)?(?:\s{2,}(\S.*?))?\s*$')
 _RULE = re.compile(r'^[─━═—\-]{6,}$')
-_ESC = re.compile(r'Esc(?:ape)? to (?:cancel|exit|close)', re.I)
+_ESC = re.compile(r'Esc(?:ape)? to (?:cancel|exit|close|go back)', re.I)
 MAX_ROWS = 15                      # the phone card holds 16 options: rows + Esc
 _BOX = '│┃|╭╮╰╯─━┌┐└┘ \t'
 _NAME = r'[A-Za-z0-9][A-Za-z0-9 .\-]{0,39}'
@@ -302,6 +311,131 @@ def _panel(lines):
     if any(_MROW.match(x) for x in region): return None
     return {'kind': 'panel', 'reset': '', 'keys': [], 'title': _clip(_owner(region[0]), 120),
             'lines': [x.rstrip()[:160] for x in region] + [lines[-1][:160]]}
+
+
+# vr-cloud-menu-rewind-1224: dialogs of 2.1.354 / 2.1.357 read by their frame (top border … key hint as the last line of the
+# screen), so a ❯ row that looks like typed text is not taken for the input prompt. The prompt itself always has its own
+# closing border and status line under it, whatever is typed in it.
+_FOOT = re.compile(r'(?:(?:↑/↓|←/→|[↑↓/]|enter|space|tab|shift\+tab|ctrl\+[a-z]|[a-z]) to [^·↑↓←→]{1,40} · )*'
+                   r'esc(?:ape)? to (?:cancel|close|exit|go back)', re.I)
+_TOP = re.compile(r'▔{6,}|─{6,}|(?:▔+ )?[^▔]{10,} ▔+')   # a burst of arrow keys makes 2.1.35x write a tip into the ▔ border
+_CUT = re.compile(r'(?:.*\s)?↓(?: \d+ more)?|(?:[^·]{1,40} · )+esc(?: to)?', re.I)       # the hint is below the screen's edge
+_SETTINGS = re.compile(r'(Settings)\s{2,}Status\b.*|(Permissions)\s{2,}\S.*')
+_MORE = re.compile(r'([↑↓]) (\d{1,5}) more')
+_REWIND_SUB = 'Restore the code and/or conversation to the point before…'
+_REWIND_ASK = 'Restore to the point before you sent this message:'
+_REWIND_ZH = {'No code changes': '没有改代码', 'Code changes unknown': '代码改动未知', '(current)': '（当前）',
+              'Restore code and conversation': '代码和对话都回退', 'Restore conversation': '只回退对话', 'Restore code': '只回退代码',
+              'Summarize from here': '从这里往后压缩成摘要', 'Summarize up to here': '把这里之前压缩成摘要', 'Never mind': '不回退'}
+REWIND_ROWS = 13                   # the phone card holds 16 options: rows + earlier + later + Esc
+
+
+def _foot(lines):
+    """(the key hint that ends the screen, how many lines it is wrapped over); (None, 0) without one."""
+    for n in range(min(4, len(lines)), 0, -1):
+        hint = ' '.join(lines[-n:])
+        if _FOOT.fullmatch(hint): return hint, n
+    return None, 0
+
+
+def _frame(text):
+    """The dialog at the bottom of the screen: the lines between its top border and its key hint. None for the input box."""
+    raw = [x.rstrip() for x in text.splitlines()]
+    while raw and not raw[-1].strip(): raw.pop()
+    top = max((i for i, x in enumerate(raw) if _TOP.fullmatch(x.strip())), default=-1)
+    if top < 0: return None
+    above = [x.strip() for x in raw[:top] if x.strip()]
+    rule = max((i for i, x in enumerate(above) if _RULE.match(x)), default=-1)
+    # maybe the closing border of the input box, with a status line under it: only a dialog known by its words counts then
+    boxed = '─' in raw[top] and rule >= 0 and above[rule + 1:] and above[rule + 1].startswith('❯')
+    body = raw[top + 1:]
+    at = [i for i, x in enumerate(body) if x.strip()]
+    foot, n = _foot([body[i].strip() for i in at])
+    if n: body, at = body[:at[-n]], at[:-n]
+    lines = [body[i].strip() for i in at]
+    if len(lines) < 2 or lines[0][0] in '❯>': return None
+    return {'above': above, 'body': body, 'lines': lines, 'foot': foot, 'boxed': bool(boxed)}
+
+
+def _live_above(above):
+    """Another dialog may still be open above the border (0378 F4 / 0311 F1): nothing below it is offered then."""
+    whole = '\n'.join(above)
+    return bool(_PERMISSION.search(whole) or _PAID.search(whole) or _ESC.search(whole)
+                or any(x.strip(_BOX) == 'Session paused' for x in above)
+                or any(_ANSWER.match(m[3]) for m in map(_MROW.match, above) if m))
+
+
+def _settings(f):
+    """/config · /status · /usage (one tabbed panel) and /permissions: Esc only, as every settings panel."""
+    lines, foot = f['lines'], f['foot']
+    m = _SETTINGS.fullmatch(lines[0])
+    if not m or not (foot or (m[1] and _CUT.fullmatch(lines[-1]))) or _live_above(f['above']): return None
+    if sum(x.startswith('❯') for x in lines) > 1 or any(x.startswith('>') or _RULE.match(x) for x in lines): return None
+    return {'kind': 'panel', 'reset': '', 'keys': [], 'title': m[1] or m[2],
+            'lines': [x[:160] for x in lines + ([foot] if foot else [])],
+            # the key hint of a cut screen is out of view: one Esc may only leave the search field there too
+            **({'back': True} if not foot or re.search(r'go back$', foot, re.I) else {})}
+
+
+def _rewind(f):
+    """/rewind: its list (each prompt with what it changed, the ❯ row, how many more are out of view), the empty list, or
+    the step after a choice. The rows are the owner's own words, so they are read by position, never by what they say."""
+    lines, foot = f['lines'], f['foot']
+    if not foot or lines[0] != 'Rewind' or _live_above(f['above']): return None
+    base = {'kind': 'rewind', 'reset': '', 'keys': []}
+    if re.fullmatch(r'Nothing to rewind to(?: yet)?\.', ' '.join(lines[1:])):
+        return dict(base, rows=[], up=0, down=0)
+    if ' '.join(lines[1:5]).startswith(_REWIND_ASK): return _rewind_step(lines, foot)
+    blocks = [[]]
+    for x in f['body']:
+        if x.strip(): blocks[-1].append(x)
+        elif blocks[-1]: blocks.append([])
+    blocks = [b for b in blocks if b]
+    if len(blocks) < 3 or len(blocks[0]) != 1 or ' '.join(x.strip() for x in blocks[1]) != _REWIND_SUB: return None
+    more = {'↑': 0, '↓': 0}
+    for arrow, b, i in (('↑', 2, 0), ('↓', -1, -1)):
+        m = _MORE.fullmatch(blocks[b][i].strip()) if blocks[b] else None
+        if m and m[1] == arrow: more[arrow] = int(m[2]); blocks[b].pop(i)
+    col = len(blocks[0][0]) - len(blocks[0][0].lstrip())
+    rows = []
+    for b in filter(None, blocks[2:]):
+        if any(x[:col].strip() or x[col:col + 2] not in ('❯ ' if k == 0 else '  ', '  ') or not x[col + 2:].strip()
+               for k, x in enumerate(b)): return None
+        rows.append({'l': b[0][col + 2:].strip(), 'd': ' '.join(x.strip() for x in b[1:]), 'cur': b[0][col:col + 2] == '❯ '})
+    if sum(r['cur'] for r in rows) != 1 or any(not r['d'] for r in rows[:-1]): return None
+    if (rows[-1]['d'] or rows[-1]['l'] != '(current)') and not more['↓']: return None
+    info = dict(base, rows=rows, up=more['↑'], down=more['↓'])
+    at = next(i for i, r in enumerate(rows) if r['cur'])
+    lo = max(0, min(at - REWIND_ROWS // 2, len(rows) - REWIND_ROWS))
+    shown = range(lo, min(len(rows), lo + REWIND_ROWS))
+    info['keys'] = [('pick', i) for i in shown]
+    if lo or info['up']: info['keys'].append(('scroll', -(at - lo + min(lo + info['up'], len(shown)))))
+    left = len(rows) - 1 - shown[-1] + info['down']
+    if left: info['keys'].append(('scroll', shown[-1] - at + min(left, len(shown))))
+    return info
+
+
+def _rewind_step(lines, foot):
+    """The numbered step after a choice ("Restore conversation" … "Never mind"), with the message and the warning it shows."""
+    lines = [re.sub(r'^[↑↓] (?=\d{1,2}\. )', '', x) for x in lines]        # a short terminal marks its edge rows
+    info = parse_menu(lines + [foot], foot=12)
+    if not info or any(r['l'] not in _REWIND_ZH or r['d'] for r in info['rows']): return None
+    at = [i for i, x in enumerate(lines) if _MROW.match(x)]
+    text = [x.lstrip('│ ') for x in lines[1:at[0]] + lines[at[-1] + 1:]]
+    return dict(info, title='Rewind', sub=' '.join(text), rewind=True)
+
+
+def _list(f):
+    """A dialog whose rows carry no numbers (/resume, /memory, /hooks, /tasks …): its whole text with the ↑ ↓ Enter Esc keypad.
+    Permission, paid and yes/no dialogs, and anything with a text field, stay where they were."""
+    lines, foot = f['lines'], f['foot']
+    if not foot or f['boxed'] or _live_above(f['above']): return None
+    text = '\n'.join(lines)
+    if _PERMISSION.search(text) or _PAID.search(text) or any(x.strip(_BOX) == 'Session paused' for x in lines): return None
+    if any(_MROW.match(x) or x.startswith('>') or _RULE.match(x) for x in lines): return None
+    if lines[0] != 'Resume session' and any(_ANSWER.match(x.lstrip('❯ ')) for x in lines if x.startswith('❯')): return None
+    if any(re.fullmatch(_ANSWER.pattern + r'(?:[,.].*)?', x.lstrip('❯ '), re.I) for x in lines): return None
+    return screen_card(lines + [foot])
 
 
 _TOGGLE_HINT = re.compile(r'(?:↑/↓ to navigate · )?←/→ to change · Enter to continue · Esc to cancel', re.I)
@@ -416,7 +550,7 @@ def _clip(text, n):
     return text if len(text) <= n else text[:n - 1] + '…'
 
 
-def parse_menu(lines):
+def parse_menu(lines, gap=3, foot=4):
     """Title, rows (label, description, ✔), the ❯ row and the key hint of the modal ending at the last Esc hint; None when
     the rows are not one unbroken numbered list with exactly one ❯."""
     end = max((i for i, line in enumerate(lines) if _ESC.search(line)), default=None)
@@ -428,9 +562,9 @@ def parse_menu(lines):
         if m:
             rows.insert(0, {'n': int(m[2]), 'l': m[3].strip(), 'd': (m[5] or '').strip(), 'on': bool(m[4]), 'cur': bool(m[1])})
             first, last = i, last if last is not None else i
-        elif rows and i < first - 3:
+        elif rows and i < first - gap:
             break                                   # more than 3 unnumbered lines: the list is over
-        elif not rows and end - i > 4:
+        elif not rows and end - i > foot:
             return None                             # the rows must sit right above the key hints
     if not rows or len(rows) > MAX_ROWS or sum(r['cur'] for r in rows) != 1: return None
     if [r['n'] for r in rows] != list(range(rows[0]['n'], rows[0]['n'] + len(rows))): return None
@@ -496,7 +630,7 @@ _WAIT_ANY = ('在下面的卡片上选一项或退出，这条消息随后自动
 
 def wait_text(info, lang):
     first = waiting_line(lang, info.get('title', '')) if info['kind'] == 'panel' else questions(info, lang)[0]['q']
-    return _owner(first) + '\n' + pick(lang, *_WAIT_TAIL.get(info['kind'], _WAIT_ANY))
+    return _owner(first) + '\n' + pick(lang, *_WAIT_TAIL.get('' if info.get('back') else info['kind'], _WAIT_ANY))
 
 
 def options(info, lang):
@@ -532,6 +666,8 @@ def questions(info, lang):
         q = paused_question(info, lang)
         q['h'] = info.get('original', q['h'])
         return [q]
+    if info['kind'] == 'rewind' and 'rows' in info:
+        return _rewind_questions(info, lang)
     if info['kind'] == 'menu':
         model = info.get('model')
         o, seen = [], set()
@@ -545,8 +681,10 @@ def questions(info, lang):
             d = r['d']
             if model:      # the description column without the version the label now says
                 d = re.sub(r'^(?:Opus|Sonnet|Fable|Haiku)\s+\d+(?:\.\d+)?\s*(?:·\s*)?', '', d)
+            if info.get('rewind'): d = pick(lang, _REWIND_ZH[r['l']], '')
             o.append({'l': label, 'd': _owner(d)})
-        o.append({'l': pick(lang, '退出菜单（Esc）', 'Exit menu (Esc)'), 'd': ''})
+        o.append({'l': pick(lang, '返回（Esc）', 'Back (Esc)') if re.search(r'go back$', info['hint'], re.I) else
+                  pick(lang, '退出菜单（Esc）', 'Exit menu (Esc)'), 'd': ''})
         if model:
             q = pick(lang, 'Claude Code 停在选模型菜单（/model）', 'Claude Code is in the model menu (/model)')
             h = pick(lang, '点哪个就把本会话换成哪个（只改本会话，和手机模型标签一样）',
@@ -583,6 +721,9 @@ def questions(info, lang):
         return [{'q': q, 'h': _owner('\n'.join(info['lines'])) + '\n', 'm': False, 'o': o}]
     if info['kind'] == 'panel':
         q = _owner(waiting_line(lang, info['title']))
+        if info.get('back'):
+            return [{'q': q, 'h': _owner('\n'.join(info['lines'])) + '\n', 'm': False,
+                     'o': [{'l': pick(lang, '返回（发 Esc）', 'Back (send Esc)'), 'd': pick(lang, '退一级，不改设置', 'One level up; changes nothing')}]}]
         o = [{'l': pick(lang, '取消这个面板（发 Esc）', 'Cancel this panel (send Esc)'),
               'd': pick(lang, f'什么都不选；关掉后手机消息就能进去。要选里面的项，请到 {where(lang)}操作。',
                         f'Chooses nothing; once it is closed, phone messages get in. To pick something in it, use {where(lang)}.')}]
@@ -597,6 +738,25 @@ def questions(info, lang):
               pick(lang,'升级套餐（可能收费）','Upgrade (may cost money)')] if quota else []
     labels.append(pick(lang,'退出菜单（Esc）','Exit menu (Esc)'))
     return [{'q':text,'h':info.get('original', 'Claude Code'),'m':False,'o':[{'l':s,'d':''} for s in labels]}]
+
+
+def _rewind_questions(info, lang):
+    o, seen = [], set()
+    for key in info['keys']:
+        if key[0] == 'scroll':
+            o.append({'l': pick(lang, '↑ 更早的记录', '↑ Earlier') if key[1] < 0 else pick(lang, '↓ 更晚的记录', '↓ Later'), 'd': ''})
+            continue
+        r = info['rows'][key[1]]
+        now = r['l'] == '(current)' and not r['d']
+        label = _owner(('❯ ' if r['cur'] else '') + (pick(lang, '（当前，不回退）', '(current, no rewind)') if now else r['l']))
+        while label in seen: label += ' '
+        seen.add(label)
+        o.append({'l': label, 'd': _owner(pick(lang, _REWIND_ZH.get(r['d'], r['d']), r['d']))})
+    o.append({'l': pick(lang, '取消（Esc）', 'Cancel (Esc)'), 'd': ''})
+    if not info['rows']:
+        return [{'q': pick(lang, '还没有可以回退的记录', 'Nothing to rewind to yet'), 'h': 'Claude Code · /rewind', 'm': False, 'o': o}]
+    return [{'q': pick(lang, '回退到哪一条之前？', 'Rewind to before which message?'),
+             'h': pick(lang, '点一条后还会再问一次，不会马上回退', 'Tap one; you are asked once more before anything changes'), 'm': False, 'o': o}]
 
 
 def _manual(info, text):
@@ -694,7 +854,7 @@ class Desk:
         info = detect(text) if text is not None else False
         if info is None:
             info = await self._switch_preview(text, route)
-        if info and info['kind'] in ('autocompact_offer', 'rewind'):
+        if info and info['kind'] in ('autocompact_offer', 'rewind') and 'rows' not in info:
             info = _manual(info, text)
         if info and info['kind'] in ('quota', 'paused'):
             lines = [s.strip(_BOX) for s in text.splitlines() if s.strip(_BOX)]
@@ -757,6 +917,28 @@ class Desk:
         if self.blocked() or self.agent.state.status=='waiting': return False
         # A new model/effort warning is a separate question, never part of this picker answer.
         return await self._press(route, [confirm])
+
+    async def _rewind_go(self, route, info, key, still):
+        """A signed tap on the /rewind list just re-read. ('scroll', n) only moves the ❯; ('pick', i) moves it to row i, sees
+        that same row under it (the list scrolls: its place is counted from the first record), then Enter."""
+        rows=info['rows']
+        at=next(i for i,r in enumerate(rows) if r['cur'])
+        to=at+key[1] if key[0]=='scroll' else key[1]
+        moves=['down']*(to-at) if to>at else ['up']*(at-to)
+        if moves and not await self._press(route, moves): return False
+        if key[0]=='scroll': return True
+        for _ in range(8 if moves else 0):
+            await asyncio.sleep(.25)
+            now,now_route=await self.snapshot()
+            if not now or now['kind']!='rewind' or not now.get('rows') or now_route!=route: continue
+            cur=next(i for i,r in enumerate(now['rows']) if r['cur'])
+            if (now['up']+cur==info['up']+to and [now['rows'][cur][k] for k in 'ld']==[rows[to][k] for k in 'ld']
+                    and now['up']+len(now['rows'])+now['down']==info['up']+len(rows)+info['down']):
+                break
+        else:
+            if moves: return False                      # the ❯ did not land where we aimed: no Enter
+        if not await still() or self.agent.state.status=='waiting': return False
+        return await self._press(route, ['enter'])
 
     async def _trow(self, route, i):
         """R-0107: row i of a value-row menu — from the menu just re-read: move the ❯ there, see it there, then → (value
@@ -931,7 +1113,7 @@ class Desk:
         if manual:
             from . import native_advisory
             session, pty = a.session, native_advisory.pty_identity(a)
-            stamp = await asyncio.to_thread(outside._stamp, a) if info.get('manual') else None
+            stamp = await asyncio.to_thread(outside._stamp, a) if info.get('manual') or 'rows' in info else None
             pane = await asyncio.to_thread(outside._pane, route[0], session) if stamp and route else None
         meta={} if info['kind']=='panel' or manual else None
         qs=questions(info,lang)
@@ -976,15 +1158,17 @@ class Desk:
                 return
             self.sent=[]
             if manual:
-                if (not stamp or stamp[0] != 'dialog open' or session is not a.session
-                        or await native_advisory.advisory(a, info) != 'card'
-                        or (route and (not pane or pane[2] != route[1]
-                                       or await asyncio.to_thread(outside._pane, route[0], session) != pane))
-                        or native_advisory.pty_identity(a) != pty or a.open_cards or a.host.agent is not a
-                        or self.blocked() or gone.done() or a.host.st.sign_key(device) != signer
-                        or outside._stamp(a) != stamp or await self.snapshot() != (info, route)):
+                async def still():
+                    return not (not stamp or stamp[0] != 'dialog open' or session is not a.session
+                                or await native_advisory.advisory(a, info) != 'card'
+                                or (route and (not pane or pane[2] != route[1]
+                                               or await asyncio.to_thread(outside._pane, route[0], session) != pane))
+                                or native_advisory.pty_identity(a) != pty or a.open_cards or a.host.agent is not a
+                                or self.blocked() or a.host.st.sign_key(device) != signer or outside._stamp(a) != stamp)
+                # `gone` counts only before the first key: a poll that meets our own native_lock withdraws the answered card
+                if not await still() or gone.done() or await self.snapshot() != (info, route):
                     return
-                sent = await self._press(route, [key])
+                sent = await (self._press(route, [key]) if isinstance(key, str) else self._rewind_go(route, info, key, still))
             else:
                 sent = await self.send(route,key,want='screen' if info['kind']=='screen' else None)
             if sent:
@@ -1006,12 +1190,13 @@ class Desk:
         """0311 (st_wTy7): the one key a panel card (or 一键修复, `via`) sends — a fixed Esc on the panel just re-read
         under native_lock — then the screen re-read until the panel is gone. One host.log and one controls.log line (ids
         and the outcome only, never screen text), written even when the re-read raises (security r1 F5).
-        → "closed" · "still_open" · "not_sent"""
+        → "closed" · "back" (one level up: `esc to go back`) · "still_open" · "not_sent"""
         a=self.agent;lang=getattr(a.host,'lang','zh')
         sent,result=False,'error'
         try:
             sent=await self.send(route,'esc')
-            result=('closed' if await self._gone_from_screen(route,3.0) is not None else 'still_open') if sent else 'not_sent'
+            result='not_sent' if not sent else await self._stepped_back(route,info) if info.get('back') else \
+                'closed' if await self._gone_from_screen(route,3.0) is not None else 'still_open'
         finally:
             a.host.st.log('shared_menu_key',kind='panel',keys='esc',via=via,result=result)
             if getattr(a.host.st,'controls_path',None) is not None:
@@ -1022,10 +1207,19 @@ class Desk:
             self.current=None;self.key=None;self.closed.set()
         else:
             self.attempted=False;self.retry_at=time.monotonic()+2   # still there: the card is offered again
-            if via=='card':
+            if via=='card' and result!='back':
                 a.host.agent_notice(pick(lang,f'面板没有关掉。请再点一次「取消这个面板（发 Esc）」，或到 {where(lang)}按 Esc。',
                                          f'The panel did not close. Tap "Cancel this panel (send Esc)" again, or press Esc on {where(lang)}.'))
         return result
+
+    async def _stepped_back(self, route, info):
+        """What one Esc did to a panel that said `esc to go back` (/config: the first one only leaves its search field)."""
+        for _ in range(12):
+            await asyncio.sleep(.25)
+            if self.blocked(): break
+            now,fresh_route=await self.snapshot()
+            if now is not False and fresh_route==route and now!=info: return 'back' if now else 'closed'
+        return 'still_open'
 
     async def _gone_from_screen(self, route, seconds=6.0):
         """Wait (bounded) until the screen is readable and shows no native modal; the fresh text, else None."""

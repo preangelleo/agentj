@@ -1,6 +1,7 @@
 """P262. Wake the main session on completion, independently of heartbeat."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -8,7 +9,7 @@ import secrets
 import time
 from pathlib import Path
 
-from . import preference_values as preferences, privacy, provenance
+from . import diskq, preference_values as preferences, privacy, provenance
 from .compose import Send
 from .state import _write_private
 
@@ -123,13 +124,19 @@ class Notifier:
 
     def save(self):
         self._unsaved = True               # until the write is done: a failed one is tried again by the next poll
+        self._version = version = self.__dict__.get("_version", 0) + 1
         self._shrink()
-        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.harness = dict(list(self.harness.items())[-128:])
-        _write_private(self.path, json.dumps({"pending": self.pending, "seen": self.seen[-512:],
-                                             "last_sent": self.last_sent, "starts": self.starts, "stalls": self.stalls,
-                                             "harness": self.harness}, ensure_ascii=False).encode())
-        self._unsaved = False
+        body = json.dumps({"pending": self.pending, "seen": self.seen[-512:],
+                           "last_sent": self.last_sent, "starts": self.starts, "stalls": self.stalls,
+                           "harness": self.harness}, ensure_ascii=False).encode()
+
+        def landed(path, data):
+            _write_private(path, data)
+            if self._version == version:
+                self._unsaved = False
+        # Memory is the truth; a busy disk never holds serve's loop (every 2 s poll may come here).
+        return diskq.save(self.path, body, write=landed)
 
     def enabled(self):
         return preferences.get(getattr(self.host, "preferences", {}) or {}, "background_done.enabled", True) is not False
@@ -303,9 +310,14 @@ class Notifier:
             self.save()
         # Receipts remain until durable dedup/pending state exists (short jobs need no live scan).
         from .busy import items_dir, _safe
-        for key in receipts:
-            p = items_dir(self.host.st.root) / "finished" / (_safe(key) + ".json")
-            p.unlink(missing_ok=True)
+        gone = [items_dir(self.host.st.root) / "finished" / (_safe(key) + ".json") for key in receipts]
+
+        def forget():
+            if not self._unsaved:
+                for p in gone:
+                    p.unlink(missing_ok=True)
+        if gone:
+            diskq.later("file:" + str(self.path), forget)       # behind the save above
 
     def merge(self):
         """Fold duplicate native and busy receipts only for verified launches."""
@@ -462,6 +474,8 @@ class Notifier:
         self.reconcile_visible_replies()
         now = time.time() if now is None else now
         a = getattr(self.host, "agent", None)
+        if (waiting := self.__dict__.get("_waiting")) is not None and not waiting.done():
+            return None                     # a busy disk still holds this notice's record: it has not been handed over yet
         if (self.inflight is not None and self.inflight.state == "pending" and a is not None
                 and a.status == "idle" and a.q.empty() and getattr(a, "cur_send", None) is None):
             self.inflight.state = "failed"  # adapter returned before a native write: keep evidence and retry
@@ -629,13 +643,35 @@ class Notifier:
             if value.get("kind") != "stall":
                 value["notice_attempted"] = True
         self.last_sent = now
-        self.save()       # record potentially exposed instructions before the adapter can run
+        saved = self.save()       # record potentially exposed instructions before the adapter can run
         self.inflight = send
-        self.host.agent.submit(send)
+        if saved.done():
+            self.host.agent.submit(send)
+        else:
+            self._waiting = asyncio.ensure_future(self._submit_saved(saved, send))
         if any(relay_failure(v) for _, v in batch):
             self._relay_notice_at = now
         self.host.st.log("background_done_queued", count=len(batch), id=send.turn)
         return send
+
+
+    async def _submit_saved(self, saved, send):
+        """The disk is busy: the notice goes to the Agent once its record is there. A failed one is sent by a later tick."""
+        try:
+            await asyncio.wrap_future(saved)
+        except OSError:
+            self.host.st.log("background_done_unsaved", id=send.turn)
+            if send.state == "pending":
+                if callable(dropped := getattr(self.host, "queue_dropped", None)):
+                    dropped(send)
+                else:
+                    send.state = "cancelled"
+            for key in send.background_done_ids:
+                if key in self.pending:
+                    self.pending[key].pop("notice_attempted", None)
+            return
+        if send.state == "pending":
+            self.host.agent.submit(send)
 
 
 def _grantable(host, chain):
@@ -805,39 +841,6 @@ def chain_turn(agent) -> dict | None:
     from .busy_launch import CHAIN_TTL
     at = ch.get("at")
     return ch if isinstance(at, (int, float)) and 0 <= time.time() - at <= CHAIN_TTL else None
-
-
-_SUFFIX = (".md", ".txt", ".json", ".log", ".csv")
-
-
-OWN_MAX = 1 << 20
-
-
-def own_clean(path, workdir) -> bool:
-    import hashlib, os, stat as _stat
-    from pathlib import Path
-    from .media import _hash_and_scan
-    from .peer_guard import SecretIndex
-    fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        for part in Path(path).parts[1:-1]:
-            nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
-            os.close(fd)
-            fd = nxt
-        f = os.open(Path(path).name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
-        with os.fdopen(f, "rb") as stream:
-            st = os.fstat(stream.fileno())
-            if not _stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_uid != os.getuid() or st.st_size > OWN_MAX:
-                return False
-            sha, secret = _hash_and_scan(stream.fileno(), st.st_size, True, False)
-            data = stream.read(OWN_MAX + 1)
-            index = SecretIndex.build(workdir=os.path.realpath(workdir)).require_complete()
-            return not (secret or hashlib.sha256(data).hexdigest() != sha
-                        or index.hits(data.decode("utf-8", "replace")))
-    except Exception:  # noqa: BLE001 — media.Gone (changed while read), OSError …: cannot tell → the card
-        return False
-    finally:
-        os.close(fd)
 
 
 RETRY = ("后台任务已结束。这次通知没有权限读取报告。你可以另发一条消息查看结果。\n\n[看结果](reply:看结果)",

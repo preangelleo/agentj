@@ -4,6 +4,7 @@ Developer reference: documentation/notes/P0263-HOST-REFERENCE.md#friends.
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import copy
 import datetime as _dt
@@ -13,8 +14,10 @@ import math
 import os
 import pathlib
 import re
+import threading
 import time
 
+from . import diskq
 from .state import _write_private
 
 DAY = 86400
@@ -71,8 +74,45 @@ def norm_id(ref: str) -> str:
     return s.translate(str.maketrans("ILO", "110"))
 
 
+def _text(data: bytes | None) -> str:
+    """As a text file reads: universal newlines, bad bytes replaced."""
+    return (data or b"").decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+
+
 def _int(v) -> int:
     return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
+
+
+class _Mem:
+    """One peer folder of this process, shared by every FriendStore on it: what the disk does not have yet."""
+
+    def __init__(self):
+        self.lk = threading.RLock()             # `FriendStore.lock`; never held while the disk works
+        self.small = threading.Lock()           # `pending`
+        self.pending: dict[pathlib.Path, list] = {}     # path → [the bytes it replaces, the new bytes]; None = no file
+        self.seen: dict[pathlib.Path, bytes | None] = {}        # read under the lock held now
+        self.jobs: list = []
+        self.depth, self.owner = 0, None
+        self.direct = self.looped = False
+
+
+_MEM: dict[str, _Mem] = {}
+
+
+def _merged(base: bytes | None, ours: bytes | None, theirs: bytes | None) -> bytes | None:
+    """Another process wrote the file while our version waited for the disk: its entries stay unless we changed them too."""
+    try:
+        old, new, now = (json.loads(x or b"{}") for x in (base, ours, theirs))
+    except ValueError:
+        return ours
+    if ours is None or not all(isinstance(x, dict) for x in (old, new, now)):
+        return ours
+    for k in old.keys() | new.keys():
+        if k not in new:
+            now.pop(k, None)
+        elif k not in old or old[k] != new[k]:
+            now[k] = new[k]
+    return json.dumps(now, ensure_ascii=False, separators=(",", ":")).encode()
 
 
 class FriendStore:
@@ -93,9 +133,38 @@ class FriendStore:
         os.chmod(self.dir, 0o700)
         (self.dir / "hist").mkdir(mode=0o700, exist_ok=True)
 
+    # vr-cloud-send-fast-1224: serve's loop never waits for these files. Once a loop used the store, what this process wrote
+    # stays in `_Mem` until the disk has it: `lock` is then a lock in memory, `_bytes` reads the newest version, and every
+    # write is a job in order (diskq.later) that takes the flock itself and keeps what another process changed meanwhile.
+    # A process without a loop (the CLI) works on the files under the flock, as ever.
+    @property
+    def _mem(self) -> "_Mem":
+        return _MEM.setdefault(str(self.dir), _Mem())
+
     @contextlib.contextmanager
     def lock(self):
-        """Exclusive across threads and processes (one flock per open file description)."""
+        """Exclusive across threads and processes."""
+        mem, jobs = self._mem, []
+        mem.looped = mem.looped or diskq.on_loop()
+        with mem.lk:
+            outer, mem.depth = not mem.depth, mem.depth + 1
+            if outer:
+                mem.direct, mem.owner = not mem.looped, threading.get_ident()
+            try:
+                with self._flock() if outer and mem.direct else contextlib.nullcontext():
+                    yield
+            finally:
+                mem.depth -= 1
+                if outer:
+                    mem.seen.clear()
+                    mem.direct, mem.owner, jobs, mem.jobs = False, None, mem.jobs, []
+        if not diskq.on_loop():
+            for fut in jobs:                    # not under the lock: the loop may want it
+                fut.result()
+
+    @contextlib.contextmanager
+    def _flock(self):
+        """One flock per open file description: exclusive across threads and processes. Never on serve's loop."""
         self._ensure()
         fd = os.open(self._p("peer.lock"), os.O_RDWR | os.O_CREAT, 0o600)
         try:
@@ -104,16 +173,105 @@ class FriendStore:
         finally:
             os.close(fd)
 
+    def _bytes(self, path: pathlib.Path) -> bytes | None:
+        """The file's newest version, or None when there is none."""
+        mem = self._mem
+        with mem.small:
+            entry = mem.pending.get(path)
+        if entry is not None:
+            data = entry[1]
+        else:
+            try:
+                data = path.read_bytes()
+            except FileNotFoundError:
+                data = None
+        if mem.owner == threading.get_ident():
+            mem.seen[path] = data
+        return data
+
+    def has(self, name: str) -> bool:
+        return self._bytes(self._p(name)) is not None
+
+    def _put(self, path: pathlib.Path, data: bytes | None) -> None:
+        """Under `lock`: replace the file (None: delete it)."""
+        mem = self._mem
+        if mem.owner != threading.get_ident():
+            with self.lock():
+                return self._put(path, data)
+        if mem.direct:
+            return self._store(path, data)
+        base = mem.seen[path] if path in mem.seen else self._bytes(path)
+        with mem.small:
+            old = mem.pending.get(path)
+            entry = mem.pending[path] = [old[0] if old else base, data]
+        try:
+            mem.jobs.append(diskq.later(self._lane, lambda: self._land(path), wait=diskq.on_loop()))
+        except OSError:                         # known at once: as a failed direct write, nothing changed
+            with mem.small:
+                if mem.pending.get(path) is entry:
+                    del mem.pending[path]
+                    if old:
+                        mem.pending[path] = old
+            raise
+        mem.seen[path] = data
+
+    @property
+    def _lane(self) -> str:
+        return f"peer:{self.dir}"
+
+    def _store(self, path: pathlib.Path, data: bytes | None) -> None:
+        if data is None:
+            path.unlink(missing_ok=True)
+        else:
+            self._ensure()
+            for folder in reversed(path.relative_to(self.dir).parents[:-1]):     # friends/<id>/
+                (self.dir / folder).mkdir(mode=0o700, exist_ok=True)
+                os.chmod(self.dir / folder, 0o700)
+            _write_private(path, data)
+
+    def _land(self, path: pathlib.Path) -> None:
+        mem = self._mem
+        with mem.small:
+            entry = mem.pending.get(path)
+            base, data = entry or (None, None)
+        if entry is None:
+            return                              # a job before this one wrote it
+        with self._flock():
+            try:
+                theirs = path.read_bytes()
+            except FileNotFoundError:
+                theirs = None
+            if theirs != base:
+                data = _merged(base, data, theirs)
+            self._store(path, data)
+        with mem.small:
+            now = mem.pending.get(path)
+            if now is entry:
+                del mem.pending[path]
+            elif now is not None:
+                now[0] = entry[1]               # what the newer version was made from; a change merged in above is still theirs
+
+    async def settled(self) -> bool:
+        """Every change made so far is on the disk. False: it could not be put there (tried again by the next call)."""
+        mem = self._mem
+        for _ in range(5):
+            with mem.small:
+                paths = list(mem.pending)
+            if not paths:
+                return True
+            jobs = [diskq.later(self._lane, lambda p=p: self._land(p), wait=False) for p in paths]
+            await asyncio.gather(*map(asyncio.wrap_future, jobs), return_exceptions=True)
+        return not mem.pending
+
     def _read(self, name: str, default):
         try:
-            d = json.loads(self._p(name).read_text())
-        except (FileNotFoundError, ValueError, UnicodeDecodeError):
+            d = json.loads((self._bytes(self._p(name)) or b"").decode())
+        except ValueError:                      # none, or damaged
             return copy.deepcopy(default)
         return d if isinstance(d, type(default)) else copy.deepcopy(default)
 
     def _write(self, name: str, data) -> None:
-        self._ensure()
-        _write_private(self._p(name), json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode())
+        self._put(self._p(name), json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode())
 
     @contextlib.contextmanager
     def _edit(self, name: str, default):
@@ -235,12 +393,11 @@ class FriendStore:
             ss = self._read("sessions.json", {})
             if ss.pop(friend_id, None) is not None:
                 self._write("sessions.json", ss)
+            for path in (self._hist_path(friend_id), self._ctx_path(friend_id)):
+                with contextlib.suppress(OSError):
+                    self._put(path, None)
         with contextlib.suppress(OSError):
-            self._hist_path(friend_id).unlink()
-        with contextlib.suppress(OSError):
-            self._ctx_path(friend_id).unlink()
-        with contextlib.suppress(OSError):
-            self._ctx_path(friend_id).parent.rmdir()
+            diskq.later(self._lane, self._ctx_path(friend_id).parent.rmdir)
         return had
 
     def block(self, friend_id: str, mbox: str | None = None, now: float | None = None) -> bool:
@@ -647,11 +804,8 @@ class FriendStore:
                "s": str(item.get("s") or ""), "auto": bool(item.get("auto"))}
         line = json.dumps(rec, ensure_ascii=False, separators=(",", ":"))
         with self.lock():
-            fd = os.open(self._hist_path(friend_id), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-            try:
-                os.write(fd, (line + "\n").encode())
-            finally:
-                os.close(fd)
+            path = self._hist_path(friend_id)
+            self._put(path, (self._bytes(path) or b"") + (line + "\n").encode())
             if rec["dir"] == "in":
                 fr = self._read("friends.json", {})
                 if friend_id in fr:
@@ -660,7 +814,7 @@ class FriendStore:
 
     def _hist_all(self, friend_id: str) -> list:
         try:
-            lines = self._hist_path(friend_id).read_text(encoding="utf-8", errors="replace").splitlines()
+            lines = (self._bytes(self._hist_path(friend_id)) or b"").decode("utf-8", "replace").splitlines()
         except OSError:
             return []
         out = []
@@ -685,7 +839,7 @@ class FriendStore:
                     d["s"], hit = s, True
             if hit:
                 body = "".join(json.dumps(d, ensure_ascii=False, separators=(",", ":")) + "\n" for d in items)
-                _write_private(self._hist_path(friend_id), body.encode())
+                self._put(self._hist_path(friend_id), body.encode())
         return hit
 
     def hist_page(self, friend_id: str, before=None, n: int = 50) -> tuple[list, bool]:
@@ -700,7 +854,7 @@ class FriendStore:
     # ------------------------------------------------------------ profile
     def profile_text(self) -> str:
         try:
-            return self._p("profile.md").read_text(encoding="utf-8", errors="replace")[:MAX_PROFILE]
+            return _text(self._bytes(self._p("profile.md")))[:MAX_PROFILE]
         except OSError:
             return ""
 
@@ -708,7 +862,7 @@ class FriendStore:
         if not isinstance(text, str) or len(text) > MAX_PROFILE:
             return "too_long"
         with self.lock():
-            _write_private(self._p("profile.md"), text.encode())
+            self._put(self._p("profile.md"), text.encode())
         return None
 
     def _ctx_path(self, friend_id: str) -> pathlib.Path:
@@ -718,7 +872,7 @@ class FriendStore:
     def context_text(self, friend_id: str) -> str:
         """The owner's extra context for this friend ("" when none). Read on every peer-session turn."""
         try:
-            return self._ctx_path(friend_id).read_text(encoding="utf-8", errors="replace")[:MAX_CONTEXT]
+            return _text(self._bytes(self._ctx_path(friend_id)))[:MAX_CONTEXT]
         except OSError:
             return ""
 
@@ -734,7 +888,7 @@ class FriendStore:
             path = self._ctx_path(friend_id)
             if append:
                 try:
-                    old = path.read_text(encoding="utf-8", errors="replace")
+                    old = _text(self._bytes(path))
                 except OSError:
                     old = ""
                 text = (old.rstrip("\n") + "\n" + text) if old.strip() and text.strip() else (text if text.strip() else old)
@@ -744,13 +898,9 @@ class FriendStore:
             if credential_shape(text):return "contains_secret"
             if not text.strip():
                 with contextlib.suppress(OSError):
-                    path.unlink()
+                    self._put(path, None)
                 return None
-            path.parent.parent.mkdir(mode=0o700, exist_ok=True)
-            path.parent.mkdir(mode=0o700, exist_ok=True)
-            os.chmod(path.parent.parent, 0o700)
-            os.chmod(path.parent, 0o700)
-            _write_private(path, text.encode())
+            self._put(path, text.encode())
         return None
 
     # ------------------------------------------------------------ the phone's list (§17.7 fr_list_res; `me` by the caller)

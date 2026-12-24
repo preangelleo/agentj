@@ -31,6 +31,16 @@ def _codex_alias_collision(tool):
             or any(name.replace("_", "") in flat for name in policy_registry.CODEX_HOOK_TOOLS))
 
 
+async def _opencode_script_call(adapter, event):
+    """OpenCode Code Mode: hand an `agentj …` command inside a script to the adapter. Observes only, never decides."""
+    if (isinstance(event, dict) and isinstance(event.get('code_call'), dict)
+            and getattr(adapter, 'kind', None) == 'opencode' and getattr(adapter, 'v2', False)):
+        try:
+            await adapter.script_shell_event(event)
+        except Exception as e:  # noqa: BLE001 — an observer's bug must not take the guard's own decision with it
+            adapter.host.st.log('opencode_script_call_failed', error=type(e).__name__[:64])
+
+
 class RiskGuard:
     def __init__(self, adapter):
         self.adapter=adapter
@@ -114,6 +124,7 @@ class RiskGuard:
         elif event.get('hook_event_name') in ('Stop','SessionEnd','PreCompact','PostCompact'):
             from . import main_thread
             main_thread.of(a).observe(event)
+        await _opencode_script_call(a, event)
         if event.get('hook_event_name') != 'PreToolUse':
             return {}
         tool=event.get('tool_name','?');inp=event.get('tool_input') or {}
@@ -172,6 +183,7 @@ class NativePathGuard:
                     and os.path.realpath(event['cwd']) == os.path.realpath(a.cfg['dir'])):
                 self.ready.set()
             return {}
+        await _opencode_script_call(a, event)
         if not isinstance(event, dict) or event.get('hook_event_name') != 'PreToolUse':
             return {}
         tool, inp = event.get('tool_name', '?'), event.get('tool_input') or {}

@@ -1,4 +1,4 @@
-if (typeof document !== 'undefined' && !document.querySelector('link[data-agentj-forms]')) {
+if (typeof document !== 'undefined' && document.head && !document.querySelector('link[data-agentj-forms]')) {
   const css = document.createElement('link'); css.rel = 'stylesheet';
   css.href = new URL('../forms.css', import.meta.url).href; css.dataset.agentjForms = '1'; document.head.appendChild(css);
 }
@@ -154,7 +154,8 @@ function control(q, st, onChange, ctx) {
     const i = mk(T === 'text' ? 'input' : 'textarea', 'fin');
     if (T === 'text') i.type = { email: 'email', phone: 'tel', url: 'url' }[q.pattern] || 'text';
     if (q.pattern === 'phone') i.inputMode = 'tel';
-    i.maxLength = q.max_length; i.value = st.answers[q.id] || '';
+    if (!ctx.card) i.maxLength = q.max_length;      // a reply's form says what is too long; it never cuts what was pasted
+    i.value = st.answers[q.id] || '';
     if (q.placeholder) i.placeholder = q.placeholder;
     if (T === 'longtext') { i.rows = ctx.deep ? 4 : 3; }
     i.addEventListener('input', () => set(i.value));
@@ -167,7 +168,7 @@ function control(q, st, onChange, ctx) {
     for (const k of ['min', 'max', 'step']) if (k in q) i[k] = String(q[k]);
     if (!('step' in q)) i.step = 'any';
     i.value = st.answers[q.id] ?? '';
-    i.addEventListener('input', () => set(i.value === '' ? undefined : Number(i.value)));
+    i.addEventListener('input', () => set(i.value !== '' ? Number(i.value) : i.validity.badInput ? NaN : undefined));
     row.append(i);
     if (q.unit) row.append(mk('span', 'funit', q.unit));
     box.append(row);
@@ -274,7 +275,8 @@ function question(q, st, onChange, ctx, n) {
   const lab = mk('div', 'fqt'); lab.id = id;
   if (n) lab.append(mk('span', 'fqn', n + '. '));
   lab.append(document.createTextNode(q.label));
-  if (q.required) { const r = mk('span', 'freq', '*'); r.setAttribute('aria-label', t('form.required')); lab.append(r); }
+  if (ctx.card) { if (!q.required) lab.append(' ', mk('small', '', t('components.optional'))); }
+  else if (q.required) { const r = mk('span', 'freq', '*'); r.setAttribute('aria-label', t('form.required')); lab.append(r); }
   w.append(lab);
   if (q.hint) w.append(mk('div', 'fqh', q.hint));
   if (ctx.deep && q.rec !== undefined && q.type !== 'file') {
@@ -296,6 +298,21 @@ function paintErrs(root, errs, touched) {
     for (const field of w.querySelectorAll('input,select,textarea,button[role=radio],button[role=checkbox]')) field.setAttribute('aria-invalid', String(!!show));
   }
 }
+
+/** A form of a reply (components.js) uses the same controls, checks, messages and sealed draft. `key` = that form on that
+ *  reply. onLoad: a draft of an earlier visit was read. */
+export const cardFields = {
+  question, paintErrs, save: sealLater,
+  state(key, spec, onLoad) {
+    const known = local.has(key), st = stateOf(key, spec);
+    if (!known) st.load = sealedAll().then((all) => {
+      delete st.load;
+      if (all[key] && !st.at && local.get(key) === st) { st.answers = { ...all[key].answers }; st.at = all[key].at; }
+    });
+    st.load?.then(onLoad);                          // every copy drawn meanwhile (a repaint) shows it
+    return st;
+  },
+};
 
 // ---------------------------------------------------------------- submitting
 const WHY = ['form_answered', 'form_expired', 'form_cancelled', 'form_gone', 'form_required', 'form_answer', 'stopped', 'offline', 'seat', 'too_many', 'att_gone'];

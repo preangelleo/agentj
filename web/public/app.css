@@ -513,11 +513,11 @@ main::-webkit-scrollbar{display:none}
 /* the 44 px target reaches 4 px past the 36 px disc on each side: -4 px puts the disc's edge on the inset */
 
 /* the copy button left the header; the header keeps speaker + time */
-.rm main{padding-bottom:12px}
+.rm main{padding-bottom:calc(12px + var(--aj-reply-reach,0px));margin-bottom:calc(-1*var(--aj-reply-reach,0px))}   /* --aj-reply-reach: .takes-none below */
 /* Long text fades into the card over its last 28 px — only while there is more below
    (paintMore), so "keep scrolling" shows without drawing a scrollbar. */
-.rm.more main{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 28px),transparent);
-              mask-image:linear-gradient(to bottom,#000 calc(100% - 28px),transparent)}
+.rm.more main{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 28px - var(--aj-reply-reach,0px)),transparent calc(100% - var(--aj-reply-reach,0px)));
+              mask-image:linear-gradient(to bottom,#000 calc(100% - 28px - var(--aj-reply-reach,0px)),transparent calc(100% - var(--aj-reply-reach,0px)))}
 /* ---- the full-screen reader (ADR-049) ------------------------------------------
    Double tap the reply card or the 📖 in its bar: the same reply, alone on the whole
    screen, in its own type size. The card never double-tap-zooms (manipulation keeps
@@ -3934,9 +3934,9 @@ html[data-standalone="1"] #main{overscroll-behavior-y:none}
 .reply-component h3{margin:0 0 .7em;font-size:1em}.reply-component svg{display:block;width:100%;min-width:300px;height:auto;font-family:inherit}
 .reply-component label{display:block;margin:.7em 0}.reply-component input,.reply-component select{display:block;box-sizing:border-box;max-width:100%;width:100%;min-height:56px;font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:8px;padding:.5em}
 .reply-component input[type=checkbox]{width:56px}.reply-component button{font:inherit;min-height:56px;margin:.3em;padding:.5em 1em;border:1px solid transparent;border-radius:8px;color:var(--c-noir);background:var(--c-lotion)}
-/* Reply-only controls: same Noir/Lotion action token as reply:; form remains draft-only. */
-.words .reply-component :is(.rc-draft,.rc-confirm){font:700 .92em/1.3 var(--font-body);min-height:56px;max-width:100%;margin:var(--sp-2) var(--space-control) var(--sp-2) 0;padding:.5em 20px;border:0;border-radius:8px;color:var(--lotion);background:var(--noir);cursor:pointer;overflow-wrap:anywhere;touch-action:manipulation}
-.words .reply-component :is(.rc-draft,.rc-confirm):active{background:var(--sooty)}
+/* Reply-only controls: same Noir/Lotion action token as reply:. */
+.words .reply-component .rc-confirm{font:700 .92em/1.3 var(--font-body);min-height:56px;max-width:100%;margin:var(--sp-2) var(--space-control) var(--sp-2) 0;padding:.5em 20px;border:0;border-radius:8px;color:var(--lotion);background:var(--noir);cursor:pointer;overflow-wrap:anywhere;touch-action:manipulation}
+.words .reply-component .rc-confirm:active{background:var(--sooty)}
 .words .reply-component .rc-confirm{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .reply-component :disabled{opacity:.55}.reply-component .rc-note{font-size:.85em;opacity:.8}
 .reply-component .rc-question{border:0;margin:0 0 .7em;padding:0;min-inline-size:0}
@@ -3950,6 +3950,27 @@ html[data-standalone="1"] #main{overscroll-behavior-y:none}
 .reply-component .rc-option:has(input:disabled){opacity:.7}
 .reply-component .rc-submit{min-height:48px;min-width:7.5em;margin:.2em 0 .5em;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:8px;padding:.35em 1em;background:var(--c-noir);color:var(--c-lotion);font:600 .95em var(--font-body)}
 .reply-component .rc-choose-status{margin:0}.reply-component .rc-choose-status:empty{display:none}
+/* A form: the fields of forms.css, laid out as in the approved design; two columns when there is room. */
+.reply-component [hidden]{display:none!important}
+.reply-component.rc-form{overflow:visible}
+.reply-component.rc-form .rc-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin-bottom:16px}
+.reply-component.rc-form .rc-fields .fq{margin:0}
+.reply-component.rc-form .fqt{font-weight:600}.reply-component.rc-form .fqt small{font-weight:400;font-size:.87em;opacity:.8}
+.reply-component.rc-form .rc-question legend{padding:0;margin-bottom:8px}
+.reply-component.rc-form .fin{width:100%;min-height:48px;padding:10px 12px;border:1px solid color-mix(in srgb,currentColor 45%,transparent);border-radius:8px;background:color-mix(in srgb,currentColor 5%,transparent)}
+.reply-component.rc-form textarea.fin{display:block;resize:none}
+.reply-component.rc-form .fnum .fin:has(+.funit){max-width:11em}
+.reply-component.rc-form .bad .fin{border:2px solid currentColor}
+.reply-component.rc-form .ferr{color:inherit;font-weight:600}
+.reply-component.rc-form .rc-submit{margin:0;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.reply-component.rc-form .rc-choose-status{margin-top:8px}
+.reply-component.rc-form .rc-choose-status.rc-done{margin-top:0;font-weight:700;font-size:1em;opacity:1}
+.reply-component.rc-form .rc-said{display:flex;flex-direction:column;gap:2px;margin:0 0 12px}
+.reply-component.rc-form .rc-said>div{display:flex;gap:8px;min-width:0}
+.reply-component.rc-form .rc-said dt{flex:none;max-width:45%;opacity:.72;overflow-wrap:anywhere}
+.reply-component.rc-form .rc-said dd{margin:0;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.words .rc-plain{white-space:pre-line}
+@media (min-width:700px){.reply-component.rc-form .rc-fields{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.reply-component.rc-form .rc-fields>:is(fieldset,[data-type=longtext]){grid-column:1/-1}}
 .reply-component .rc-steps{list-style:none;margin:.4em 0;padding:0}
 .reply-component .rc-step{position:relative;padding:0 0 .6em 1.5em}
 .reply-component .rc-step::before{content:"";position:absolute;inset-inline-start:.16em;top:.43em;width:.55em;height:.55em;box-sizing:border-box;border:1px solid currentColor;border-radius:50%}
@@ -3959,6 +3980,11 @@ html[data-standalone="1"] #main{overscroll-behavior-y:none}
 .reply-component .rc-step:is([data-status="waiting"],[data-status="failed"])::before{background:var(--peachy-feeling);border-color:var(--peachy-feeling)}
 .reply-component .rc-step:is([data-status="waiting"],[data-status="failed"]) small{color:var(--peachy-feeling);font-weight:700;opacity:1}
 .reply-component .rc-step-note{font-weight:400;font-size:.87em;opacity:.82}
+/* vr-cloud-progress-card-1223: a job's progress card (data-task) in the background list, as wide as the dialog. */
+.reply-component[data-task]{width:100%;box-sizing:border-box;text-align:start;overflow-wrap:anywhere}
+.reply-component[data-task] h3 small{font-weight:400;font-size:.87em;opacity:.8;margin-inline-start:.3em}
+.reply-component[data-task] .rc-step-note a{color:inherit}
+@media(min-width:601px){.reply-component[data-task] .rc-step-note{display:inline;margin-inline-start:.6em}}
 
 
 /* P440 / #209 #211: two notice placements. Internal cards share the reply text's inset.
@@ -3985,6 +4011,10 @@ html[data-standalone="1"] #main{overscroll-behavior-y:none}
 .reply-notices>.grant-bar{position:var(--aj-recovery-layout-position,relative);inset:var(--aj-recovery-layout-inset,auto);transform:var(--aj-recovery-layout-transform,none);width:var(--aj-recovery-layout-width,100%);max-width:var(--aj-recovery-layout-max-width,100%);box-sizing:var(--aj-recovery-layout-box-sizing,border-box);flex-shrink:var(--aj-recovery-layout-flex-shrink,0);margin:var(--aj-recovery-layout-margin,0);border-block:var(--aj-recovery-layout-border-block,0);border-right:var(--aj-recovery-layout-border-right,0);border-radius:var(--aj-recovery-layout-border-radius,var(--dlg-radius-rect));background:var(--aj-recovery-layout-background,var(--dlg-bg));color:var(--aj-recovery-layout-color,var(--dlg-fg));color-scheme:var(--aj-recovery-layout-color-scheme,dark);}
 
 .reply-notices .toast.rect{z-index:auto;pointer-events:auto}
+/* vr-0334 (#80): a receipt without a button lets the finger through to the text, which reaches down behind it (ui.js reachBehind) */
+.reply-notices.takes-none{position:relative;pointer-events:none}
+.reply-notices.takes-none>:not(.toast){pointer-events:auto}
+.reply-notices.takes-none>.toast.rect{pointer-events:none}
 .reply-notices .setup-banner__open,.reply-notices .setup-banner__x{color:var(--dlg-fg)}
 .reply-notices .rsbanner__go{color:var(--btn-strong-ink)}
 .reply-notices .elev-run-out{max-height:min(22vh,200px)}
@@ -4018,7 +4048,7 @@ body[data-view="chat"] .reply-notices .share-notice{margin:0}
 /* P461: long A notices retain the centre, Noir/Lotion, accent and original lifetime. */
 .toast.square{width:min(340px,calc(100vw - 40px));height:auto;min-height:156px;max-height:calc(100dvh - 80px);
   aspect-ratio:auto;border-radius:24px;padding:24px;overflow:auto;pointer-events:none}
-.toast.square.glance.on,.toast.square.aj-notice-command.on{pointer-events:auto}
+.toast.square.aj-notice-command.on{pointer-events:auto}
 
 .toast.square.on:where([data-aj-owner="aj-notice"]){pointer-events:var(--aj-notice-square-pointer-events,auto)}
 .toast.square .nt-text{flex:0 1 auto;width:100%;min-height:0}
@@ -4358,6 +4388,7 @@ body[data-ontop="1"] #toast[data-preview-failure="1"]{z-index:calc(var(--z-confi
   width:min(calc(100% - 32px),560px);max-height:var(--aj-notice-max-height,calc(100dvh - 32px));overflow:auto;
   margin:0;z-index:calc(var(--z-confirm) + var(--ontop-n,0) + 60);transform:translate(-50%,-50%) scale(.96)}
 .toast.rect.over-dlg.on{transform:translate(-50%,-50%)}
+.toast.rect.over-dlg.on:not(.act,.closable,.aj-notice-command){pointer-events:var(--aj-notice-square-pointer-events,auto)}
 .toast:is(.circle,.square,.mail-saved){top:var(--aj-notice-center-y,50%);bottom:auto;
   max-height:var(--aj-notice-max-height,calc(100dvh - 32px));overflow:auto}
 .toast.square{min-height:min(156px,var(--aj-notice-max-height,156px))}

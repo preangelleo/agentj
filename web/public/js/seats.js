@@ -46,6 +46,10 @@ function readList() {
 }
 function writeList(list) { try { S.root && S.root.setItem(LIST_KEY, JSON.stringify(list.slice(0, MAX))); } catch { /* blocked: the list is only a convenience */ } }
 export const knownSeats = () => readList();
+/** This browser has a seat, or a pairing / install id of the root page: records exist, whatever this page's own markers say. */
+export function usedBefore() {
+  try { return readList().length > 0 || !!(S.root && (S.root.getItem('aj.paired') || S.root.getItem('aj.iid'))); } catch { return false; }
+}
 /** This seat's page is paired and ready (name = the Agent's display name): it goes to the top of the list. */
 export function remember(id, name) {
   if (!SEAT_RE.test(id)) return;
@@ -61,6 +65,8 @@ export function forgetSeat(id) { writeList(readList().filter((e) => e.s !== id))
 // deleted yet (the next load tries again). At the end: '!' = the root page has no copy of it; '?' = none any more, only an open root
 // tab may still remember it. '3…' = a '2…' the root page has connected
 // this seat again after: only this page's own old records are still to go, then the root page's pairing may be taken over.
+// The root page's own mark works the same way for a copy a seat's page has taken over or is taking over: it is the only trace of a
+// finished unpair there.
 // Only a new pairing (or the owner moving the root page's pairing here) takes it away.
 const UNPAIRED_KEY = 'aj.unpaired';
 const unpairedSeen = new Map();           // storage blocked: at least this page remembers
@@ -90,7 +96,7 @@ const OLD_KEY = 'aj.oldpair@';
 export function oldMarks(id) { try { return (S.root.getItem(OLD_KEY + id) || '').split(' ').filter(Boolean); } catch { return []; } }
 export function pairedAnew(id = SEAT) {
   const v = unpaired(id);
-  if (id && /^[12]\../.test(v) && !v.endsWith('!')) {
+  if (/^[12]\../.test(v) && !v.endsWith('!')) {
     try { S.root.setItem(OLD_KEY + id, [...oldMarks(id).filter((x) => x.slice(1) !== v.slice(1)), v].slice(-4).join(' ')); } catch { /* blocked */ }
   }
   setUnpaired('', id);

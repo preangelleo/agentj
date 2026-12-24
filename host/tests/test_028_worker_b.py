@@ -57,18 +57,6 @@ class Events(unittest.TestCase):
 
 
 class Prewake(unittest.TestCase):
-    def test_large_context_unknown_window_and_explicit_cost(self):
-        from agentj.heartbeat import Heartbeat
-        host = SimpleNamespace(meter_state={'ctx': {'used': 120000}}, preferences={})
-        beat = Heartbeat.__new__(Heartbeat); beat.host = host
-        self.assertIsNone(beat.prewake_guard())  # #449 latest: context/cost never pause heartbeats
-        host.meter_state = {'ctx': {'used': 600, 'max': 1000}}
-        self.assertIsNone(beat.prewake_guard())  # #449 latest: context/cost never pause heartbeats
-        host.meter_state = {'ctx': {'used': 10, 'max': 1000}, 'cost_profile': 'high'}
-        self.assertIsNone(beat.prewake_guard())  # #449 latest: context/cost never pause heartbeats
-        host.meter_state = {'model': 'gpt-6', 'ctx': {'used': 10, 'max': 1000}}
-        self.assertIsNone(beat.prewake_guard())  # a model name is not pricing evidence
-
     def test_goal_reasons(self):
         from agentj.goal import refusal_result
         for raw, want in [('group_source','source_denied'), ('device','owner_declined'),
@@ -259,17 +247,6 @@ class GoalFlow(unittest.TestCase):
             with patch.object(application_ingress, 'allowed', return_value=True):
                 asyncio.run(exercise())
 
-    def test_absolute_context_and_known_cost_without_price_guessing(self):
-        from agentj.heartbeat import Heartbeat
-        beat = Heartbeat.__new__(Heartbeat)
-        beat.host = SimpleNamespace(meter_state={'ctx':{'used':100000}}, preferences={})
-        self.assertIsNone(beat.prewake_guard())  # #449 latest: context/cost never pause heartbeats
-        beat.host.meter_state = {'model':'claude-opus-5-5'}
-        self.assertIsNone(beat.prewake_guard())  # #449 latest: context/cost never pause heartbeats
-        beat.host.meter_state = {'model':'unknown-provider/claude-opus-5-5'}
-        self.assertIsNone(beat.prewake_guard())
-        beat.host.meter_state = {'cost_profile':'high'}
-        self.assertIsNone(beat.prewake_guard())  # #449 latest: context/cost never pause heartbeats
 
 
 class QueuedBinding(unittest.TestCase):

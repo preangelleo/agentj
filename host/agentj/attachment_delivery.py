@@ -1,5 +1,6 @@
 """One bounded follow-up for failed attachments on a completed owner phone page."""
 import asyncio
+import copy
 import json
 import os
 import secrets
@@ -67,20 +68,74 @@ def capture(host, row, tid):
     row['session'] = host.st.agent_session(row['agent'].kind) if row['agent'] is not None else None
 
 
-def live(host, row):
+def refusal(host, row, page=None):
+    """→ a fixed word for the log, or None. The Agent's current folder is no condition. The working root is."""
     from .privacy_host import _feedback_pairing_live
     agent = row.get('agent')
     sender = row.get('sender')
+    if page and host.hist.get(page['id']) is not page:
+        return 'page_gone'
     if isinstance(sender, Retry):
-        if not live(host, sender.binding) or host.hist.get(sender.origin['id']) is not sender.origin:
-            return False
+        if why := refusal(host, sender.binding, sender.origin):
+            return why
     elif sender and not _feedback_pairing_live(host, sender):
-        return False
-    return (agent is not None and host.agent is agent and not host.stopped()
-            and host.st is row['state'] and host.hist is row['history'] and host.private_files.stop_epoch() == row['stop']
-            and host.hist.epoch == row['epoch'] and row['pairing'] == getattr(host, '_pairing_epoch', 0)
-            and host.st.agent_session(agent.kind) == row['session']
-            and host.media.workdir == row['scanner'].workdir and host.media.current() == row['scanner'].current())
+        return 'sender_unpaired'
+    if agent is None:
+        return 'not_bound'
+    if host.agent is not agent:
+        return 'agent_changed'
+    if host.st is not row['state']:
+        return 'state_changed'
+    if host.stopped() or host.private_files.stop_epoch() != row['stop']:
+        return 'stop_pressed'
+    if host.hist is not row['history'] or host.hist.epoch != row['epoch']:
+        return 'history_cleared'
+    if row['pairing'] != getattr(host, '_pairing_epoch', 0):
+        return 'pairing_changed'
+    if host.st.agent_session(agent.kind) != row['session']:
+        return 'session_changed'
+    if host.media.workdir != row['scanner'].workdir:
+        return 'workdir_changed'
+    return None
+
+
+def live(host, row):
+    return refusal(host, row) is None
+
+
+def dropped(host, tid, reason):
+    """Page number and a fixed word only, never a name or a path."""
+    host.st.log('media_page_dropped', id=tid, reason=reason)
+
+
+def owed(row, skips=()):
+    """An unsettled page owes files even when its text names none."""
+    return not row.get('handled') and (any(x.get('scope') and not x.get('download') for x in skips)     # scope: oversized
+            or getattr(row.get('turn'), 'attachment_errors', None) or isinstance(row.get('sender'), Retry))
+
+
+def settle_folder(host, row):
+    """Once, when the reply ends: use the Agent's folder now. The copy keeps the page's first working root,
+    so a changed root still refuses."""
+    if 'moved' not in row:
+        cwd = host.media.current()
+        row['moved'] = cwd != row['scanner'].current()
+        row['scanner'] = scanner = copy.copy(row['scanner'])
+        scanner.current = lambda: cwd
+
+
+def kept(row, page, items, skips):
+    """After a folder change, files the page already shows stay, within its limits."""
+    had = {x['ref']: x for x in page.get('media') or () if x.get('ref')} if row.get('moved') else {}
+    items, left = list(items), []
+    for x in skips:
+        old = had.get(x.get('ref')) if x.get('why') in ('outside', 'gone') else None
+        if (old and len(items) < media.MAX_ITEMS
+                and sum(i['bytes'] for i in items) + old['bytes'] <= media.PAGE_BYTES):
+            items.append(old)
+        else:
+            left.append(x)
+    return items, left
 
 
 class Retry(compose.Send):
@@ -105,12 +160,16 @@ class Retry(compose.Send):
         self.errors, self.page = errors, page
         self.files = files
 
+    def refused(self):
+        return (refusal(self.host, self.binding, self.origin) or refusal(self.host, self.binding, self.page)
+                or (None if self.page.get('end') == 'open' else 'page_gone'))
+
     def delivery_allowed(self):
-        return (live(self.host, self.binding) and self.host.hist.get(self.origin['id']) is self.origin
-                and self.host.hist.get(self.turn) is self.page and self.page.get('end') == 'open')
+        return self.refused() is None
 
     async def wait_ready(self):
-        if not self.delivery_allowed():
+        if why := self.refused():
+            dropped(self.host, self.origin['id'], why)
             self.state = 'cancelled'
             if self.host.hist.get(self.turn) is self.page:
                 self.host.hist_update(self.turn, end='stopped')
@@ -194,11 +253,12 @@ def lost_text(lang, error, why, name=None):
 def sent_text(lang, error, route, count, name=None):
     name = name or error['name']
     if route in ('split', 'split_inline'):
+        # The phone page shows the pieces as one row and joins them. A browser that cannot lists them, hence the second half.
         tap = route == 'split'
-        zh = '请在上一条回复里逐段点「私有下载」，' if tap else '请在上一条回复里逐段保存，'
-        en = 'Tap “Private download” on each one in the previous reply and' if tap else 'Save each one from the previous reply and'
-        return pick(lang, f'「{name}」太大，已分成 {count} 段。{zh}全部存到同一个文件夹，按编号顺序合并就是原文件（7-Zip 打开 .001 即可），也可以让 Agent 教你合并。',
-                    f'“{name}” is too large, so it was split into {count} pieces. {en} keep them all in one folder on a computer. Join them in number order to get the original (open .001 with 7-Zip), or ask the Agent how.')
+        zh = '点「私有下载」' if tap else '点下载'
+        en = 'Tap “Private download”' if tap else 'Tap download'
+        return pick(lang, f'「{name}」太大，已分成 {count} 段。请在上一条回复里{zh}，会依次取回各段并拼成原文件。如果只能逐段保存，就全部存到同一个文件夹，按编号顺序合并（7-Zip 打开 .001 即可），也可以让 Agent 教你合并。',
+                    f'“{name}” is too large, so it was split into {count} pieces. {en} in the previous reply to fetch them in turn and join them into the original. If the pieces can only be saved one by one, keep them all in one folder and join them in number order (open .001 with 7-Zip), or ask the Agent how.')
     if route == 'private':
         return pick(lang, f'「{name}」太大，请在上一条回复里点「私有下载」保存。',
                     f'“{name}” is large. Tap “Private download” in the previous reply to save it.')
@@ -277,7 +337,7 @@ async def rescue(host, row, page, ids, files, items, skips, text, *, whole=False
     from . import attachment_rescue as routes
 
     def current():
-        return live(host, row) and host.hist.get(page['id']) is page
+        return refusal(host, row, page) is None
     board = routes.Page(host, row['scanner'], page['id'], ids[0], items, skips, current, archive=not row.get('outside'))
     tried = [f.path for f in files]
     names = labels([*files, *spare], others)
@@ -305,7 +365,8 @@ async def rescue(host, row, page, ids, files, items, skips, text, *, whole=False
                 lost.append((f, 'unknown', names[i]))
         return sent, lost
     sent, lost = await asyncio.to_thread(run)
-    if not current():
+    if why := refusal(host, row, page):
+        dropped(host, page['id'], why)
         return [], []
     if sent:
         row['rescued'] = text, board.items, board.skips
@@ -331,7 +392,11 @@ async def finish(host, row, ids, page, items, skips, text=''):
 
 async def resolve(host, row, ids, page, items, skips, text):
     """Settle every oversized file of one finished page, or hand it to the Agent once. → settle's result or None."""
-    if (page.get('end') not in ('done', 'failed') or row.get('agent') is None or not live(host, row) or row.get('handled')):
+    if page.get('end') == 'open' or row.get('handled'):
+        return
+    if why := refusal(host, row) or (None if page.get('end') in ('done', 'failed') else 'stop_pressed'):
+        if owed(row, skips):
+            dropped(host, page['id'], why)
         return
     row['handled'] = True
     send = row.get('sender')

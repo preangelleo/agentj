@@ -255,8 +255,8 @@ def _heartbeat_candidates(root, items, now):
 def _brief(x: dict) -> dict:
     """An item as the CLI prints it into the Agent's conversation: every word redacted (a hand edit may hold a key)."""
     r = lambda v: privacy.redact(v) if isinstance(v, str) else v
-    c = lambda v: {k: r(w) for k, w in v.items()} if isinstance(v, dict) else v
-    return {"id": r(x["id"]), "text": r(x["text"]), "owner": x["owner"], "status": x["status"], "start": c(x["start"]), "end": c(x["end"]),
+    c = lambda v: {k: privacy.identifier(w) if k == "after" else r(w) for k, w in v.items()} if isinstance(v, dict) else v
+    return {"id": privacy.identifier(x["id"]), "text": r(x["text"]), "owner": x["owner"], "status": x["status"], "start": c(x["start"]), "end": c(x["end"]),
             "by": x["by"], "source": r(x["source"]), "note": r(x["note"]), "created": x["created"], "finished": x["finished"]}
 
 
@@ -269,7 +269,7 @@ def _show_cond(c, by_id: dict, end: bool, lang: str):
         return {"kind": "at", "at": int(t.timestamp() * 1000) if t else None, "date": bool(DATE_RE.fullmatch(c["at"])),
                 "text": cards._clean(privacy.redact(c["at"]), 40)}
     if "after" in c:
-        dep, aid = by_id.get(c["after"]), c["after"] if privacy.redact(c["after"]) == c["after"] else "?"
+        dep, aid = by_id.get(c["after"]), c["after"] if privacy.identifier(c["after"]) == c["after"] else "?"
         return {"kind": "after", "id": aid, "met": bool(dep and dep["status"] == "done"),
                 "text": cards._clean(privacy.redact(dep["text"]), 60) if dep else aid}
     return {"kind": "when", "text": cards._clean(privacy.redact(c["when"]), COND_MAX)}

@@ -97,6 +97,7 @@ def _peer(row, sid, addr):
         return None
     if text.startswith(shared_turn_origin.NATIVE_PEER_PREFIX) and text.endswith(shared_turn_origin.NATIVE_PEER_SUFFIX):
         text = text[len(shared_turn_origin.NATIVE_PEER_PREFIX):-len(shared_turn_origin.NATIVE_PEER_SUFFIX)]
+    text = re.sub(r'\A([^\n]*) msg="[0-9a-f]+">\n', r'\1>\n', text)     # claude_steer.stamp
     prefix, suffix = provenance.envelope(addr,"",provenance.system()).split("\n\n</",1)
     prefix, suffix = prefix+"\n", "\n</"+suffix
     if text.startswith(prefix) and text.endswith(suffix):

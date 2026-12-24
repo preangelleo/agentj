@@ -22,7 +22,7 @@ const TEXT_MAX = 20000;
 export function verdict(r) {
   if (r && r.ok === true) return 'sent';
   const w = r && r.why;
-  if (w === 'dup') return 'sent';
+  if (w === 'dup' || w === 'card_answered') return 'sent';   // §29.4: this form was already submitted (another phone)
   if (w === 'too_many' || w === 'att_open' || w === 'timeout') return 'later';
   if (w === 'offline' || w === 'lost') return 'stop';
   return 'drop';
@@ -45,7 +45,8 @@ function valid(e) {
   if (e.more != null && !(e.rt != null && Array.isArray(e.more) && e.more.length >= 1 && e.more.length <= 4
     && e.more.every((q) => q && Number.isInteger(q.id) && (q.excerpt == null || typeof q.excerpt === 'string')))) return false;
   if (e.att != null && !(Array.isArray(e.att) && e.att.length <= 10 && e.att.every((a) => a && typeof a.name === 'string'))) return false;
-  return !!e.text.trim() || !!(e.att && e.att.length);
+  if (e.card != null && !(Number.isInteger(e.card.turn) && typeof e.card.title === 'string' && Number.isInteger(e.card.n) && e.card.answers && typeof e.card.answers === 'object')) return false;
+  return !!e.text.trim() ||!!(e.att && e.att.length);
 }
 
 export class Outbox {
@@ -144,7 +145,7 @@ export class Outbox {
       this.cut = null;
       if (ep !== this.epoch) return 'wiped';
       const k = verdict(r);
-      if (k === 'stop') return 'stop';
+      if (k === 'stop') { this.h.changed(); return 'stop'; }
       if (k === 'later') { this.later(); return 'later'; }
       if (this.items[0] === e) this.items.shift();
       await this.persist();

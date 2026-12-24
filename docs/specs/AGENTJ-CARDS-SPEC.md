@@ -812,7 +812,7 @@ What the page reads; the host lanes own the emitting side. Unknown fields are ig
 - Terminal frames carrying `assist:true` are dropped by the page (never routed to the owner's terminal). The page never
   sends `term_*` for assist.
 - `msg_steered {mid, turn}` — `mid` = the owner message's turn id (integer) or its send id (`sid` string); the page drops it
-  from its queue, shows 「已插入当前这一轮」 on that page, never the queued notice. A history `card.steered:true` on the
+  from its queue, shows 「已插入当前这一轮」 on that page, never the queued notice. (`card.inserting`: §10.2a.) A history `card.steered:true` on the
   message's turn reads the same (survives a reload).
 - #471 card split is page-only (no wire): an open turn with a visible reply followed by an owner message (`src.k` phone ·
   telegram · wechat) → later output on a continuation page (same turn id). 「停下上一件」 on the owner's own queued page sends

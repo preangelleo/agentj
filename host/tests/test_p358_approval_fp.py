@@ -212,7 +212,7 @@ class Dumps(unittest.TestCase):
         src = pathlib.Path(danger.__file__).parent
         # 0.30.0 (230e3d150f): the main owner path no longer classifies at all (Host._classify is presentation-only) and
         # the shared Claude hook checks the explicit list with its working folder; every remaining shell classifier
-        # call passes the folder it runs in, except the remote-command checks, which have no local folder (④: asks)
+        # call passes the folder it runs in (owner_hosts' remote-command checks, the one exception, are gone)
         serve = (src / "serve.py").read_text()
         self.assertIn("    def _classify(self, tool, tool_input):", serve)
         self.assertIn("        return danger.Verdict()", serve.split("    def _classify(self, tool, tool_input):", 1)[1][:400])
@@ -227,7 +227,7 @@ class Dumps(unittest.TestCase):
                 if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "classify_shared"
                         and not any(k.arg == "cwd" for k in node.keywords) and len(node.args) < 5):
                     no_folder.append((path.name, node.lineno))
-        self.assertEqual(sorted({name for name, _ in no_folder}), ["owner_hosts.py"], no_folder)   # proof.remote / remote text
+        self.assertEqual(no_folder, [])
         self.assertTrue(os.path.isdir(self.root / "top"))
 
 

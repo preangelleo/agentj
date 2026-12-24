@@ -77,9 +77,9 @@ class Defaults(unittest.TestCase):
     def test_offline_switch_automatically_enables(self):
         with patch('agentj.names.ctl_call',return_value=None),patch('agentj.claude_auth.available',return_value=True):
             import test_working_root as root_fixture
-            root_fixture.apply_with_real_uv(self,self.st,{'agent.session_mode':'independent'})
+            root_fixture.apply_from_agent(self,self.st,{'agent.session_mode':'independent'})
             self.assertFalse(inbound.path().exists())
-            root_fixture.apply_with_real_uv(self,self.st,{'agent.session_mode':'shared'})
+            root_fixture.apply_from_agent(self,self.st,{'agent.session_mode':'shared'})
         self.assertEqual(inbound.value(),'accept')
 
 class Runtime(unittest.IsolatedAsyncioTestCase):

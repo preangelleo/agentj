@@ -22,7 +22,7 @@ import tempfile
 import uuid
 from types import MappingProxyType
 
-from . import hold, taskspec
+from . import diskq, hold, taskspec
 from .envcompat import getenv
 
 MAX_PROMPT = 100 * 1024
@@ -461,7 +461,7 @@ def read_tick(st) -> int | None:
 
 
 def write_tick(st, at: int) -> None:
-    st.write_private(tick_path(st), json.dumps({"v": 1, "at": int(at)}).encode())
+    diskq.save(tick_path(st), json.dumps({"v": 1, "at": int(at)}).encode(), write=st.write_private)   # every minute, on the loop
 
 
 def missed_runs(expr: str, tz: str, since: float, until: float, ran_key: str | None = None, cap: int = CATCHUP_MAX) -> int:

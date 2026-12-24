@@ -206,7 +206,7 @@ function renderNotice(spec, box, expired) {
     const row = mk('span', 'nt-acts');
     for (const a of acts) {
       const b = document.createElement('button'); b.setAttribute('data-aj-owner', 'aj-notice'); b.type = 'button'; b.className = 'undo'; b.textContent = a.label;
-      b.addEventListener('pointerdown', (e) => e.preventDefault());          // keep the field's focus
+      b.addEventListener('mousedown', (e) => e.preventDefault());            // keep the field's focus; on pointerdown WebKit would drop the tap's click
       b.addEventListener('click', () => { hideNotice(box); a.fn(b); });
       row.appendChild(b);
     }
@@ -219,7 +219,7 @@ function renderNotice(spec, box, expired) {
     const s = document.createElementNS(SVG, 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true');
     for (const d of ['M6.5 6.5l11 11', 'M17.5 6.5l-11 11']) { const p = document.createElementNS(SVG, 'path'); p.setAttribute('d', d); s.appendChild(p); }
     x.appendChild(s);
-    x.addEventListener('pointerdown', (e) => e.preventDefault());          // keep the field's focus
+    x.addEventListener('mousedown', (e) => e.preventDefault());            // keep the field's focus (as above)
     x.addEventListener('click', () => hideNotice(box));
     kids.push(x);
   }
@@ -277,22 +277,38 @@ function liftUnfit(box) {
   if (!box.classList.contains('on') || !box.classList.contains('rect') || box.classList.contains('over-dlg') || slotHolds(box)) return;
   document.body.appendChild(box); box.classList.add('over-dlg');
 }
-// A notice fitted around an open popup is fitted again once that popup is no longer the top layer: its place and tier were the
-// popup's, and the receipt of a saved card (P256) belongs at the centre once the password field is gone. Popups close in different
-// ways (`hidden`, body[data-sheet] for #sheet, `open` of a <dialog>, removed from the page), so this asks activeLayer(), which knows
-// them all. One observer for the page's life: opening a popup never adds another. It decides one microtask later: a popup that has
-// just opened over this one gets its aj-shared-popup class from another observer (ontop.js → cardplace.js) of the same round.
-let noticePopup = null, popupCheck = false;   // the popup the notice on screen was fitted around
+// A notice on screen is fitted again whenever the shared popup on top changes: the first one opens under it (it would cover the
+// notice), another opens over that one, or it closes — the receipt of a saved card (P256) belongs at the centre once the password
+// field is gone. Popups open and close in different ways (`hidden`, body[data-sheet] for #sheet, `open` of a <dialog>, added to or
+// removed from the page), so this asks activeLayer(), which knows them all. One observer for the page's life, idle while no notice
+// is up: opening a popup never adds another. It decides one microtask later: a popup that has just opened gets its aj-shared-popup
+// class from another observer (ontop.js → cardplace.js) of the same round.
+let noticePopup = null, noticeTier = NaN, popupCheck = false;   // the popup the notice on screen was fitted around, and its tier
+const tierOf = (popup) => popup ? Number(getComputedStyle(popup).zIndex) : NaN;
+const topPopup = () => { const top = activeLayer()?.element(); return top?.classList.contains('aj-shared-popup') ? top : null; };
+const noticeUp = () => noticeNodes().some((n) => n.classList.contains('on'));
 function followPopup() {
   popupCheck = false;
-  if (!noticePopup || activeLayer()?.element() === noticePopup) return;
-  noticePopup = null; fitNotice();
+  if (!noticeUp()) return;
+  const top = topPopup();
+  if (top === noticePopup && Object.is(tierOf(top), noticeTier)) return;   // a card shown again in the same popup moves it up
+  noticePopup = top; noticeTier = tierOf(top); fitNotice();
 }
 if (typeof document !== 'undefined' && document.body && typeof MutationObserver !== 'undefined') new MutationObserver(() => {
-  if (noticePopup && !popupCheck) { popupCheck = true; queueMicrotask(followPopup); }
+  if (!popupCheck && noticeUp()) { popupCheck = true; queueMicrotask(followPopup); }
 }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'open', 'data-sheet'] });
+/** A receipt without a button of its own (「已发送 /clear」) stands in the reply card between the text and its bar, so nothing scrolls
+ *  under it by itself. While it is up it takes no touch and #main reaches down behind it (app.css .takes-none, --aj-reply-reach): a
+ *  finger that starts on it drags the text with the browser's own scrolling. Notices with a button, a close button or a command: as before. */
+function reachBehind() {
+  const slot = el('reply-notices'), main = el('main'), box = el('toast');
+  if (!slot || !main || !box) return;
+  const on = box.parentElement === slot && box.classList.contains('on') && !['act', 'closable', 'aj-notice-command'].some((c) => box.classList.contains(c));
+  slot.classList.toggle('takes-none', on);
+  if (on) main.style.setProperty('--aj-reply-reach', slot.offsetHeight + 'px'); else main.style.removeProperty('--aj-reply-reach');
+}
 function fitNotice(box) {
-  if (!box) { for (const node of noticeNodes()) fitNotice(node); return; }
+  if (!box) { for (const node of noticeNodes()) fitNotice(node); reachBehind(); return; }
   liftUnfit(box);
   if (!box?.classList.contains('on') || !['circle', 'square', 'mail-saved', 'over-dlg'].some(c => box.classList.contains(c))) return;
   if (typeof window.innerHeight !== 'number') return;
@@ -300,9 +316,7 @@ function fitNotice(box) {
   const view = window.visualViewport, height = view?.height || window.innerHeight, offset = view?.offsetTop || 0;
   // A result is one visual step above its current popup, not above an arbitrary future tier.
   // It never becomes a modal owner: password focus, Tab, Escape and signed UV keep their existing layer.
-  const owner = activeLayer()?.element(), popup = owner?.classList.contains('aj-shared-popup') ? owner : null;
-  noticePopup = popup;
-  const z = popup ? Number(getComputedStyle(popup).zIndex) : NaN;
+  const popup = noticePopup = topPopup(), z = noticeTier = tierOf(popup);
   if (Number.isFinite(z)) {
     box.dataset.popupNotice = '1';
     if (box.style.getPropertyValue('--aj-notice-popup-z') !== String(z + 1)) box.style.setProperty('--aj-notice-popup-z', String(z + 1));
@@ -331,8 +345,9 @@ function fitNotice(box) {
   }
   box.style.setProperty('--aj-notice-center-y', `${bounds.top + offset}px`);
   box.style.setProperty('--aj-notice-max-height', `${bounds.maxHeight}px`);
-  // P461: an ordinary square never takes the tap meant for the control under it; #556: only one too long to show whole scrolls.
-  if (box.classList.contains('square')) box.style.setProperty('--aj-notice-square-pointer-events', box.scrollHeight > box.clientHeight + 1 ? 'auto' : 'none');
+  // P461: an ordinary square or centred result never takes the tap meant for the control under it; #556: only one too long to
+  // show whole scrolls (app.css leaves notices with a button of their own alone).
+  if (box.classList.contains('square') || box.classList.contains('over-dlg')) box.style.setProperty('--aj-notice-square-pointer-events', box.scrollHeight > box.clientHeight + 1 ? 'auto' : 'none');
   else box.style.removeProperty('--aj-notice-square-pointer-events');
 }
 if (typeof document !== 'undefined') {
@@ -344,7 +359,7 @@ if (typeof document !== 'undefined') {
   window.visualViewport?.addEventListener('scroll', () => fitNotice());
   if (typeof ResizeObserver !== 'undefined') {
     const watch = new ResizeObserver(() => fitNotice());
-    for (const id of ['tools', 'input']) { const n = el(id); if (n) watch.observe(n); }
+    for (const id of ['tools', 'input', 'reply-notices']) { const n = el(id); if (n) watch.observe(n); }
   }
 }
 // the glance: kind info (an upload holds its progress line by passing a long ms)

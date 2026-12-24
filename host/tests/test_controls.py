@@ -472,8 +472,8 @@ class Tasks(unittest.TestCase):
 # ------------------------------------------------------------------ the terminal side (serve not running)
 class Cli(unittest.TestCase):
     def test_a_never_paired_host_without_a_stored_root_still_takes_its_first_folder(self):
-        """The bookkeeping exception (no stored root, no pairing history) holds with the root recorded before the entry
-        is written; a failure of the record leaves config.json without the entry."""
+        """The root is recorded before the entry is written; a failure of the record leaves config.json without the
+        entry. A later folder replaces it the same way."""
         with tempfile.TemporaryDirectory() as d:
             d = pathlib.Path(d)
             work, other = d / "work", d / "other"
@@ -488,20 +488,12 @@ class Cli(unittest.TestCase):
                     with self.assertRaises(preferences.ConfigError):
                         st.set_agent_config("claude", str(work), fence=False, docker=True)
                 self.assertEqual(st.config_path.read_bytes(), before)
-                self.assertIsNone(st._pending_agent_dir)
                 st.set_agent_config("claude", str(work))
                 self.assertEqual(st.config()["agent"]["dir"], os.path.realpath(work))
                 self.assertEqual(preferences.get(preferences.effective(st), "agent.working_root"), os.path.realpath(work))
-                # a root is stored now: another folder is a security change, refused with nothing written
-                before = st.config_path.read_bytes()
-                with self.assertRaises(preferences.ConfigError):
-                    st.set_agent_config("codex", str(other))
-                self.assertEqual(st.config_path.read_bytes(), before)
-                self.assertEqual(st.agent_config()["dir"], os.path.realpath(work))
-                # the pending mark is not an authority of its own: a record for some other folder is still refused
-                st._pending_agent_dir = str(other)
-                with self.assertRaises(preferences.ConfigError):
-                    working_root.record(st, other)
+                st.set_agent_config("codex", str(other))
+                self.assertEqual(st.agent_config()["dir"], os.path.realpath(other))
+                self.assertEqual(preferences.get(preferences.effective(st), "agent.working_root"), os.path.realpath(other))
 
     def test_memory_tasks_stop_resume_activity_at_the_terminal(self):
         with tempfile.TemporaryDirectory() as d:
@@ -521,24 +513,18 @@ class Cli(unittest.TestCase):
             # P174: the default independent session needs a Claude login the service can use (placeholder, presence only)
             (d / "cfg").mkdir()
             (d / "cfg/.credentials.json").write_text("{}")
-            # 230e3d150f (0.30.0 UV list): agent.working_root is a listed security setting. A fresh host names its root
-            # once, at init; with serve not running a later change to another folder is refused and nothing is written.
+            # 1223: agent.working_root is an ordinary setting; with serve not running a later change of folder is written.
             run("init", "--relay", "ws://127.0.0.1:1", "--working-root", str(work))
             run("passphrase", "set", inp="pass-phrase-1\npass-phrase-1\n")
             run("agent", "claude", "--dir", str(work))
             elsewhere = d / "elsewhere"
             elsewhere.mkdir()
             config_json = d / "state" / "config.json"
-            before = config_json.read_bytes()
-            self.assertEqual(json.loads(before)["agent"]["dir"], os.path.realpath(work))
-            for extra in ((), ("--unfenced",), ("--allow-docker",), ("--model", "other-model")):
-                moved = run("agent", "claude", "--dir", str(elsewhere), *extra, ok=False)
-                self.assertNotEqual(moved.returncode, 0)
-                self.assertIn("security settings require a running host and fresh paired-device UV", moved.stderr)
-                self.assertIn("no offline change was written", moved.stderr)
-                # refused before any write: the raw fallback field agent.dir (what agent_config() returns when no root
-                # is stored), the fence / docker flags and every other byte of config.json are as they were
-                self.assertEqual(config_json.read_bytes(), before, extra)
+            for folder in (elsewhere, work):
+                run("agent", "claude", "--dir", str(folder))
+                self.assertEqual(json.loads(config_json.read_bytes())["agent"]["dir"], os.path.realpath(folder))
+                with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": env["XDG_CONFIG_HOME"]}):
+                    self.assertEqual(State(d / "state").agent_config()["dir"], os.path.realpath(folder))
             with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": env["XDG_CONFIG_HOME"]}):
                 self.assertEqual(State(d / "state").agent_config()["dir"], os.path.realpath(work))
                 self.assertIs(State(d / "state").agent_config()["fence"], False, "new primary host defaults to isolation off")
@@ -580,10 +566,8 @@ class ServeControls(unittest.TestCase):
         self.work.mkdir()
         self.cfg = pathlib.Path(self.tmp.name) / "claudecfg"
         self.cfg.mkdir()
-        # Fixture isolation for the working-root rule (230e3d150f, 0.30.0 UV list): the first root of a never-paired host is bookkeeping, any
-        # later change of agent.working_root is a listed security setting (running host + fresh Face ID). Preferences
-        # live under XDG_CONFIG_HOME, so each case gets its own - otherwise the previous case's root makes this one a
-        # "change".
+        # Preferences (agent.working_root included)
+        # live under XDG_CONFIG_HOME, so each case gets its own.
         self.env = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.cfg),
                                                 "XDG_CONFIG_HOME": str(pathlib.Path(self.tmp.name) / "xdg-config")})
         self.env.start()
@@ -762,10 +746,8 @@ class SchedulerChain(unittest.TestCase):
         wrapper = pathlib.Path(self.tmp.name) / "claude"
         wrapper.write_text(f"#!/bin/sh\nexec {sys.executable} {HERE / 'fakeclaude.py'} \"$@\"\n")
         wrapper.chmod(0o700)
-        # Fixture isolation for the working-root rule (230e3d150f, 0.30.0 UV list): the first root of a never-paired host is bookkeeping, any
-        # later change of agent.working_root is a listed security setting (running host + fresh Face ID). Preferences
-        # live under XDG_CONFIG_HOME, so each case gets its own - otherwise the previous case's root makes this one a
-        # "change".
+        # Preferences (agent.working_root included)
+        # live under XDG_CONFIG_HOME, so each case gets its own.
         self.env = mock.patch.dict(os.environ, {"AGENTJ_CLAUDE_BIN": str(wrapper), "FAKE_CLAUDE_LOG": str(self.argv_log),
                                                 "XDG_CONFIG_HOME": str(pathlib.Path(self.tmp.name) / "xdg-config")})
         self.env.start()

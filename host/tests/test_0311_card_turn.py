@@ -554,7 +554,7 @@ class CfgFront(unittest.TestCase):
     def test_every_security_key(self):
         from agentj import ctl_auth, preferences, serve
         keys = sorted(k for k in preferences.SCHEMA if k.startswith(ctl_auth.SECURITY_PREFIXES))
-        self.assertGreater(len(keys), 20)
+        self.assertGreater(len(keys), 15)
         origin = {'verified': True, 'suspicious': False, 'text': '帮我改一下'}
         for k in keys:
             f = serve._cfg_front([k], {}, {k: True}, origin, True)

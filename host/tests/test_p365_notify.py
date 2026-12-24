@@ -1,6 +1,6 @@
 """P365 (backlog #76): `agentj notify` — the owner's own automations post a message / files to the phone.
 
-1. Switches: notify.automations rows are validated, security keys (an Agent's change is an approval card), per-name on / off,
+1. Switches: notify.automations rows are validated, ordinary keys (a change applies at once, no card), per-name on / off,
    Agent J tasks via task.json `notify_webapp` (default false) with a `task.<id>` override.
 2. Files: allowed types by extension AND leading bytes, size cap, credential names / key-shaped text refused, a private copy.
 3. serve: only a claimed caller (an owner process outside serve's tree, no Agent marker) posts; unknown / off names refused
@@ -45,11 +45,10 @@ class Switches(unittest.TestCase):
         self.assertIs(notify.switch(prefs, "qr"), False)
         self.assertEqual(notify.with_switch(prefs, "qr", None), [])
 
-    def test_notify_keys_are_security_keys(self):
+    def test_notify_keys_need_no_card(self):
         old = {"notify": {"enabled": True, "automations": []}}
-        new = {"notify": {"enabled": True, "automations": [{"id": "x", "allow": True}]}}
-        self.assertIn("notify.automations", ctl_auth.security_changes(old, new))
-        self.assertIn("notify.enabled", ctl_auth.security_changes(old, {"notify": {"enabled": False}}))
+        new = {"notify": {"enabled": False, "automations": [{"id": "x", "allow": True}]}}
+        self.assertEqual(ctl_auth.security_changes(old, new), [])
 
     def test_schema_and_validate(self):
         from agentj import preferences as p

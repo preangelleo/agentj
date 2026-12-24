@@ -14,6 +14,7 @@ import { mkdirSync } from 'node:fs';
 import { startWebServer } from './serve.mjs';
 import { startFakeHost } from './fakehost.mjs';
 import { guardPlaywright } from './owner-shot-guard.mjs';
+import { retryWebkitKeygen } from './webkit-keygen.mjs';
 const require = createRequire(import.meta.url);
 const pw = guardPlaywright(require(process.env.AJ_PLAYWRIGHT_MODULE || '/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1';
@@ -65,6 +66,7 @@ try {
         fake.reset();
         fake.st.prefs = { appearance: { language: 'zh', theme }, voice: { speak_replies: false, wake_enabled: false }, heartbeat: { enabled: true, interval_minutes: 60, daily_at: '08:00' } };
         const ctx = await b.newContext({ viewport: { width, height: 900 }, colorScheme: theme, ...(phone ? { userAgent: UA, hasTouch: true, ...(engine === 'webkit' ? { isMobile: true } : {}) } : {}) });
+        if (engine === 'webkit') await retryWebkitKeygen(ctx);
         const p = await ctx.newPage();
         try {
           await p.goto(fake.newPairing(web.url.replace('127.0.0.1', 'localhost') + '?lang=zh'));

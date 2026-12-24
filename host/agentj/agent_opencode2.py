@@ -19,6 +19,7 @@ IDENTITY_KEY = "agentj.identity"
 V2_SWITCH = (" 同一服务商存了好几把 key 时（例如「DeepSeek 2」），在Agent J 主机运行 `opencode auth switch {provider}` 选中正确的那一把。"
              " / Several keys for one provider: pick the right one with `opencode auth switch {provider}`.")
 AGENT_TRIES = 40
+SCRIPT_WAIT = 2.0       # s: how long a Code Mode command waits for its script to show up on the event stream
 END = ("session.execution.succeeded", "session.execution.failed", "session.execution.interrupted")
 
 
@@ -239,6 +240,11 @@ class OpenCodeV2Agent(OpenCodeAgent):
         events = self.__dict__.setdefault("_owner_tool_events", {})
         key = (self.sid, message, call)
         kind = event["type"]
+        if kind == "session.tool.input.started" and p.get("name") == "execute":
+            scripts = self.__dict__.setdefault("_owner_scripts", {})
+            if len(scripts) >= 64:
+                scripts.pop(next(iter(scripts)))
+            scripts[(message, call)] = turn
         if kind == "session.tool.input.started" and p.get("name") == "shell":
             if len(events) >= 64:
                 events.pop(next(iter(events)))
@@ -260,6 +266,45 @@ class OpenCodeV2Agent(OpenCodeAgent):
                 text = [c.get("text") for c in output if isinstance(c, dict) and c.get("type") == "text"] if isinstance(output, list) else []
                 broker.complete(cid, local_success, text, native=native, native_shell=shell)
 
+    async def script_shell_event(self, event):
+        """Code Mode: an `agentj …` command inside an `execute` script. The event stream names only the script, so the call
+        comes from our plugin's execute.before / execute.after hook. Same binding as a direct shell call (this session, this
+        turn, exact command, exit code), and only from the server Agent J started, for a script the stream showed."""
+        ref, sid, turn = event["code_call"], event.get("session_id"), getattr(self, "turn_done", None)
+        message, call = ref.get("message"), ref.get("id")
+        broker = self._owner_shell_broker()
+        if (broker is None or event.get("_agentj_path_authenticated") is not True or self.sid is None or sid != self.sid
+                or turn is None or not all(isinstance(x, str) and 0 < len(x) <= 512 for x in (message, call))):
+            return
+        events = self.__dict__.setdefault("_owner_tool_events", {})
+        key = (sid, message, call)
+        if event.get("hook_event_name") == "PostToolUse":
+            row = events.pop(key, None)
+            if row is not None and row[0] is turn and row[1] is not None:
+                cid, _, _, native, shell = row[1]
+                code, text = ref.get("exit"), ref.get("text")
+                broker.complete(cid, type(code) is int and code == 0, text if isinstance(text, list) else [],
+                                native=native, native_shell=shell)
+            return
+        until = time.monotonic() + SCRIPT_WAIT       # the hook and the event stream are two connections: either may be first
+        while not any(m == message and t is turn for (m, _), t in self.__dict__.get("_owner_scripts", {}).items()):
+            if turn.is_set() or time.monotonic() >= until:
+                return
+            await asyncio.sleep(0.02)
+        binding = self._owner_shell_call(*key, event.get("tool_input"), observe=True)
+        if binding is not None:
+            if len(events) >= 64:
+                events.pop(next(iter(events)))
+            events[key] = (turn, binding)
+
+    def _script_binding(self, sid, message, script, patterns):
+        """A permission raised inside a script names the script's id: the one open command with this exact text, or none."""
+        if self.__dict__.get("_owner_scripts", {}).get((message, script)) is not self.turn_done:
+            return None
+        rows = [row for (s, m, _), row in self.__dict__.get("_owner_tool_events", {}).items()
+                if (s, m) == (sid, message) and row[0] is self.turn_done and row[1] is not None and patterns == [row[1][4][0]]]
+        return rows[0] if len(rows) == 1 else None
+
     def _owner_permission_shell(self, req, sid):
         source = req.get("_native_tool")
         if sid != self.sid or req.get("permission") != "bash" or not isinstance(source, dict):
@@ -267,7 +312,8 @@ class OpenCodeV2Agent(OpenCodeAgent):
         message, call = source.get("messageID"), source.get("id")
         if not isinstance(message, str) or not isinstance(call, str):
             return None
-        row = getattr(self, "_owner_tool_events", {}).get((sid, message, call))
+        row = (getattr(self, "_owner_tool_events", {}).get((sid, message, call))
+               or self._script_binding(sid, message, call, req.get("patterns")))
         if row is None or row[0] is not self.turn_done or self.turn_done.is_set() or row[1] is None:
             return None
         cid, policy, raw, native, shell = row[1]

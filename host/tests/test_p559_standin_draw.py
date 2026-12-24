@@ -22,8 +22,7 @@ from types import SimpleNamespace as NS
 from unittest import mock
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from agentj import approvals, channel_native, media, peer_session, wechat
-from agentj.channel_avatar import Reply
+from agentj import approvals, channel_native, media, owner_channels, peer_session, wechat
 from agentj.peer_session import TurnResult
 
 from test_p336_approval_level import Base  # noqa: E402
@@ -151,14 +150,10 @@ class Pieces(unittest.TestCase):
         self.assertIn('按次付费', wechat.draw_failed_text('other', 'zh'))
         self.assertIn('No pay-per-use', wechat.draw_failed_text('login', 'en'))
 
-    def test_avatar_text_draws_at_once(self):
-        from agentj import owner_avatar
-        self.assertIn('topic="image" at once, before any other tool', owner_avatar.SYSTEM)
-
 
 class TelegramDraw(unittest.IsolatedAsyncioTestCase):
-    """The 17:04 message end to end: the avatar says ask_owner/image → the real NativeCodex turn (headless `codex exec` argv
-    stubbed at the process boundary) → the first model full, the next one draws → the picture is the Telegram reply."""
+    """The 17:04 message through the drawer: the real NativeCodex turn (headless `codex exec` argv stubbed at the process
+    boundary) → the first model full, the next one draws → the picture is the Telegram reply."""
 
     async def asyncSetUp(self):
         from _testtmp import TEST_TMP
@@ -180,7 +175,7 @@ class TelegramDraw(unittest.IsolatedAsyncioTestCase):
                        stopped=lambda: False, agent_notice=MagicMock(), _bg=MagicMock(), hist=NS(turns={}),
                        hist_add=hist_add, channel_media=MagicMock(), agent=NS(submit=MagicMock(), cur_send=None),
                        media=media.Media(self.st, str(self.work)))
-        self.channel = ExternalChannels(self.host, model=AsyncMock(return_value=TurnResult('ask_owner', '', 'image', None, None)))
+        self.channel = ExternalChannels(self.host)
         self.channel.index = SecretIndex()
         self.channel.open_card = MagicMock()
         self.runs = []
@@ -213,10 +208,9 @@ class TelegramDraw(unittest.IsolatedAsyncioTestCase):
     async def test_full_model_then_next_model_draws_and_the_chat_gets_the_picture(self):
         a, b, c, d = self.codex(['full', 'draw'])
         with a, b, c, d:
-            reply = await self.channel.receive_owner('telegram', 'g:1704', ASK)
-        self.assertIsInstance(reply, Reply)
-        self.assertEqual(reply.images, (('image/png', PNG),))
-        self.assertEqual(str(reply), '画好了：山间遛狗的少女，16:9。')
+            reply, images = await owner_channels.draw(self.channel, self.host, 'telegram', ASK)
+        self.assertEqual(images, [('image/png', PNG)])
+        self.assertEqual(reply, '画好了：山间遛狗的少女，16:9。')
         self.channel.open_card.assert_not_called(); self.host.agent.submit.assert_not_called()   # never the main thread
         self.assertEqual(len(self.runs), 2)
         self.assertNotIn('model=', ' '.join(self.runs[0][0]))                    # the owner's own model first
@@ -224,15 +218,13 @@ class TelegramDraw(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any('resume' in r[0] for r in self.runs))              # fresh threads
         self.assertTrue(self.runs[1][1].startswith(wechat.DRAW_SYSTEM))
         self.assertEqual([k for ev, k in self.logs if ev == 'wechat_draw'][-1], {'result': 'ok', 'count': 1, 'model': 'm-astra'})
-        src, text = self.pages[-1]
-        self.assertEqual(src['text'], 'Telegram 分身已回复')                     # mirrored to the Web App
-        [placed] = self.host.channel_media.call_args.args[1]
+        [placed] = await self.channel.place_images('telegram', images)          # what the Web App page shows
         self.assertEqual(Path(placed).read_bytes(), PNG)
 
     async def test_failed_drawing_is_said_in_the_chat_never_handed_over(self):
         a, b, c, d = self.codex(['login'])
         with a, b, c, d:
-            reply = await self.channel.receive_owner('telegram', 'g:1705', ASK)
+            reply, _images = await owner_channels.draw(self.channel, self.host, 'telegram', ASK)
         self.assertIn('没有登录', str(reply)); self.assertIn('按次付费', str(reply))
         self.assertEqual(len(self.runs), 1)                                        # another model would not help
         self.channel.open_card.assert_not_called()
@@ -241,7 +233,7 @@ class TelegramDraw(unittest.IsolatedAsyncioTestCase):
     async def test_all_models_full(self):
         a, b, c, d = self.codex(['full', 'full'])
         with a, b, c, d:
-            reply = await self.channel.receive_owner('telegram', 'g:1706', ASK)
+            reply, _images = await owner_channels.draw(self.channel, self.host, 'telegram', ASK)
         self.assertIn('满载', str(reply))
         self.channel.open_card.assert_not_called()
 

@@ -437,7 +437,20 @@ def estop_state(st) -> dict:
 
 
 def set_estop(st, on: bool, by: str) -> dict:
+    """Stopping also marks what Claude Code holds unread (claude_steer) as taken back, with the host away too. That is second and
+    never undoes the stop: a failure comes back as `unmarked` (an exception name), which is not in the file."""
     rec = {"on": bool(on), "at": int(time.time()), "by": by[:80]}
     with st.config_lock():
         st.write_private(st.estop_path, json.dumps(rec).encode())
+        if on:
+            from .shared_hook import STOPPED
+            path = st.root / STOPPED
+            try:
+                old = json.loads(path.read_text())
+                if any(r["over"] is not True for r in old):
+                    st.write_private(path, json.dumps([{**r, "over": True} for r in old]).encode())
+            except FileNotFoundError:
+                pass
+            except Exception as e:  # noqa: BLE001 — the switch above is on whatever is wrong with the list
+                rec["unmarked"] = type(e).__name__
     return rec

@@ -1,7 +1,8 @@
 // P263: one header owner, official dance outside chat; custom logos remain chat-only.
 import { themeLogo, singleThemeLogo, onTheme } from './theme.js';
-export const LOGOS = {idle:'brand/img/logo-mark.png',working:'brand/img/status/logo-working.png',waiting:'brand/img/status/logo-waiting.png',question:'brand/img/status/logo-question.png',offline:'brand/img/status/logo-offline.png'};
-const sheets = Object.fromEntries(Object.keys(LOGOS).map(k=>[k,`brand/img/status/dance-${k}.png`]));
+import { asset } from './release.js';
+export const LOGOS = {idle:asset('brand/img/logo-mark.png'),working:asset('brand/img/status/logo-working.png'),waiting:asset('brand/img/status/logo-waiting.png'),question:asset('brand/img/status/logo-question.png'),offline:asset('brand/img/status/logo-offline.png')};
+const sheets = Object.fromEntries(Object.keys(LOGOS).map(k=>[k,asset(`brand/img/status/dance-${k}.png`)]));
 const preloads = [...Object.values(LOGOS), ...Object.values(sheets)].map(src=>{const im=new Image();im.src=src;return im;});
 // P464: CSS owns the effective state, including connection, stop and theme overrides.
 // Read its resolved --state (the input to the page's --pg); never parse a parallel

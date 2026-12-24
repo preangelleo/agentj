@@ -580,7 +580,7 @@ class Offline(Base):
         self.s=_ready(self.host,self.phone)
         self.assertEqual(self.ask('rm -rf build',answer=False)['behavior'],'deny')
         first=self.last()['id']
-        self.assertIsNone(self.host._parked_take(self.host._park_key('Bash',approvals.input_digest({'command':'rm -rf build'}))))
+        self.assertNotIn(self.host._park_key('Bash',approvals.input_digest({'command':'rm -rf build'})),self.host.__dict__.get('_parked_ok',{}))
         self.assertEqual(self.ask('rm -rf build',answer=False)['behavior'],'deny')
         self.assertNotEqual(self.last()['id'],first)
 
@@ -598,11 +598,12 @@ class Offline(Base):
         self.s=_ready(self.host,self.phone)
         self.assertEqual(self.ask('rm -rf data',answer=True)['behavior'],'allow')
         isha=approvals.input_digest({'command':'rm -rf data'})
+        kept=self.host.__dict__.get('_parked_ok',{})
         self.host.task_label='nightly'
-        self.assertIsNone(self.host._parked_take(self.host._park_key('Bash',isha)))
+        self.assertNotIn(self.host._park_key('Bash',isha),kept)
         self.host.task_label=None
         self.host.agent_cfg['dir']='/elsewhere'
-        self.assertIsNone(self.host._parked_take(self.host._park_key('Bash',isha)))
+        self.assertNotIn(self.host._park_key('Bash',isha),kept)
         self.assertEqual(self.ask('rm -rf data',answer=False)['behavior'],'deny')
 
     def test_estop_withdraws_parked_cards(self):

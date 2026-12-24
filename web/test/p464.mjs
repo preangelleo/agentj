@@ -6,7 +6,7 @@ import {startFakeHost} from './fakehost.mjs';
 import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 const pw=guardPlaywright(createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright'));
 const out='reports/qa/p464/'+(process.env.P464_TAG||'after');mkdirSync(out,{recursive:true});
-const web=await startWebServer(),fake=await startFakeHost(),B=await pw.chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+const web=await startWebServer(),fake=await startFakeHost(),B=await pw.chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});
 const rows=[],failures=[];
 try{
  const ctx=await B.newContext({viewport:{width:390,height:844},colorScheme:'light'}),p=await ctx.newPage();

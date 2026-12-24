@@ -11,7 +11,7 @@ import stat
 import threading
 import time
 
-from . import approvals, privacy
+from . import approvals, diskq, privacy
 from .state import _write_private
 
 COMMAND = re.compile(r'/recover-background(?:\s+([a-f0-9]{64}))?\s*')
@@ -166,11 +166,23 @@ class Book:
         root = (getattr(h, 'agent_cfg', None) or {}).get('dir')
         return {'channel': h.st.config()['channel'] if callable(getattr(h.st, 'config', None)) else None, 'root': os.path.realpath(root) if root else None}
 
+    saved = None                                     # the newest write, while serve's loop runs
+
     def save(self):
         if self.corrupt:
             return
-        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        _write_private(self.path, json.dumps(self.rows, ensure_ascii=False).encode())
+        # Memory is the truth. A worker thread never waits for the disk here: it holds `lock`, which serve's loop takes too.
+        data = json.dumps(self.rows, ensure_ascii=False).encode()
+        main = threading.current_thread() is threading.main_thread()
+        if main and not diskq.on_loop():             # a command, not serve: as before
+            if self.saved is not None:
+                self.saved.exception()               # nothing older can land on top
+            self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            _write_private(self.path, data)
+            self.saved = None
+        else:
+            self.saved = diskq.save(self.path, data, write=lambda path, data: _write_private(path, data), wait=main)
+        return self.saved
 
     def add(self, key, row):
         with self.lock:
@@ -500,8 +512,9 @@ async def owner_command(host, session, text):
     if phone_source(host, session) is None:
         return {'result':'refused', 'why':'paired_owner_required'}
     result = await asyncio.to_thread(host.background_done.recovery.recover, match[1], lambda:phone_source(host, session) is not None)
-    from . import diskq
-    if phone_source(host, session) is None or not await diskq.aflush():
+    saved = getattr(host.background_done.recovery, 'saved', None)
+    if (phone_source(host, session) is None or not await diskq.aflush()
+            or (match[1] and saved is not None and saved.exception() is not None)):
         if match[1] and result.get('result') == 'reconciled':
             book = host.background_done.recovery
             with book.lock:

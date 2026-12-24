@@ -64,7 +64,9 @@ try {
         expires: Math.floor(Date.now()/1000) + 3600, sha256: 'a'.repeat(64), chunk_size: 65536};
       await fake.updateTurn(folder.id, {media_skip: [{...limit, download}]});
       await waitFor(p, "!!document.querySelector('.mslot [data-private-file]')");
-      const label = await evaluate(p, "document.querySelector('.mslot [data-private-file]').textContent");
+      // The reason is on the second level of the file's row; the download is an icon, its words are the label.
+      await evaluate(p, "document.querySelector('.mslot [data-private-file] .mmeta').click()");
+      const label = await evaluate(p, "(row => row.textContent + row.querySelector('.mact.dl').getAttribute('aria-label'))(document.querySelector('.mslot [data-private-file]'))");
       assert.match(label, /本页.*94 MiB.*100 MiB.*私有下载/);
       assert.doesNotMatch(label, /打不开|没有发到手机/);
       const doc = await fake.addTurn({k: 'agent'}, '[角色试听](output/角色试听.html)');

@@ -477,7 +477,7 @@
       "name": "form",
       "syntax": "agentj",
       "renderer": "form",
-      "description": "Non-secret inputs → draft / 非秘密表单只生成草稿",
+      "description": "Fill in and submit: sends one ordinary reply, never a tool approval. / 填完点提交，只发一条普通回复，不用于批准工具权限。",
       "schema": {
         "type": "object",
         "properties": {
@@ -508,7 +508,9 @@
                     "text",
                     "select",
                     "checkbox",
-                    "date"
+                    "date",
+                    "number",
+                    "longtext"
                   ]
                 },
                 "options": {
@@ -519,6 +521,30 @@
                   },
                   "maxItems": 12,
                   "minItems": 1
+                },
+                "unit": {
+                  "type": "string",
+                  "maxLength": 12
+                },
+                "min": {
+                  "type": "number",
+                  "minimum": -1000000000,
+                  "maximum": 1000000000
+                },
+                "max": {
+                  "type": "number",
+                  "minimum": -1000000000,
+                  "maximum": 1000000000
+                },
+                "value": {
+                  "type": "string",
+                  "maxLength": 1000
+                },
+                "optional": {
+                  "enum": [
+                    true,
+                    false
+                  ]
                 }
               },
               "required": [
@@ -541,16 +567,40 @@
       },
       "example": {
         "component": "form",
-        "title": "Form",
+        "title": "Trip request",
         "fields": [
           {
-            "id": "note",
-            "label": "Notes",
-            "type": "text"
+            "id": "city",
+            "label": "City",
+            "type": "text",
+            "value": "Suzhou"
+          },
+          {
+            "id": "budget",
+            "label": "Budget",
+            "type": "number",
+            "unit": "CNY",
+            "min": 0,
+            "max": 50000
+          },
+          {
+            "id": "ride",
+            "label": "Transport",
+            "type": "select",
+            "options": [
+              "Train",
+              "Plane"
+            ]
+          },
+          {
+            "id": "why",
+            "label": "Purpose",
+            "type": "longtext",
+            "optional": true
           }
         ]
       },
-      "skillParameters": "title ≤200; 1–8 fields (id: lowercase, ≤24, unique; label ≤100; type: text/select/checkbox/date; options: 1–12 of ≤100, select only). / title；1–8 个 fields（id 小写不重复；type 为以上四种；options 只给 select，1–12 个）。"
+      "skillParameters": "title ≤200, one line, never starting with / or !; 1–8 fields (id: lowercase, ≤24, unique; label ≤100; type: text (≤500), longtext (≤2000), number (optional unit ≤12, min, max), date (YYYY-MM-DD), select (options: 1–12 of ≤100, select only), checkbox). value prefills what you already know, always as a string. Every field is required unless optional is true; a checkbox never is. Never ask for a password, key or code. / title 不超过 200 字、一行、不以 / 或 ! 开头；1–8 个 fields（id 小写不重复；type：text 不超过 500 字，longtext 不超过 2000 字，number 可带 unit、min、max，date 写成 YYYY-MM-DD，select 才有 options（1–12 个），checkbox）。已经知道的内容写进 value，一律用字符串。默认必填，optional 为 true 才选填，checkbox 不用填。不要问密码、密钥或验证码。"
     }
   ]
 }

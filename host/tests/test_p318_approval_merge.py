@@ -102,15 +102,15 @@ class ConfigCards(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r["result"] for r in self.log("ctl_config_card_done")], ["applied"])
 
     async def test_new_value_for_the_same_key_supersedes_and_the_allow_applies(self):
-        await self.agent_set("agent.approvals", "native")
+        await self.agent_set("approval.timeout", 90)
         await self.settle(lambda: len(self.cards) == 1)
-        out = await self.agent_set("agent.approvals", "strict")
+        out = await self.agent_set("approval.timeout", 60)
         self.assertEqual(out["code"], "owner_approval")
         self.assertTrue(await self.settle(lambda: len(self.cards) == 2))
         self.assertEqual(self.cards[0][2].result(), "superseded")
-        self.assertEqual(self.open_cards()[0][0], {"agent.approvals": "strict"})
+        self.assertEqual(self.open_cards()[0][0], {"approval.timeout": 60})
         self.open_cards()[0][1].set_result({"behavior": "allow"})
-        self.assertTrue(await self.settle(lambda: self.p.get(self.host.preferences, "agent.approvals") == "strict"))
+        self.assertTrue(await self.settle(lambda: self.p.get(self.host.preferences, "approval.timeout") == 60))
         self.assertTrue(await self.settle(lambda: len(self.log("ctl_config_card_done")) == 2))
         self.assertEqual(sorted(r["result"] for r in self.log("ctl_config_card_done")), ["applied", "superseded"])
 
@@ -157,28 +157,28 @@ class ConfigCards(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((self.p.get(doc, "agent.allow_docker"), self.p.get(doc, "appearance.theme")), (True, "dark"))
 
     async def test_final_value_not_what_the_card_showed_is_a_conflict(self):
-        await self.agent_set("agent.approvals", "native")
+        await self.agent_set("approval.timeout", 90)
         await self.settle(lambda: len(self.cards) == 1)
         real = self.p.edit
 
         def skewed(text, key, value, remove=False):    # an edit that lands another value than the card showed
-            return real(text, key, "strict" if key == "agent.approvals" else value, remove=remove)
+            return real(text, key, 60 if key == "approval.timeout" else value, remove=remove)
         with patch.object(self.p, "edit", skewed):
             self.cards[0][1].set_result({"behavior": "allow"})
             self.assertTrue(await self.settle(lambda: self.notices))
-        self.assertEqual(self.p.get(self.host.preferences, "agent.approvals"), "standard")   # nothing applied
-        self.assertEqual(self.p.get(self.p.validate(self.p.read()[1]), "agent.approvals"), "standard")
+        self.assertEqual(self.p.get(self.host.preferences, "approval.timeout"), 120)   # nothing applied
+        self.assertEqual(self.p.get(self.p.validate(self.p.read()[1]), "approval.timeout"), 120)
         self.assertEqual(self.log("ctl_config_card_done")[-1]["result"], "stale")
 
     async def test_merge_keeps_both_keys_newest_value(self):
         await self.agent_set("agent.allow_docker", True)
         await self.settle(lambda: len(self.cards) == 1)
         # the same file text plus a second security key: overlaps the pending card's key → one card with both
-        raw = self.p.edit(self.p.edit(self.p.read()[0], "agent.allow_docker", True), "agent.high_risk_warnings", True)
+        raw = self.p.edit(self.p.edit(self.p.read()[0], "agent.allow_docker", True), "approval.timeout", 90)
         out = await self.ctl({"cmd": "config_apply", "raw": raw})
         self.assertEqual(out["code"], "owner_approval")
         self.assertTrue(await self.settle(lambda: len(self.cards) == 2))
-        self.assertEqual(set(self.open_cards()[0][0]), {"agent.allow_docker", "agent.high_risk_warnings"})
+        self.assertEqual(set(self.open_cards()[0][0]), {"agent.allow_docker", "approval.timeout"})
 
     async def test_allow_after_an_unrelated_change_applies_on_the_latest_config(self):
         out = await self.agent_set("agent.allow_docker", True)
@@ -194,27 +194,27 @@ class ConfigCards(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.notices, [])
 
     async def test_allow_after_a_conflicting_same_key_change_is_refused(self):
-        out = await self.agent_set("agent.approvals", "native")
+        out = await self.agent_set("approval.timeout", 90)
         self.assertEqual(out["code"], "owner_approval")
         await self.settle(lambda: len(self.cards) == 1)
-        res = await self.host.apply_preferences(self.p.edit(self.p.read()[0], "agent.approvals", "strict"))  # owner, meanwhile
+        res = await self.host.apply_preferences(self.p.edit(self.p.read()[0], "approval.timeout", 60))  # owner, meanwhile
         self.assertTrue(res["ok"], res)
         self.cards[0][1].set_result({"behavior": "allow"})
         self.assertTrue(await self.settle(lambda: self.notices))
         self.assertIn("The configuration changed while waiting; this approval was not applied.", self.notices[0])
-        self.assertEqual(self.p.get(self.host.preferences, "agent.approvals"), "strict")    # never reverted
-        self.assertEqual(self.p.get(self.p.read()[1], "agent.approvals"), "strict")
+        self.assertEqual(self.p.get(self.host.preferences, "approval.timeout"), 60)    # never reverted
+        self.assertEqual(self.p.get(self.p.read()[1], "approval.timeout"), 60)
         self.assertEqual(self.log("ctl_config_card_done")[-1]["result"], "stale")
 
     async def test_unapproved_security_edit_in_the_file_never_rides_along(self):
         await self.agent_set("agent.allow_docker", True)
         await self.settle(lambda: len(self.cards) == 1)
         path = self.p.path()               # an Agent writes the file directly, without asking
-        path.write_text(self.p.edit(path.read_text(), "agent.high_risk_warnings", True))
+        path.write_text(self.p.edit(path.read_text(), "approval.timeout", 90))
         self.cards[0][1].set_result({"behavior": "allow"})
         self.assertTrue(await self.settle(lambda: self.notices))
         self.assertFalse(self.p.get(self.host.preferences, "agent.allow_docker"))
-        self.assertFalse(self.p.get(self.host.preferences, "agent.high_risk_warnings"))
+        self.assertEqual(self.p.get(self.host.preferences, "approval.timeout"), 120)
 
     def test_validate_refuses_dotted_keys(self):
         for doc in ({"agent.allow_docker": False}, {"agent": {"allow_docker": True}, "agent.allow_docker": False},
@@ -254,20 +254,6 @@ class ConfigCards(unittest.IsolatedAsyncioTestCase):
         # a lone literal key is not what the runtime reads: no change reported, and validate refuses it anyway
         self.assertEqual(ctl_auth.security_changes({}, {"agent.allow_docker": True}), [])
         self.assertEqual(ctl_auth.security_changes({}, {"agent": {"allow_docker": True}}), ["agent.allow_docker"])
-
-    def test_superseded_reason(self):
-        from agentj import serve
-        loop = asyncio.new_event_loop()
-        try:
-            f = loop.create_future()
-            self.assertFalse(serve._superseded(f))
-            f.set_result("superseded")
-            self.assertTrue(serve._superseded(f))
-            g = loop.create_future()
-            g.set_result(True)
-            self.assertFalse(serve._superseded(g))
-        finally:
-            loop.close()
 
 
 if __name__ == "__main__":

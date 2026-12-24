@@ -115,6 +115,14 @@ function pendingQueue(p){
   return p?.card?.queued===true && p.end==='open' || p?.card?.held==='pending' || p?.card?.held?.state==='pending';
 }
 export function ownerQueue(p){return ownerInput(p) && pendingQueue(p);}
+// vr-cloud-claude-steer-1222 (PROTOCOL §10.2a): the computer handed this message to a busy Claude Code, which has not read it
+// yet. `card.inserting` = wait · confirm (its own question is open) · compact · next (the task ended first). Not queued, not
+// the running turn; the page's one line says which. An unknown value reads as wait.
+const INSERTING = ['wait', 'confirm', 'compact', 'next'];
+export function insertingOf(p){
+  const v = p?.end === 'open' ? p.card?.inserting : null;
+  return typeof v !== 'string' || !v ? null : INSERTING.includes(v) ? v : 'wait';
+}
 export function pendingAutomation(p){
   if (ownerInput(p) || ['failed','stopped'].includes(p?.end)) return false;
   const c=p?.card || {};

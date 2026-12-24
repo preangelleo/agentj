@@ -573,7 +573,7 @@ async def run(host, cfg, text, mode, it):
         stop.set()
         beat.cancel()
         await asyncio.gather(beat, return_exceptions=True)
-        busy.write_finished(host.st.root, it, code)
+        busy.write_finished(host.st.root, it, code, cfg.get('dir'))
         busy.remove_item(host.st.root, it['key'])
 
     return code

@@ -1,6 +1,7 @@
 """Fresh owner-approved private records. No installed-code mutation or repair claim."""
 from __future__ import annotations
 import asyncio
+import contextlib
 import copy
 import difflib
 import hashlib
@@ -9,6 +10,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import secrets
+import shlex
 import stat
 import sys
 import time
@@ -51,7 +53,34 @@ def absolute(value):
             or '..' in Path(value).parts or not all(c.isprintable() for c in value) or len(value)>4096):raise Refused('unsafe_root')
     return Path(value)
 
-def directory(path, private=False):
+def locate(refused,info,path,fix=None):
+    """Say which folder or file was refused and the one command that settles it. The rule itself is unchanged."""
+    path=str(path);mine=info.st_uid==os.getuid()
+    refused.details={'path':path,'mode':format(stat.S_IMODE(info.st_mode),'04o')}
+    if not mine:
+        refused.details['help']='This belongs to another account; nothing was changed. Use a copy that your own account owns, then retry. / 它属于别的账户，没有改动任何东西。请换成你自己账户名下的一份，然后重试。'
+    elif fix:
+        refused.details.update(fix=fix,help='Other accounts can change or read this (some systems create folders that way by default); nothing was changed. Run the fix command, then retry. / 别的账户能改动或读取它（有些系统新建文件夹默认就是这样），没有改动任何东西。请执行 fix 里的命令，然后重试。')
+    return refused
+
+def closing(path,private=False,tree=False):
+    """The command that removes other accounts' access; `tree` when everything below is read as well."""
+    return 'chmod '+('-R ' if tree else '')+('go-rwx' if private else 'go-w')+' -- '+shlex.quote(str(path))
+
+def where(fd):
+    """The absolute path of an open folder, None when the system does not tell (no /proc)."""
+    try:path=os.readlink('/proc/self/fd/'+str(fd))
+    except OSError:return None
+    return path if path.startswith('/') and not path.endswith(' (deleted)') else None
+
+def locate_in(refused,info,fd,name=''):
+    """locate() for something inside an open folder. A command is only named with an absolute path: a relative one would
+    change whatever folder the owner happens to be in."""
+    root=where(fd)
+    if root is None:return locate(refused,info,name or 'source folder / 来源文件夹')
+    return locate(refused,info,root+('/'+name if name else ''),closing(root,tree=True) if info.st_mode&0o022 else None)
+
+def directory(path, private=False, tree=False):
     """Walk every absolute component, not just its leaf, without following links."""
     path=absolute(str(path));fd=os.open('/',DIR)
     try:
@@ -59,7 +88,7 @@ def directory(path, private=False):
             nxt=os.open(part,DIR,dir_fd=fd);os.close(fd);fd=nxt
         info=os.fstat(fd)
         if info.st_uid!=os.getuid() or info.st_mode&0o022 or private and info.st_mode&0o077:
-            raise Refused('unsafe_directory')
+            raise locate(Refused('unsafe_directory'),info,path,closing(path,private,tree))
         return fd
     except BaseException:
         os.close(fd);raise
@@ -83,7 +112,8 @@ def read(fd,path):
         try:
             before=os.fstat(f)
             if (not stat.S_ISREG(before.st_mode) or before.st_uid!=os.getuid() or before.st_nlink!=1
-                    or before.st_size>LIMIT or before.st_mode&0o022):raise Refused('unsafe_file')
+                    or before.st_size>LIMIT or before.st_mode&0o022):
+                raise locate_in(Refused('unsafe_file'),before,fd,path)
             raw=b''
             while len(raw)<=LIMIT:
                 chunk=os.read(f,LIMIT+1-len(raw))
@@ -129,7 +159,7 @@ def prepare(value,work):
     if kind not in ('patch','feature') or set(value)!=wanted:raise Refused('invalid_contract')
     for key in ('description','validation','rollback'):
         if not isinstance(value[key],str) or not value[key].strip() or len(value[key])>1000:raise Refused('invalid_description')
-    install=absolute(str(INSTALL_ROOT));installed=directory(install)
+    install=absolute(str(INSTALL_ROOT));installed=directory(install,tree=True)
     try:
         record={'kind':kind,'install_root':str(install),'install_identity':ident(installed)}
         payload={}
@@ -138,7 +168,7 @@ def prepare(value,work):
             if (not isinstance(files,list) or not 1<=len(files)<=MAX_FILES or len(set(files))!=len(files)
                     or not isinstance(proof,dict) or set(proof)!=set(files) or not isinstance(ticket,str)
                     or not re.fullmatch(r'[A-Za-z0-9-]{1,80}',ticket)):raise Refused('invalid_patch_contract')
-            baseline=absolute(value['baseline_root']);base=directory(baseline)
+            baseline=absolute(value['baseline_root']);base=directory(baseline,tree=True)
             try:
                 record.update(files=files,baseline_identity=ident(base),baseline_origin='owner_local_sha256')
                 old,new={},{}
@@ -163,7 +193,7 @@ def prepare(value,work):
                 mapped=local_relink.mapping(value);entry=None
             else:entry=relative(value['entry'])
             if source==install or install in source.parents:raise Refused('feature_inside_installation')
-            fd=directory(source)
+            fd=directory(source,tree=True)
             try:
                 files=inventory(fd)
                 if not files:raise Refused('empty_feature')
@@ -212,7 +242,8 @@ def manifest(fd):
     except FileNotFoundError:return None,{'schema':1,'patches':[],'features':[]}
     except Refused as exc:
         if str(exc) not in ('unsafe_file','binary_refused'):raise
-        raise Refused(str(exc),manifest_fault(fd,str(exc))) from None
+        told=Refused(str(exc),manifest_fault(fd,str(exc)));told.details=getattr(exc,'details',{})   # locate(): path, mode, fix
+        raise told from None
     except (OSError,UnicodeError):raise Refused('invalid_manifest',manifest_fault(fd,'invalid_manifest')) from None
     try:value=json.loads(raw)
     except (ValueError,RecursionError):raise Refused('invalid_manifest',DAMAGED) from None
@@ -239,7 +270,7 @@ def workspace_snapshot():
         except FileNotFoundError:return None,None
         try:
             info=os.fstat(fd)
-            if info.st_uid!=os.getuid() or info.st_mode&0o077:raise Refused('unsafe_workspace')
+            if info.st_uid!=os.getuid() or info.st_mode&0o077:raise locate(Refused('unsafe_workspace'),info,home/'.agentj-local',closing(home/'.agentj-local',True))
             raw,_=manifest(fd);return ident(fd),sha(raw or b'')
         finally:os.close(fd)
     finally:os.close(hfd)
@@ -318,15 +349,273 @@ def older(found,content):
     try:return rest(found)==rest(content) and item(found['record.json'])==item(content['record.json'])
     except (KeyError,ValueError,AttributeError,RecursionError):return False
 
-def exchange(fd,a,b):
+def renameat2(afd,a,bfd,b,flags):
     import ctypes
     fn=ctypes.CDLL(None,use_errno=True).renameat2
     fn.argtypes=[ctypes.c_int,ctypes.c_char_p,ctypes.c_int,ctypes.c_char_p,ctypes.c_uint];fn.restype=ctypes.c_int
-    if fn(fd,os.fsencode(a),fd,os.fsencode(b),2)!=0:raise Refused('manifest_exchange_unavailable')
+    return fn(afd,os.fsencode(a),bfd,os.fsencode(b),flags)==0
+
+def exchange(fd,a,b):
+    if not renameat2(fd,a,fd,b,2):raise Refused('manifest_exchange_unavailable')
+
+def put_back(backups,saved,parent,name):
+    """What was moved turned out not to be what was checked. Back to its own name if that is free (never replacing), else
+    it stays whole in the backups. True: back."""
+    back=renameat2(backups,saved,parent,name,1)
+    with contextlib.suppress(OSError):os.fsync(parent);os.fsync(backups)
+    return back
+
+BACKUPS='record-backups'
+# Facts of the moment a record was written (an upgrade or an edited source changes them), not of what was asked.
+MOMENT={'install_root','install_identity','runtime_version','baseline_identity','source_identity','source_sha256','source_facts'}
+
+class Kept(Refused):
+    """A leftover that is not provably a bare placeholder: nothing is moved, the owner is told where it is and what to do."""
+    def __init__(self,path,reason):
+        super().__init__('record_residue_kept')
+        self.details={'residue':str(path),'reason':reason,'help':'An unregistered folder with data this request would not write again is in the way; nothing was changed. If an earlier record was interrupted, run that same record once more first. Otherwise look inside, move the folder to a place of your own (do not delete it), then retry. / 有一个没登记的文件夹挡住了位置，里面的内容不是本次请求会重新写出的，因此没有动它。如果是之前登记中断留下的，请先用当时同样的内容再登记一次；否则请先查看，再把它移到你自己的位置（不要删除），然后重试。'}
+
+def asked(record):
+    out={k:v for k,v in record.items() if k not in MOMENT}
+    if 'entry_kind' not in record and 'entry' in record:out['entry']=os.path.relpath(record['entry'],record['install_root'])
+    return out
+
+def reached_manifest(root,kind,name):
+    """Which of the two rules a folder without a manifest row falls under. True: a private '.manifest-…' beside the manifest
+    lists this very number, so an attempt had already written its manifest and then reported record_recovery_required (or the
+    row was lost later), or the folder is empty: residue() moves it to the backups. False: it was cut off before that, and
+    leftover() completes it in place or refuses."""
+    try:
+        parent=os.open(kind,DIR,dir_fd=root)
+        try:
+            slot=os.open(name,DIR,dir_fd=parent)
+            try:
+                if not os.listdir(slot):return True
+            finally:os.close(slot)
+        finally:os.close(parent)
+    except OSError:pass
+    for other in os.listdir(root):
+        if not re.fullmatch(r'\.manifest-[0-9a-f]{24}',other):continue
+        try:rows=json.loads(read(root,other))[kind]
+        except (OSError,ValueError,TypeError,KeyError,RecursionError):continue
+        if isinstance(rows,list) and any(isinstance(row,dict) and row.get('id')==name for row in rows):return True
+    return False
+
+def residue(root,path,kind,name,used,record,payload):
+    """Identity of a bare placeholder at an unregistered slot, None when the slot is free, Kept for anything else.
+    Bare = no file at all, or exactly the files this same request writes again. The caller holds the workspace
+    lock, so a slot seen here never belongs to an operation still running."""
+    try:parent=os.open(kind,DIR,dir_fd=root)
+    except FileNotFoundError:return None
+    try:
+        names=os.listdir(parent)
+        if name not in names:return None
+        where=path/kind/name;number=int(name[1:])
+        # Slots fill in order, so any later one means this slot was registered before the manifest lost it.
+        if any(int(i[1:])>number for i in (*used,*(n for n in names if local_patches.IDENT.fullmatch(n)))):raise Kept(where,'manifest_mismatch')
+        try:
+            fd=os.open(name,DIR,dir_fd=parent)
+            try:
+                seen=ident(fd);found=inventory(fd,max_files=MAX_FILES+3)
+                if not found:return seen
+                raw=found.pop('record.json',b'null');old=json.loads(raw)
+                if (found==payload and isinstance(old,dict) and raw==encode(old)+b'\n' and asked(old)==asked(record)):return seen
+            finally:os.close(fd)
+        except (OSError,ValueError,TypeError,KeyError,RecursionError):raise Kept(where,'unreadable_content') from None
+        raise Kept(where,'different_content')
+    finally:os.close(parent)
+
+def set_aside(st,root,kind,name,seen):
+    """Move a bare placeholder to the backup folder. One rename: a power cut leaves it whole, here or there."""
+    from . import bounded_plan
+    try:os.mkdir(BACKUPS,0o700,dir_fd=root)
+    except FileExistsError:pass
+    backups=os.open(BACKUPS,DIR,dir_fd=root)
+    try:
+        parent=os.open(kind,DIR,dir_fd=root)
+        try:
+            # Letters only: the log redacts digit runs as phone numbers, and this name has to stay findable there.
+            os.fsync(root);saved=name+'-'+''.join(secrets.choice('abcdefghijklmnop') for _ in range(24))
+            bounded_plan._rename_exclusive(parent,name,backups,saved)
+            os.fsync(backups);os.fsync(parent)
+            if named_identity(backups,saved)!=seen:
+                back=put_back(backups,saved,parent,name)
+                raise Kept(Path.home()/'.agentj-local'/(kind if back else BACKUPS)/(name if back else saved),'changed_while_moving')
+        finally:os.close(parent)
+    finally:os.close(backups)
+    st.log('local_record_residue_moved',id=name,name=BACKUPS+'/'+saved)
+
+def backups_of(root,path,name):
+    """Read from disk, so that a retry after a power cut still reports what an earlier attempt moved."""
+    try:fd=os.open(BACKUPS,DIR,dir_fd=root)
+    except OSError:return []
+    try:return [str(path/BACKUPS/n) for n in sorted(os.listdir(fd)) if re.fullmatch(re.escape(name)+'-[a-p]{24}',n)]
+    finally:os.close(fd)
+
+KEPT_HELP='This record is saved. The folders in residue_kept were not touched: they hold something this program cannot prove it wrote, or another record is running. With changed_while_moving another program replaced the folder during the move: it is whole, at the path shown. They block nothing; look inside before you move them. / 本次登记已保存。residue_kept 里的文件夹没有动：里面有本程序不能证明是自己写的内容，或者另一个登记正在进行。原因是 changed_while_moving 的，是移动时被别的程序换过，内容完整，就在所写的位置。它们不影响使用；移动前请先查看。'
+RECENT=3600   # no record runs this long
+ENTRIES=50000   # how much of the known state folders is searched for a lock before it counts as unknown
+STAGE=re.compile(r'\.record-[0-9a-f]{24}\Z')
+# Everything prepare() and commit() may put into record.json.
+NEEDED={'id','status','kind','install_root','install_identity','runtime_version','payload_sha256'}
+WRITTEN=NEEDED|MOMENT|{'files','baseline_origin','baseline_sha256','target_sha256','father_ticket','patch','path','entry','entry_schema','entry_kind','harness','skill_name'}
+
+def staged(root,name,content):
+    """Identity of a hidden staging folder that provably holds only what this program wrote, else a Refused reason.
+    Complete: record.json as this program writes it, naming exactly the files beside it by hash. Cut short: nothing
+    but whole or torn copies of files the request that just succeeded has written again."""
+    try:
+        fd=os.open(name,DIR,dir_fd=root)
+        try:
+            info=os.fstat(fd)
+            if info.st_uid!=os.getuid() or stat.S_IMODE(info.st_mode)!=0o700:raise Refused('different_content')
+            found=inventory(fd,max_files=MAX_FILES+3);raw=found.pop('record.json',None)
+            if raw is None:ours=all(body==content.get(path,b'')[:len(body)] and path in content for path,body in found.items())
+            else:
+                old=json.loads(raw)
+                ours=(isinstance(old,dict) and NEEDED<=set(old)<=WRITTEN and raw==encode(old)+b'\n' and old['status']=='pending_review'
+                      and local_patches.IDENT.fullmatch(str(old['id'])) and old['payload_sha256']=={path:sha(body) for path,body in found.items()})
+            if not ours:raise Refused('different_content')
+            return ident(fd)
+        finally:os.close(fd)
+    except Refused as exc:raise Refused('different_content' if str(exc)=='different_content' else 'unreadable_content') from None
+    except (OSError,ValueError,TypeError,KeyError,RecursionError):raise Refused('unreadable_content') from None
+
+@contextlib.contextmanager
+def no_other_record(st,root):
+    """The workspace lock held by commit() covers hosts of this version. Older ones only lock their own state folder:
+    hold that lock for every other instance too, without waiting. False when one of them, or a host with a state folder
+    elsewhere, is recording right now; None when that cannot be told (the caller then leaves recent folders alone)."""
+    import fcntl
+    from . import instance
+    with contextlib.ExitStack() as held:
+        free=True;elsewhere=recording(st,root)
+        for number in instance.numbers():
+            place=instance.state_root(number)
+            try:
+                if os.path.samefile(place,st.root):continue
+                fd=os.open(place/'local-patches.lock',os.O_RDWR|os.O_NOFOLLOW)
+            except FileNotFoundError:continue   # it never recorded anything
+            except OSError:free=False;continue
+            held.callback(os.close,fd)
+            try:fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except OSError:free=False
+        yield free and (None if elsewhere is None else not elsewhere)
+
+def recording(st,root):
+    """Is a host of this user whose state folder is not a numbered instance's (AGENTJ_STATE_DIR) recording in this
+    workspace? It then holds <state>/local-patches.lock and has the workspace open. serve hides its open files: what it holds
+    is told by looking for the locked file in the state folders that are known (the control sockets', the numbered instances',
+    this one's). None: a hidden lock is in none of them, so it cannot be told."""
+    own=ident(root);places=[];hidden=set();device={}
+    table=lambda:[line.split() for line in Path('/proc/locks').read_text().splitlines()]
+    try:
+        locks=table()
+        for line in Path('/proc/net/unix').read_text(errors='surrogateescape').splitlines()[1:]:
+            path=line.split(None,7)[7:]
+            if path and path[0].startswith('/') and Path(path[0]).name==st.sock_path.name:places.append(Path(path[0]).parent)
+        mine=os.stat(st.root/'local-patches.lock') if (st.root/'local-patches.lock').exists() else None
+    except OSError:return None
+    for row in locks:
+        if len(row)<6 or row[1]!='FLOCK' or not row[4].isdigit() or row[4]=='0':continue
+        proc=Path('/proc')/row[4];disk,inode=row[5].rsplit(':',1);inode=int(inode)
+        if mine and inode==mine.st_ino and row[4]==str(os.getpid()):
+            device[mine.st_dev]=disk;continue   # btrfs names another device here than stat does
+        try:
+            if (proc/'status').read_text().split('\nUid:',1)[1].split()[0]!=str(os.getuid()):continue
+            lock=workspace=False
+            for fd in os.listdir(proc/'fd'):
+                with contextlib.suppress(FileNotFoundError):
+                    info=os.stat(proc/'fd'/fd);workspace|=[info.st_dev,info.st_ino]==own
+                    lock|=info.st_ino==inode and os.path.basename(os.readlink(proc/'fd'/fd))=='local-patches.lock'
+            if lock and workspace:return True
+        except PermissionError:
+            with contextlib.suppress(OSError):
+                if b'agentj' in (proc/'cmdline').read_bytes():hidden.add((disk,inode))
+        except (OSError,IndexError):   # it ended meanwhile, or this /proc does not show it (hidepid): then its lock is still there
+            try:
+                if row[4:6] in [now[4:6] for now in table()]:hidden.add((disk,inode))
+            except OSError:return None
+    if not hidden:return False
+    from . import instance
+    inodes={inode for _,inode in hidden}
+    level=list(dict.fromkeys([*places,st.root,*map(instance.state_root,instance.numbers())]));seen=0
+    while level and seen<ENTRIES:
+        below=[]
+        for place in level:
+            if seen>=ENTRIES:break
+            with contextlib.suppress(OSError),os.scandir(place) as entries:
+                for entry in entries:
+                    seen+=1
+                    if entry.inode() in inodes:
+                        if entry.name=='local-patches.lock':return True
+                        with contextlib.suppress(OSError):
+                            info=entry.stat(follow_symlinks=False);dev=info.st_dev
+                            # a second name of the file proves nothing: the other one may be the lock of a record
+                            if info.st_nlink==1:hidden.discard((device.get(dev,f'{os.major(dev):02x}:{os.minor(dev):02x}'),entry.inode()))
+                    if entry.is_dir(follow_symlinks=False):below.append(entry.path)
+        if not hidden:return False
+        level=below
+    return None
+
+REPORTED='.backups-reported'   # beside record-backups/: one line for every folder in it the owner has been told about
+
+def reported(root):
+    try:
+        fd=os.open(REPORTED,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=root)
+        with open(fd,'rb') as f:return set(f.read(16*LIMIT).decode('ascii','replace').split())
+    except OSError:return set()
+
+def report(root,saved):
+    fd=os.open(REPORTED,os.O_WRONLY|os.O_APPEND|os.O_CREAT|os.O_NOFOLLOW|os.O_NONBLOCK,0o600,dir_fd=root)
+    try:os.write(fd,(saved+'\n').encode());os.fsync(fd)
+    finally:os.close(fd)
+
+def sweep(st,root,path,content):
+    """After a successful record: move the hidden staging folders that failed attempts left behind to the backup folder.
+    The record is already complete, so nothing here may turn it into a failure. Returns (backups, kept)."""
+    from . import bounded_plan
+    moved,kept=[],[]
+    try:
+        stages=sorted(n for n in os.listdir(root) if STAGE.fullmatch(n))
+        with no_other_record(st,root) as free:
+            for name in stages:
+                try:
+                    info=os.stat(name,dir_fd=root,follow_symlinks=False)
+                    if not stat.S_ISDIR(info.st_mode):raise Refused('unreadable_content')   # a link is never a record in progress
+                    if free is False or free is None and time.time()-info.st_mtime<RECENT:raise Refused('in_use')
+                    seen=staged(root,name,content)
+                    try:os.mkdir(BACKUPS,0o700,dir_fd=root)
+                    except FileExistsError:pass
+                    backups=os.open(BACKUPS,DIR,dir_fd=root)
+                    try:
+                        # The same 24 digits as letters: the log redacts digit runs as phone numbers.
+                        saved='record-'+''.join(chr(ord('a')+int(c,16)) for c in name[-24:])
+                        os.fsync(root);bounded_plan._rename_exclusive(root,name,backups,saved);os.fsync(backups);os.fsync(root)
+                        if named_identity(backups,saved)!=seen:
+                            back=put_back(backups,saved,root,name)
+                            kept.append({'path':str(path/name if back else path/BACKUPS/saved),'reason':'changed_while_moving'})
+                            if not back:report(root,saved)
+                    finally:os.close(backups)
+                except (OSError,ValueError) as exc:
+                    if name in os.listdir(root) and not any(k['path']==str(path/name) for k in kept):kept.append({'path':str(path/name),'reason':str(exc) if type(exc) is Refused else 'move_failed'})
+        # Reported from disk against the note beside the backups (a log rotates away): a move that a power cut kept from
+        # being reported is reported now.
+        backups=os.open(BACKUPS,DIR,dir_fd=root)
+        try:
+            told=reported(root)
+            for saved in sorted(n for n in os.listdir(backups) if re.fullmatch('record-[a-p]{24}',n) and n not in told):
+                moved.append(str(path/BACKUPS/saved))
+                with contextlib.suppress(OSError):st.log('local_record_residue_moved',id='record',name=BACKUPS+'/'+saved)
+                with contextlib.suppress(OSError):report(root,saved)
+        finally:os.close(backups)
+    except (OSError,ValueError):pass
+    return moved,kept
 
 def commit(st,value,work,expected,expected_workspace,live,fresh):
     """fresh() limits how long an approval may wait before work starts; it is checked once, before any
     disk effect. After that only live() counts: a slow computer is neither a changed context nor a damaged record."""
+    import fcntl
     from . import bounded_plan
     with st.file_lock('local-patches'):
         if not fresh() or not live():raise Refused('context_changed')
@@ -339,7 +628,10 @@ def commit(st,value,work,expected,expected_workspace,live,fresh):
             except FileExistsError:pass
             root=os.open('.agentj-local',DIR,dir_fd=hfd)
             try:
-                if os.fstat(root).st_uid!=os.getuid() or os.fstat(root).st_mode&0o077:raise Refused('unsafe_workspace')
+                info=os.fstat(root)
+                if info.st_uid!=os.getuid() or info.st_mode&0o077:raise locate(Refused('unsafe_workspace'),info,home/'.agentj-local',closing(home/'.agentj-local',True))
+                # local-patches.lock is per state folder; hosts with different ones can share this workspace.
+                fcntl.flock(root,fcntl.LOCK_EX)
                 raw,data=manifest(root)
                 if expected_workspace[0] is not None and ident(root)!=expected_workspace[0] or sha(raw or b'')!=(expected_workspace[1] or sha(b'')):raise Refused('source_changed')
                 kind='patches' if actual['kind']=='patch' else 'features';prefix='p' if kind=='patches' else 'f'
@@ -350,7 +642,9 @@ def commit(st,value,work,expected,expected_workspace,live,fresh):
                 row={k:v for k,v in record.items() if k not in ('payload_sha256','install_identity','baseline_identity')}
                 data[kind].append(row)
                 content={**payload,'record.json':encode(record)+b'\n'}
-                held=leftover(root,kind,name,content);resumed=held is not None
+                slot=(root,home/'.agentj-local',kind,name,used,record,payload)
+                seen=residue(*slot) if reached_manifest(root,kind,name) else None
+                held=leftover(root,kind,name,content) if seen is None else None;resumed=held is not None
                 if not resumed:stage='.record-'+secrets.token_hex(12);os.mkdir(stage,0o700,dir_fd=root);held=os.open(stage,DIR,dir_fd=root)
                 try:
                     if not resumed:
@@ -359,6 +653,10 @@ def commit(st,value,work,expected,expected_workspace,live,fresh):
                     scan(work,[*content.keys(),*content.values(),*strings(row)])
                     if prepare(value,work)[0]!=expected:raise Refused('source_changed')
                     if not current(home/'.agentj-local',root):raise Refused('workspace_changed')
+                    if seen is not None:
+                        if residue(*slot)!=seen or not live():raise Refused('context_changed')
+                        set_aside(st,root,kind,name,seen)
+                    backups=backups_of(root,home/'.agentj-local',name)
                     try:os.mkdir(kind,0o700,dir_fd=root)
                     except FileExistsError:pass
                     target=os.open(kind,DIR,dir_fd=root)
@@ -388,7 +686,9 @@ def commit(st,value,work,expected,expected_workspace,live,fresh):
                             or not current(home/'.agentj-local',root)):raise Refused('record_recovery_required')
                     if not published(root,kind,name,held,content):raise Refused('record_recovery_required')
                     os.fsync(root)
-                    return {'ok':True,'id':name,'kind':actual['kind'],'applied':False,'official_fix_verified':False}
+                    moved,kept=sweep(st,root,home/'.agentj-local',content);backups=[*backups,*moved]
+                    return {'ok':True,'id':name,'kind':actual['kind'],'applied':False,'official_fix_verified':False,
+                            **({'residue_backups':backups} if backups else {}),**({'residue_kept':kept,'residue_help':KEPT_HELP} if kept else {})}
                 finally:os.close(held)
             finally:os.close(root)
         finally:os.close(hfd)
@@ -428,7 +728,7 @@ async def handle(host,request):
         result=await asyncio.to_thread(commit,host.st,value,work,prepared,old_workspace,live,fresh)
         host.st.log('local_record_created',id=result['id'],kind=result['kind'],rid=grant['rid'])
         return result
-    except Refused as exc:return {'ok':False,'error':str(exc),**({'message':exc.message} if exc.message else {})}
+    except Refused as exc:return {'ok':False,'error':str(exc),**({'message':exc.message} if exc.message else {}),**getattr(exc,'details',{})}
     except (OSError,ValueError,TypeError,KeyError,AttributeError,RecursionError):return {'ok':False,'error':'local_record_unavailable'}
 
 def command(args):

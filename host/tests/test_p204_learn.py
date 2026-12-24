@@ -8,7 +8,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from agentj import application_ingress, approval_offlist, capability, goal, learn, menu, provenance, slash
+from agentj import application_ingress, approval_offlist, goal, learn, menu, provenance, slash
 
 SKILL = "---\nname: weekly-report\ndescription: 写周报 / write the weekly report\n---\n按这个格式写周报。\n"
 
@@ -243,19 +243,6 @@ class Wiring(unittest.TestCase):
             self.assertIn("按周一的格式", w)
             self.assertIn("/learn", {i["cmd"] for i in menu.defaults(lang)})
 
-    def test_cli_is_host_mediated_and_staging_is_inert(self):
-        for cmd in ("agentj learn draft '以后都这样写' --json", "agentj learn propose ab12cd34ef56 --name weekly-report --summary '每周一写周报' --no-wait --json",
-                    "agentj learn status", "agentj learn discard"):
-            self.assertTrue(capability.host_mediated("Bash", {"command": cmd}), cmd)
-        self.assertFalse(capability.host_mediated("Bash", {"command": "agentj learn draft; rm -rf ~"}))
-        with tempfile.TemporaryDirectory() as d:
-            # 13cbc5db5e: only a real draft folder (learn.ID, 12 chars) under its skill/ is inert staging
-            p = os.path.join(d, ".agentj", "learn-staging", "abcdefghijkm", "skill", "SKILL.md")
-            self.assertTrue(capability.staging_write(d, "Write", {"file_path": p, "content": "x"}))
-            for other in (os.path.join(d, ".agentj", "learn-staging", "x", "skill", "SKILL.md"),
-                          os.path.join(d, ".agentj", "learn-staging", "abcdefghijkm", "context.md")):
-                self.assertFalse(capability.staging_write(d, "Write", {"file_path": other, "content": "x"}), other)
-            self.assertFalse(capability.staging_write(d, "Write", {"file_path": os.path.join(d, "SKILL.md"), "content": "x"}))
 
     def test_no_card_list_holds_it(self):
         # vr-cloud-zero-card-tail-1223: an ordinary host request (live frame only), never the goal plan card.

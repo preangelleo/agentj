@@ -5,6 +5,7 @@ import copy
 from dataclasses import dataclass, replace
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import tempfile
@@ -74,8 +75,10 @@ class QueuedPeer(binding.Binding):
         self.assertTrue(self.control('wait', 902, key=self.key)['ok'])
         self.idle()
         self.host.agent_turn_end()
-        self.wall = self.enterContext(mock.patch.object(time, 'time', return_value=time.time()))
-        self.mono = self.enterContext(mock.patch.object(time, 'monotonic', return_value=time.monotonic()))
+        # Whole seconds (up: a clock never goes back), so `mono + 30` stays exactly 30 s away from the frozen clock. With a
+        # fraction, (mono + 30) - mono rounds to more than 30 when the sum crosses a power of two (uptime near 7, 24, 58 min).
+        self.wall = self.enterContext(mock.patch.object(time, 'time', return_value=float(math.ceil(time.time()))))
+        self.mono = self.enterContext(mock.patch.object(time, 'monotonic', return_value=float(math.ceil(time.monotonic()))))
         self.advance(570)
         self.assertTrue(self.grant.live())
         self.wall.return_value += 14  # A2 peer at +584 s, poll at +600 s

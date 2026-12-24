@@ -397,6 +397,8 @@ class PeerService:
         from . import report_actions
         self.state = "recovering"
         try:
+            if PeerKeys.load(self.st):   # before the first await: a phone that resumes now asks for the friends list, which needs them
+                self._ensure_keys()
             await report_actions.recover_replies(self)
         except report_actions.ReplyFlushTimeout:
             self.log("peer_start_wait", reason="reply_flush_timeout")
@@ -471,6 +473,7 @@ class PeerService:
         keys = self._ensure_keys()
         if self.net is None:
             self.net = self.net_factory(self.st, keys, self.host.cfg.get("relay") or "", self._cert, self, clock=self.clock)
+            self.net.recorded = self.store.settled
             if self.host.stopped():
                 self.net.stopped(True)
         if self.sessions is None:

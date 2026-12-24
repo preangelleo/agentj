@@ -13,7 +13,7 @@ const base='d6545fb98',out='reports/qa/p479/excluded',combined=JSON.parse(readFi
 
 mkdirSync(out+'/screens',{recursive:true});
 const temp=mkdtempSync(join(tmpdir(),'p477-excluded-baseline-'));execFileSync('tar',['-x','-C',temp],{input:execFileSync('git',['archive',base,'web/public'],{maxBuffer:100*1024*1024})});
-const beforeWeb=await startWebServer({publicDir:join(temp,'web/public')}),web=await startWebServer(),fake=await startFakeHost(),ch=await pw.chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox','--disable-gpu','--disable-lcd-text']});
+const beforeWeb=await startWebServer({publicDir:join(temp,'web/public')}),web=await startWebServer(),fake=await startFakeHost(),ch=await pw.chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox','--disable-gpu','--disable-lcd-text']});
 const rows=[],failures=[];
 const {demo}=await import('./p477-fixture.mjs');
 try{for(const device of ['phone','desktop'])for(const theme of ['light','dark']){

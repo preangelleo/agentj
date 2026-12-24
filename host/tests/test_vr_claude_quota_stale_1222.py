@@ -189,7 +189,9 @@ class Task(Env):
         self.assertEqual((row["used_pct"], row["fresh"]), (7.0, True))
         self.statusline(61, self.r_jia)                  # the open conversation still runs on 甲
         week = self.page()["week"]
-        self.assertEqual((week["pct"], week["reset"]), (7.0, self.r_yi))
+        # 1224 §3: the page shows the account the conversation really runs on (甲) and names the one new tasks get (乙);
+        # until 1224 it showed 乙's 7 % here.
+        self.assertEqual((week["pct"], week["reset"], week["account"], week["tasks"]), (61, self.r_jia, "甲号", "乙号"))
         self.assertNotIn("stale", week)
         c = self.cache()[f"claude:{YI}"]
         self.assertEqual(c["source"], "rate_limit_event")
@@ -262,19 +264,6 @@ class Adapters(Env):
         quota.book_output(self.root, YI, "", self.now)
 
     def test_every_one_shot_adapter_books(self):
-        import test_p543_owner_avatar as avatar
-        ev = {"type": "rate_limit_event", "rate_limit_info": self.info(0.07)}
-        from agentj import owner_avatar
-
-        async def fake(self_, *a):
-            return avatar.stream(ev) + avatar.NEWS
-        host = avatar.FakeHost(self.root)
-        with patch.object(owner_avatar.OwnerAvatar, "_stream", fake), patch("agentj.agent.hooks_blocked", return_value=None):
-            s = avatar.sessions(host)
-            s.source, s.on_card = "wechat", None
-            asyncio.run(s.turn({"id": "wechat-owner"}, {"auto": {"mode": "on"}}, "你好"))
-        self.assertEqual(self.cache()[f"claude:{YI}"]["used_pct"], 7.0)
-
         from agentj import peer_guard, peer_session, spoken
         from agentj.friends import FriendStore
         fid, store = "AJ-7KQ2-M9XA-4TPE-W3HC", FriendStore(self.st)
@@ -322,13 +311,19 @@ class Attribution(Env):
                 self.assertIn(part, text)
         self.assertIn(a["note"], self.cli(json=False))
         week = self.page()["week"]
-        self.assertEqual((week["pct"], week["account"], week["session"], week["stale"]), (2.0, "乙号", "甲号", True))
+        # 1224 §3: the conversation's own account and number, not the idle 乙's old 2 %
+        self.assertEqual((week["pct"], week["account"], week["session"], week["tasks"]), (61, "甲号", "甲号", "乙号"))
+        self.assertNotIn("stale", week)
 
     def test_2_event_of_another_account_by_its_reset(self):
-        self.assertEqual(quota.book_event(self.root, YI, self.info(0.61, reset=self.r_jia)), JIA)      # R-0119 side request
+        # 1224 §1: the reset decides only when the launch account is not known. A known one keeps its reading even with another
+        # reset (an extra reset moves it): that was dropped, or given to another account, before.
+        self.assertEqual(quota.book_event(self.root, None, self.info(0.61, reset=self.r_jia)), JIA)
         self.assertEqual(self.cache()[f"claude:{YI}"]["used_pct"], 2.0)
-        self.assertIsNone(quota.book_event(self.root, YI, self.info(0.5, reset=int(self.now + 2.5 * DAY))))
+        self.assertIsNone(quota.book_event(self.root, None, self.info(0.5, reset=int(self.now + 2.5 * DAY))))
         self.assertEqual(self.cache()[f"claude:{YI}"]["used_pct"], 2.0)
+        self.assertEqual(quota.book_event(self.root, YI, self.info(0.5, reset=int(self.now + 2.5 * DAY))), YI)
+        self.assertEqual((self.cache()[f"claude:{YI}"]["used_pct"], self.cache()[f"claude:{JIA}"]["used_pct"]), (50.0, 61.0))
 
     def test_4_older_event_never_wins(self):
         quota.book_event(self.root, YI, self.info(0.07), self.now)

@@ -68,6 +68,25 @@ def _context_allows(adapter,host):
                 and current==review.digest(item.get('origin'))==review.digest(adapter.review_origin))
 
 
+def _shown_source(source):
+    """What the card shows (display only): the recorded message when the host still holds it, else no text at all.
+
+    `approval_material` keeps the message it replaced in `authorization_origin`. The verified / suspicious flags and the
+    audit keys stay as recorded: showing the message never restores owner authority.
+    """
+    source = copy.deepcopy(source)
+    if source.get('text') not in (review.NOT_FOUND, review.UNPROVEN):
+        return source
+    source['text'] = ''
+    original = source.get('authorization_origin')
+    if (isinstance(original, dict) and type(original.get('message_id')) is int and original.get('text')
+            and original.get('session') == source.get('session')):
+        source.update({key: copy.deepcopy(original.get(key)) for key in
+                       ('message_id', 'trigger_message_id', 'channel', 'sender', 'text', 'time')})
+        source['text'] = review.safe_text(source['text'], 1200)
+    return source
+
+
 class Adapter:
     def __init__(self, host, card, *, tool, action, fields, render, rotate, finish, refresh, visible=None):
         self.host, self.card = host, card
@@ -98,15 +117,21 @@ class Adapter:
         review.bind(self.host, self, origin)
         if not hasattr(self,'card_issued'):
             from . import card_turn
-            src = self.envelope['source']
-            self.card_issued = card_turn.capture(self.host, src, owner=pickup_source_allowed(src) if self.tool == 'SecretPickup' else None)
+            # The owner signs this card on a paired remote. Its source is shown, never judged, so a later turn does
+            # not void it (vr-cloud-pickup-source-1224); an explicit owner withdrawal does. A Settings-page card keeps
+            # its own owner rule (card_turn._settings_owner: the paired page that opened it).
+            self.card_issued = card_turn.capture(self.host, self.envelope['source'],
+                                                 owner=None if self.card.get('settings_origin') else True)
+            self.card_revocations = card_turn.revocations(self.host)
+        recorded, source = self.envelope['source'], _shown_source(self.envelope['source'])
+        if source.get('text') != recorded.get('text'):
+            self.envelope.update(source=source, title=review.safe_text(source['text'].split('\n')[0], 160))
         if self.tool == 'AdminCommand':
             self.envelope['close_intent'] = True
             self.envelope['confirmation_trigger'] = review.safe_text(self.card.get('cmd'), 2000)
         self.envelope['special'] = {'tool': self.tool, 'fields_sha256': self.input_sha}
         if self.tool == 'SecretPickup':
-            source = self.envelope['source']
-            self.envelope['special']['pickup_uv_allowed'] = pickup_source_allowed(source)
+            self.envelope['special']['pickup_uv_allowed'] = True      # kept for earlier pages; no source decides it
         self.digest = review.digest(self.envelope)
         self.review_state = self.card['review_state'] = state
         self.card['envelope_sha256'] = self.digest
@@ -284,7 +309,6 @@ def source_allows(card,host):
     adapter=card.get('review_adapter')
     if adapter is None:
         return True
-    source=adapter.envelope['source']
     if adapter.tool == 'SecretPickup':
         return pickup_context_allows(card, host)
     if adapter.tool == 'SecretInput':
@@ -295,19 +319,21 @@ def source_allows(card,host):
 
 
 def pickup_context_allows(card, host):
-    """A sealed pickup is owner delivery, never a grant to a tool or an external sender.
+    """The pickup card itself still stands: open, registered, host running, not withdrawn by the owner.
 
-    Unknown provenance is shown honestly. Fresh request-bound UV and the original
-    recipient's unchanged approval key remain mandatory in Outbox._check.
+    A sealed pickup is owner delivery, never a grant to a tool or a sender. No source, turn, task or Agent decides it
+    (vr-cloud-pickup-source-1224). The deadline, the recipient's unchanged pairing key, the nonce and a fresh
+    request-bound UV remain mandatory in Outbox.on_phone / Outbox._check.
     """
+    from . import card_turn
     adapter = card.get('review_adapter')
-    if adapter is None or adapter.tool != 'SecretPickup':
+    if adapter is None:
+        return True             # no review was attached (same as source_allows); Outbox.add always attaches one
+    if adapter.tool != 'SecretPickup':
         return False
-    source = adapter.envelope['source']
-    owner_or_unknown = pickup_source_allowed(source)
-    return bool(owner_or_unknown and adapter.card is card and adapter.host is host and not adapter.terminal
+    return bool(adapter.card is card and adapter.host is host and not adapter.terminal and not host.stopped()
                 and host.__dict__.get('_approval_special', {}).get(adapter.rid) is adapter
-                and _context_allows(adapter, host))
+                and card_turn.revocations(host) == adapter.card_revocations)
 
 
 def secret_input_context_allows(card, host, *, expired=False):
@@ -323,32 +349,9 @@ def secret_input_context_allows(card, host, *, expired=False):
     if adapter is None or adapter.tool != 'SecretInput' or card.get('kind') != 'secret':
         return False
     chat = card.get('_chat_input')
-    source = adapter.envelope['source']
-    if chat is not None and not (chat.valid(host, card) and source.get('channel') == 'phone'
-            and source.get('message_id') == chat.message and source.get('verified') is True and not source.get('suspicious')):
+    if chat is not None and not chat.valid(host, card):
         return False
     own = bool(adapter.card is card and adapter.host is host
                and (not adapter.terminal or chat is not None and expired and adapter.review_state == 'expired')
                and host.__dict__.get('_approval_special', {}).get(adapter.rid) is adapter)
     return bool(own and _context_allows(adapter, host))
-
-
-def external_material(source):
-    """CONSTITUTION #537: the envelope source carries external material (support / friend / unknown external text)."""
-    return source.get('role') in ('unknown_external', 'external_advice') or any(source.get(key) for key in (
-        'material_unknown', 'material_ref', 'trigger_record', 'external_message_id', 'authorization_origin'))
-
-
-def pickup_source_allowed(source):
-    """Allow verified owner origins and genuinely unknown provenance to reach the UV check."""
-    if external_material(source):
-        return False
-    if source.get('verified') is True and source.get('suspicious') is not True:
-        return True
-    root = source.get('root') or {}
-    return (source.get('channel') == 'unknown'
-            and source.get('message_id') is None
-            and source.get('root_message_id') is None
-            and source.get('trigger_message_id') is None
-            and root.get('channel') in (None, 'unknown')
-            and root.get('message_id') is None)

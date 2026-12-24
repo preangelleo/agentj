@@ -45,11 +45,14 @@ class Reporter:
     def _read(self):
         # Damaged state must not silently erase deduplication / uncertain receipts.
         p = self.store._p(FILE)
-        if not _present(p):
-            return {"records": {}, "remarks": {}, "sent": []}
-        if p.is_symlink() or p.stat().st_size > 4 * 1024 * 1024:
+        if p.is_symlink():
             raise ValueError("report_state_invalid")
-        d = json.loads(p.read_text())
+        raw = self.store._bytes(p) if hasattr(self.store, "_bytes") else p.read_bytes() if _present(p) else None
+        if raw is None:
+            return {"records": {}, "remarks": {}, "sent": []}
+        if len(raw) > 4 * 1024 * 1024:
+            raise ValueError("report_state_invalid")
+        d = json.loads(raw)
         if not isinstance(d, dict) or not all(isinstance(d.get(k), t) for k, t in
                                               (("records", dict), ("remarks", dict), ("sent", list))):
             raise ValueError("report_state_invalid")

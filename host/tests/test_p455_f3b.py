@@ -241,15 +241,6 @@ class Registry(unittest.TestCase):
         self.assertNotIn(os.path.realpath(oc), peer_origin._REG["trees"], "older fences lack this bind until restart")
         self.assertIn(os.path.realpath(oc), fence.ro_trees(str(self.f.home), {"HOME": str(self.f.home)}), "new fences bind it")
 
-    def test_card_names_the_class_not_credentials(self):
-        self.plant("claude")
-        unit, why = self.check(self.f.bare())
-        v = peer_origin.unproven(why)
-        self.assertEqual((v.cats, v.rules), (["opaque"], ["opaque.dispatch", "cred.service"]))
-        self.assertIn("不是主机登记的 claude", v.why)
-        self.assertIn("not the claude this host registered", peer_origin.unproven(why, "en").why_en)
-        self.assertNotIn("credentials", v.cats)
-
     def test_manager_env_parse_and_cache(self):
         out = "PATH=/usr/bin:/bin\nHOME=/h\nODD=$'a\\nb'\n"
         run = mock.Mock(return_value=types.SimpleNamespace(returncode=0, stdout=out))

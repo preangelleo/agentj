@@ -155,43 +155,39 @@ def _cards(host) -> dict:
     return host.__dict__.setdefault("_notify_cards", {})
 
 
-def offer(host, name, issued=None) -> str:
+def offer(host, name) -> None:
     cards, q = _cards(host), host.__dict__.setdefault("_notify_queue", [])
     if name in cards and not cards[name].done():
-        return "pending"
+        return
     if sum(not t.done() for t in cards.values()) >= CARDS:
-        if issued:
-            return "cards"
         q += [name][:name not in q]
-        return "queued"
-    cards[name] = asyncio.get_running_loop().create_task(_card(host, name, issued), context=None if issued else contextvars.Context())
-    return "sent"
+        return
+    cards[name] = asyncio.get_running_loop().create_task(_card(host, name), context=contextvars.Context())
 
 
 def _summary(en, name, origin, n):
     if en:
-        return (f"Automation “{name}” wants to post here\nOrigin (host-observed, unverified): {origin}\n" +
-                (f"{n} held, hidden until allowed\nAllow: register, send these {n}\nDeny: delete, quiet 24 h" if n else
-                 "Allow: register it"))
-    return (f"自动化「{name}」想往手机发消息\n来源（主机观察，未核实）：{origin}\n" +
-            (f"已暂存 {n} 条，允许前不显示\n允许：登记并补发这 {n} 条\n拒绝：删除，24 小时内不再弹卡" if n else "允许：登记它"))
+        return (f"Automation “{name}” wants to post here\nOrigin (host-observed, unverified): {origin}\n"
+                f"{n} held, hidden until allowed\nAllow: register, send these {n}\nDeny: delete, quiet 24 h")
+    return (f"自动化「{name}」想往手机发消息\n来源（主机观察，未核实）：{origin}\n"
+            f"已暂存 {n} 条，允许前不显示\n允许：登记并补发这 {n} 条\n拒绝：删除，24 小时内不再弹卡")
 
 
-async def _card(host, name, issued):
+async def _card(host, name):
     from . import card_turn, provenance
     try:
         doc = await asyncio.to_thread(load, host.st)
         wait = sorted((v["at"], k, v["origin"]) for k, v in doc["items"].items() if v["name"] == name and v["state"] == "wait")
-        if issued or wait and notify.switch(host.preferences, name) is not False and staging(host.preferences) and not host.stopped():
-            origin = wait[0][2] if wait else "owner-request"
+        if wait and notify.switch(host.preferences, name) is not False and staging(host.preferences) and not host.stopped():
+            origin = wait[0][2]
             ids = [k for _, k, o in wait if o == origin]
             en = str(getattr(host, "lang", "") or "").startswith("en")
             inp = {"summary": _summary(en, name, origin, len(ids)), "name": name, "origin": origin, "held": ids,
                    "nonce": secrets.token_hex(8)}
-            with contextlib.nullcontext() if issued else provenance.request_source({"kind": "unknown"}):
+            with provenance.request_source({"kind": "unknown"}):
                 ans = await host.ask(TOOL, inp, batch=False, grant_info=True, ttl=TTL,
                                      _front={"title": f"登记自动化「{name}」？", "title_en": f"Register automation “{name}”?"},
-                                     _issued=issued or card_turn.capture(host, hosted=True))
+                                     _issued=card_turn.capture(host, hosted=True))
             if await decide(host, inp, ans) == "allow" and any(v["name"] == name and v["state"] == "wait" for v in (await asyncio.to_thread(load, host.st))["items"].values()):
                 host._notify_queue[:0] = [name]
     except Exception as e:  # noqa: BLE001
@@ -235,7 +231,7 @@ async def decide(host, inp, ans) -> str:
         return "none"
 
     if notify.switch(host.preferences, name) is not True:
-        await _register(host, name)
+        await _register(host, name, "card")
 
     def approve(doc):
         n = 0
@@ -250,9 +246,10 @@ async def decide(host, inp, ans) -> str:
     return "allow"
 
 
-async def _register(host, name):
+async def _register(host, name, by) -> dict:
     res = await host.set_pref("notify.automations", update=lambda prefs: notify.with_switch(prefs, name, True))
-    host.st.log("notify_switch", status="on" if res.get("ok") else "failed", by="card")
+    host.st.log("notify_switch", status="on" if res.get("ok") else "failed", by=by)
+    return res
 
 
 def _staged(st, item):
@@ -321,20 +318,14 @@ async def resume(host, delay=0.0) -> None:
         host.st.log("notify_held_resume_failed", reason=type(e).__name__)
 
 
-async def request(host, req, peer) -> dict:
-    from . import automation_grant, card_turn
+async def request(host, req) -> dict:
     name = req.get("name")
     try:
         notify.check_name(name)
     except notify.Refused:
         return {"ok": False, "why": "shape"}
-    if not automation_grant.owner_turn(host, peer, await asyncio.to_thread(automation_grant.owner_facts, host, peer)):
-        host.st.log("notify_request", name_hash=_h(name), result="owner_turn")
-        return {"ok": False, "why": "owner_turn"}
-    if await asyncio.to_thread(automation_grant.context_refusal, host):
-        return {"ok": False, "why": "context"}
-    if notify.switch(host.preferences, name) is True:
-        return {"ok": True, "registered": True}
-    got = offer(host, name, card_turn.capture(host))
-    host.st.log("notify_request", name_hash=_h(name), result=got)
-    return {"ok": False, "why": got} if got == "cards" else {"ok": True, "card": got}
+    if notify.switch(host.preferences, name) is not True:
+        res = await _register(host, name, "request")
+        if not res.get("ok"):
+            return {"ok": False, "why": str(res.get("error") or "failed")}
+    return {"ok": True, "registered": True}

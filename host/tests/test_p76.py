@@ -77,17 +77,17 @@ class Settings(unittest.TestCase):
         f.chmod(0o644)
         with self.assertRaises(service.ServiceError):service.claude_env(str(f))
     def test_offline_transition_no_commit_on_failure(self):
-        st=State(); st.init();st.set_agent_config("claude",str(self.home));preferences.ensure()
+        work=self.home/"work";work.mkdir()    # 0311: an independent session never starts in ~ itself
+        st=State(); st.init();st.set_agent_config("claude",str(work));preferences.ensure()
         preferences.path().write_text(preferences.edit(preferences.path().read_text(),"agent.session_mode","shared"))  # P174: from shared
         before=preferences.path().read_bytes();raw=preferences.edit(before.decode(),"agent.session_mode","independent")
         with patch("agentj.names.ctl_call",return_value=None),patch.object(claude_auth,"available",return_value=False):
             with self.assertRaises(preferences.ConfigError):preferences.transact(st,raw)
         self.assertEqual(preferences.path().read_bytes(),before)
         with patch("agentj.names.ctl_call",return_value=None),patch.object(claude_auth,"available",return_value=True):
-            with self.assertRaisesRegex(preferences.ConfigError,"fresh paired-device UV"):
-                preferences.transact(st,raw)
-        self.assertEqual(preferences.path().read_bytes(),before)
-        self.assertEqual(st.agent_config()["session_mode"],"shared")
+            preferences.transact(st,raw)
+        self.assertEqual(preferences.path().read_text(),raw)
+        self.assertEqual(st.agent_config()["session_mode"],"independent")
     def test_failure_single_language(self):
         for lang in ("zh","en"):
             host=Mock();a=ClaudeAgent(host,{"kind":"claude","dir":str(self.home),"_workflow_ceo":True,"language":lang})

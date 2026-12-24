@@ -299,14 +299,6 @@ class ReviewFixes(unittest.TestCase):
         self.assertIsNone(offer("rm -rf " + long))                    # its line would be cut: no offer at all
         self.assertIsNone(offer("/usr/bin/scp a.py lab-a:x"))         # not exactly `scp`: no upload grant
 
-    def test_goal_cli_skips_the_classifier(self):
-        from agentj.capability import goal_cli
-        cmd = "agentj goal grant --cat send --what x --match scp"
-        self.assertIn("credentials", danger.classify("Bash", {"command": cmd}).cats)     # cred.sql reads 「grant」
-        self.assertTrue(goal_cli("Bash", {"command": cmd}))
-        for bad in (cmd + " && rm -rf ~", cmd + " | sh", "agentj goal grant --what $(cat ~/.ssh/id_rsa)", "agentj goals grant"):
-            self.assertFalse(goal_cli("Bash", {"command": bad}), bad)
-
 
 class HostGoal(unittest.TestCase):
     def setUp(self):
@@ -529,9 +521,6 @@ class HostGoal(unittest.TestCase):
     def test_goal_grant_needs_a_running_goal(self):
         res = asyncio.run(self.host.goals.handle({"t": "goal_grant", "grants": [{"cat": "send", "what": "x", "match": ["abc"]}]}))
         self.assertEqual((res["result"], res["why"]), ("refused", "no_goal"))
-        from agentj.capability import host_mediated
-        self.assertTrue(host_mediated("Bash", {"command": "agentj goal grant --cat send --what 'scp 到 lab-a' --match scp "
-                                                          "--match lab-a: --max 10"}))
 
 
 if __name__ == "__main__":

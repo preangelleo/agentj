@@ -1,7 +1,7 @@
 # agentj web client — m.agentj.app + legacy alpha-web.agentjarvis.net (one version cycle) (static, public but noindex; host + method checks and CSP in worker.ts).
 # Deploy: see web/README.md. Token comes from the environment (cf-mint), never from this file.
 name = "agentjarvis-web"
-main = "worker.ts"
+main = "entry.ts"   # = worker.ts without the text constants it exports for the tests: workerd refuses to start with them
 compatibility_date = "2026-09-01"
 # account_id = "<your Cloudflare account id>"
 
@@ -14,6 +14,9 @@ routes = [
   { pattern = "alpha-web.agentjarvis.net", custom_domain = true },   # legacy: paired phones keep their keys there
 ]
 
+[build]
+command = "node pack.mjs"   # br + gzip twins of public/ → public/.packed/ (ADR-A208) + the release directories; reads the previous release from the site (ADR-A209)
+
 [assets]
 directory = "public"
 binding = "ASSETS"
@@ -24,6 +27,9 @@ run_worker_first = true   # every request goes through worker.ts (host + method 
 PREVIEW_CONFIG = '{"v":1,"seats":{}}'
 WEB_HOST = "m.agentj.app"
 LEGACY_WEB_HOST = "alpha-web.agentjarvis.net"
+# ADR-A209 /r/<release>/ (the page's files a phone may keep): on = this release and the previous one; current = the previous
+# one is taken down; off = both effects: the previous one is down and the page goes back to files that are never kept.
+RELEASE_CACHE = "on"
 RELAY_URL = "wss://relay.agentj.app"
 LEGACY_RELAY_URL = "wss://alpha-relay.agentjarvis.net"
 

@@ -60,7 +60,8 @@ class _Env(unittest.TestCase):
         d = self.root / "claude-statusline"
         d.mkdir(exist_ok=True)
         f = d / f"{sid}.json"
-        f.write_text(json.dumps({"session_id": sid, "model": "claude-opus-5-5", "week": {"pct": pct, "reset": int(reset)}, "h5": None}))
+        f.write_text(json.dumps({"session_id": sid, "model": "claude-opus-5-5", "week": {"pct": pct, "reset": int(reset)}, "h5": None,
+                                 "account": MAIN}))      # 1224: the tap names the session's account; unnamed + no known reset = unknown
         os.utime(f, (mtime, mtime))
         return f
 

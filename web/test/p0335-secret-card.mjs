@@ -77,7 +77,8 @@ try {
       await host.send(external);
       await waitFor(page, "document.querySelector('#elev-run-main')?.offsetWidth>0");
       await evaluate(page, "document.getElementById('elev-run-main').click()");
-      await waitFor(page, "document.querySelector('#elev .auth-warn541')?.offsetWidth>0");
+      // vr-cloud-pickup-source-1224: a source without a message shows nothing at all, and never a warning
+      await waitFor(page, "document.querySelector('#elev-input')?.offsetWidth>0 && document.querySelector('#elev .auth-warn541')?.hidden && !document.querySelector('#elev .auth-source541')");
       console.log('PASS', width, lang, theme);
     } finally {await page.dispose();}
   }

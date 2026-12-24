@@ -515,6 +515,13 @@ def stall_text(kind: str, reason: str, excerpt: str, secs: int, lang: str = "zh"
             f"一直没有动静的话：在手机的网页终端运行 `agentj doctor` 查看，或在手机上按「停止」后重发。")
 
 
+async def _say_handing(agent, send) -> None:
+    """The words are about to leave the host's queue: on the disk first, so a restart never hands them over twice."""
+    host = getattr(agent, "host", None)
+    if hasattr(type(host), "say_handing"):          # serve's Host; a stand-in host records nothing
+        await host.say_handing(send)
+
+
 class Agent:
 
     def readiness(self) -> dict:
@@ -574,6 +581,13 @@ class Agent:
 
     async def native_hold(self, send=None) -> None:
         pass
+
+    async def settle_inserts(self) -> None:
+        """The turn is over: messages that went into it (claude_steer) get their answer or their own turn."""
+
+    def handed_over(self) -> bool:
+        """A message in the harness's hands is about to open the next turn (claude_steer)."""
+        return False
 
     async def skip_steered(self, send) -> bool:
         if not getattr(send, "steering", False):
@@ -683,6 +697,8 @@ class Agent:
                 self._heal_delivered()
             return r
         async with s.lock:
+            if s.state == "pending":
+                await _say_handing(self, s)          # first: every check below still counts at the moment of the write
             if getattr(s, 'official_notice_id', None):
                 from . import notices
                 if not notices.active(self.host.st, s.official_notice_id):
@@ -778,6 +794,8 @@ class Agent:
                     try:
                         from . import default_agent, plaza_task
                         await self._identity_refresh()
+                        if send.state == "pending" and getattr(self.host, "_da", None):
+                            await _say_handing(self, send)    # the default agent's session reads it before `deliver`
                         if not (send.text or "").strip():   # F27: never an empty prompt (compose.render always names the files)
                             send.state = "failed"
                             self.fail_notice("这条消息是空的（没有文字，附件也没整理出来），没有发给 Agent J。")
@@ -797,6 +815,8 @@ class Agent:
                         if not asyncio.current_task().cancelling():
                             from .silent import finish_agent_reply
                             finish_agent_reply(self.host)
+                        if not asyncio.current_task().cancelling():
+                            await self.settle_inserts()
                         completed = getattr(send, 'completed', None)
                         if completed and not asyncio.current_task().cancelling():
                             try:
@@ -809,7 +829,7 @@ class Agent:
                         self.cur_send = None
                     self.host.agent_turn_end()
                     try:                                    # P59: context nearly full → the handover before the harness
-                        if not self.isolation_pending:
+                        if not self.isolation_pending and not self.handed_over():
                             await compactprep.proactive(self)   # runs on the current process, before the next turn
                     except asyncio.CancelledError:
                         raise

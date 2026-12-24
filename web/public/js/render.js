@@ -19,6 +19,7 @@
 // Limits (also enforced by md.js, which does not mark bigger blocks): code 20 000, TeX 4 000, mermaid 10 000 chars.
 import { t } from './t.js';
 import { upgradeComponents } from './components.js';
+import { asset, integrity } from './release.js';
 
 export const LIMIT = { code: 20000, tex: 4000, mermaid: 10000 };
 const LIBS = {
@@ -36,9 +37,9 @@ function load(name) {
   if (loading[name]) return loading[name];
   const L = LIBS[name];
   loading[name] = new Promise((res, rej) => {
-    if (L.css) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = L.css; document.head.appendChild(l); }
+    if (L.css) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.integrity = integrity(L.css); l.href = asset(L.css); document.head.appendChild(l); }
     const s = document.createElement('script');
-    s.src = L.js; s.async = true;
+    s.integrity = integrity(L.js); s.src = asset(L.js); s.async = true;
     s.onload = () => (window[L.g] ? res(window[L.g]) : rej(new Error(name)));
     s.onerror = () => { loading[name] = null; s.remove(); rej(new Error(name)); };   // next page tries again
     document.head.appendChild(s);

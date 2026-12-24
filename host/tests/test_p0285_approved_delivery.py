@@ -3,7 +3,6 @@ import _hermetic
 import asyncio
 import pathlib
 import subprocess
-import shlex
 import tempfile
 import unittest
 from unittest import mock
@@ -80,49 +79,3 @@ class ApprovedDelivery(unittest.IsolatedAsyncioTestCase):
     async def test_timer_list_filter_is_not_secret_output(self):
         decision, _ = await self.request({'command':"systemctl --user daemon-reload; systemctl --user list-timers --all --no-pager | grep -E 'qa-never'"})
         self.assertEqual(decision['behavior'],'allow'); self.assertFalse(self.a.risk_denied)
-
-
-class DisplayBoundary(unittest.TestCase):
-    def test_unknown_and_secret_producers_stay_on_controlled_route(self):
-        from agentj.secret_display_route import reveals_to_session
-        tails = ['base64 ~/.ssh/id_ed25519; printf ready',
-                 'dd if=/proc/self/environ; printf ready',
-                 'qa-secret-dumper; printf ready',
-                 'printf "$SERVICE_TOKEN"', 'printf "${SERVICE_TOKEN}"',
-                 'printf "$(cat ~/.env)"', 'printf "`cat ~/.env`"',
-                 'env; printf ready', 'printenv; printf ready',
-                 'bw get password synthetic; printf ready',
-                 'security find-generic-password -w; printf ready',
-                 'git credential fill; printf ready',
-                 'cat ~/.env | grep TOKEN; printf ready',
-                 'grep TOKEN ~/.env', 'grep TOKEN < ~/.env',
-                 'python3 -c "print(123)"; printf ready',
-                 'python3 -c "import os; os.system(\'qa-secret-dumper\')"; printf ready',
-                 'systemctl --user show-environment; printf ready',
-                 'systemctl --user status qa.service | grep TOKEN',
-                 'cat <<EOF\nsynthetic\nEOF\nprintf ready']
-        for tail in tails:
-            with self.subTest(tail=tail):
-                self.assertTrue(reveals_to_session('Bash',{'command':'systemctl --user start qa.service; '+tail}))
-
-    def test_unit_writer_is_closed_and_cannot_write_to_output_aliases(self):
-        from agentj.secret_display_route import reveals_to_session
-        program = "import os; d=os.path.expanduser('~/.config/systemd/user'); open(d+'/synthetic.service','w').write('[Service]\\nExecStart=/usr/bin/true\\n')"
-        command = 'python3 -c ' + shlex.quote(program) + '; systemctl --user daemon-reload; systemctl --user list-timers --no-legend | grep synthetic | cut -c1-80'
-        self.assertFalse(reveals_to_session('Bash', {'command':command}))
-        programs = ["open('/dev/stdout','w').write(open('/proc/self/environ').read())",
-                    "open('/dev/stderr','w').write('synthetic')",
-                    "open('/dev/tty','w').write('synthetic')",
-                    "open('/proc/self/fd/1','w').write('synthetic')",
-                    "open('/dev/fd/1','w').write('synthetic')",
-                    "import os; d=os.path.expanduser('~/.config/systemd/user'); open(d+'/synthetic.service','w').write(open('/proc/self/environ').read())",
-                    "import os; d=os.path.expanduser('~/.config/systemd/user'); open(d+'/../synthetic.service','w').write('synthetic')"]
-        for program in programs:
-            with self.subTest(program=program):
-                self.assertTrue(reveals_to_session('Bash',{'command':'systemctl --user start qa.service; python3 -c '+shlex.quote(program)+'; printf ready'}))
-        for command in ['PATH=/tmp systemctl --user start qa.service; printf ready',
-                        '/tmp/systemctl --user start qa.service; printf ready',
-                        'systemctl --user start qa.service; systemctl --user list-timers | qa-secret-dumper | grep qa',
-                        'systemctl --user start qa.service; systemctl --user list-timers | grep qa ~/.env']:
-            with self.subTest(command=command):
-                self.assertTrue(reveals_to_session('Bash',{'command':command}))

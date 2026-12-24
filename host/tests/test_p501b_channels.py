@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
 from agentj import channel_policy as policy
-from agentj.channel_avatar import choice, choose, public_reply, handoff
+from agentj.channel_avatar import choose, public_reply
 
 
 class Policy(unittest.TestCase):
@@ -14,13 +14,6 @@ class Policy(unittest.TestCase):
         for action in ('answer', 'translate', 'image.generate', 'image.edit', 'web.search'):
             self.assertFalse(policy.channel_forbidden(action), action)
 
-    def test_selection_inherits_single_and_prompts_once_for_multiple(self):
-        main = {'kind':'claude', 'model':'sonnet', 'profile':'subscription'}
-        self.assertEqual(choice(main, {}, ['claude'])['config'], main)
-        first = choice(main, {}, ['claude', 'codex'])
-        self.assertTrue(first['ask']);self.assertEqual(first['recommend'], 'codex')
-        self.assertFalse(choice(main, {'asked':True}, ['claude','codex'])['ask'])
-
     def test_free_and_openrouter_never_implicit_paid_fallback(self):
         with self.assertRaises(ValueError):choose('openrouter', {}, ['codex'], router_bound=False)
         with self.assertRaises(ValueError):choose('openrouter', {}, ['opencode'], router_bound=True)
@@ -29,19 +22,9 @@ class Policy(unittest.TestCase):
         self.assertEqual(choose('codex', {}, ['codex'])['kind'], 'codex')
 
     def test_copy_runtime_name_and_no_internal_leak(self):
-        host=NS(st=NS(agent_name=lambda:'Maya'))
-        self.assertEqual(handoff(host), '已转给 Agent J - Maya，请回 Agent J 网页跟它确认')
         for text in ('saved at /work/user/out.png', '调用 image_generation 完成', '贾维斯做好了', '目录在 ~/work', 'C:\\Users\\me\\out.png'):
             self.assertIsNone(public_reply(text), text)
         self.assertEqual(public_reply('画好了，一只橘猫。'), '画好了，一只橘猫。')
-
-    def test_owner_chosen_legacy_name_stays_data_in_handoff(self):
-        for name in ('Jarvis', '贾维斯', 'Jarvis Maya'):
-            host=NS(st=NS(agent_name=lambda:name))
-            self.assertIn('Agent J - '+name, handoff(host))
-        for name in ('Jarvis /private/file', '贾维斯 image_generation'):
-            host=NS(st=NS(agent_name=lambda:name))
-            self.assertIn('已转给 Agent J，', handoff(host))
 
 
 class Routing(unittest.IsolatedAsyncioTestCase):
@@ -133,7 +116,6 @@ class Runtime(unittest.IsolatedAsyncioTestCase):
         from _testtmp import TEST_TMP
         from agentj.state import State
         from agentj.external_channels import ExternalChannels
-        from agentj.peer_session import TurnResult
         from unittest.mock import MagicMock
         self.tmp=tempfile.TemporaryDirectory(dir=TEST_TMP)
         self.addCleanup(self.tmp.cleanup)
@@ -146,8 +128,7 @@ class Runtime(unittest.IsolatedAsyncioTestCase):
         self.host=NS(st=self.st,agent_cfg={'kind':'claude','model':'sonnet','dir':str(work)},preferences={},
                      stopped=lambda:False,agent_notice=MagicMock(),_bg=bg,lang='zh',
                      hist=NS(turns={}),hist_add=MagicMock(return_value={'id':7}),agent=NS(submit=MagicMock(),cur_send=None))
-        self.model=AsyncMock(return_value=TurnResult('reply','你好','',None,None))
-        self.channel=ExternalChannels(self.host,model=self.model)
+        self.channel=ExternalChannels(self.host)
         self.host.external_channels=self.channel
         self.channel.index=__import__('agentj.peer_guard',fromlist=['SecretIndex']).SecretIndex()
 
@@ -158,25 +139,6 @@ class Runtime(unittest.IsolatedAsyncioTestCase):
         self.channel.closed=True
         await self.channel.sessions.stop_all()
         self.channel.store.close()
-
-    async def test_receive_is_durable_separate_and_never_main_submission(self):
-        from agentj.wechat_store import Store
-        reply=await self.channel.receive_owner('mail','one','Hello')
-        self.assertEqual(reply,'你好')
-        self.assertIsNone(await self.channel.receive_owner('mail','one','Hello'))
-        self.model.assert_awaited_once();self.host.agent.submit.assert_not_called()
-        self.assertNotEqual(self.channel.store.path,Store(self.st).path)
-        self.assertEqual(next(iter(self.channel.store.data['records'].values()))['source'],'mail')
-
-    async def test_revocation_during_model_wait_drops_reply(self):
-        valid=[True]
-        async def model(*args):
-            valid[0]=False
-            from agentj.peer_session import TurnResult
-            return TurnResult('reply','must not escape','',None,None)
-        self.channel.model=model
-        self.assertIsNone(await self.channel.receive_owner('telegram','one','Hello',valid=lambda:valid[0]))
-        self.host.agent.submit.assert_not_called()
 
     async def test_session_config_dynamic_shared_or_explicit(self):
         self.assertEqual(self.channel.sessions.cfg()['model'],'sonnet')
@@ -219,7 +181,7 @@ class Runtime(unittest.IsolatedAsyncioTestCase):
         from test_p501_wechat import ACCOUNT, Transport
         result=TurnResult('reply','一只橘猫','',None,None)
         result.images=[('image/png',b'\x89PNG\r\n\x1a\nfixture')]
-        c=WeChat(self.host,model=AsyncMock(return_value=result))
+        c=WeChat(self.host)
         c.index=self.channel.index;c.store.data['account']=dict(ACCOUNT)
         c.open_card=lambda _:None;c.publish=lambda:None
         # P562: an image request while the main harness (Claude here) has no image tool → the owner's Codex draws it
@@ -300,16 +262,6 @@ class Native(unittest.IsolatedAsyncioTestCase):
 class FailureSemantics(unittest.IsolatedAsyncioTestCase):
     asyncSetUp = Runtime.asyncSetUp
     asyncTearDown = Runtime.asyncTearDown
-    async def test_model_unavailable_waits_without_handoff_or_main_execution(self):
-        from agentj.peer_session import TurnResult
-        self.channel.model=AsyncMock(return_value=TurnResult('ask_owner','','',None,'login'))
-        self.channel.open_card=__import__('unittest.mock',fromlist=['MagicMock']).MagicMock()
-        reply=await self.channel.receive_owner('mail','unavailable','Hello')
-        self.assertIn('没有登录或登录已过期',reply)   # P540: says why, not a bare 「暂时不可用」
-        self.assertNotIn('已转给',reply)
-        self.assertEqual(next(iter(self.channel.store.data['records'].values()))['state'],'waiting_model')
-        self.channel.open_card.assert_not_called();self.host.agent.submit.assert_not_called()
-
     async def test_revoked_channel_cannot_claim_or_deliver_queued_handoff(self):
         from agentj import provenance,telegram
         from unittest.mock import patch
@@ -324,55 +276,6 @@ class FailureSemantics(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(await send.wait_ready())
             record['state']='pending'
             self.assertEqual((await self.channel.claim('revoked',source=provenance.phone()))['why'],'channel_revoked')
-
-class ReworkE(unittest.IsolatedAsyncioTestCase):
-    asyncSetUp = Runtime.asyncSetUp
-    asyncTearDown = Runtime.asyncTearDown
-
-    async def test_mail_and_telegram_images_and_text_reach_avatar(self):
-        from unittest.mock import patch
-        image = b'\x89PNG\r\n\x1a\nfixture'
-        wd = self.host.agent_cfg['dir']
-        for source in ('mail', 'telegram'):
-            path = self.channel.store.place(wd, image, 'photo.png', 'image/png')
-            text_path = self.channel.store.place(wd, b'Summarize this fixture document.', 'notes.txt', 'text/plain')
-            blobs = [NS(path=path, mime='image/png'), NS(path=text_path, mime='text/plain')]
-            with patch.object(self.channel, 'assistant', AsyncMock(return_value='收到')) as assistant:
-                await self.channel.receive_owner(source, source, 'Look and summarize', [path, text_path], blobs=blobs)
-            self.assertEqual(assistant.call_args.args[1], [image])
-            self.assertIn('Summarize this fixture document.', assistant.call_args.args[0])
-            self.assertNotIn(wd, assistant.call_args.args[0])
-            self.host.agent.submit.assert_not_called()
-
-    async def test_paths_only_image_reaches_avatar(self):
-        from unittest.mock import patch
-        image = b'\x89PNG\r\n\x1a\nfixture'
-        path = self.channel.store.place(self.host.agent_cfg['dir'], image, 'photo.png', 'image/png')
-        with patch.object(self.channel, 'assistant', AsyncMock(return_value='收到')) as assistant:
-            await self.channel.receive_owner('mail', 'paths-only', 'Look', [path])
-        self.assertEqual(assistant.call_args.args[1], [image])
-
-    async def test_attachment_symlink_or_outside_inbox_never_read(self):
-        from pathlib import Path
-        from unittest.mock import patch
-        wd = self.host.agent_cfg['dir']
-        secret = Path(wd) / 'private.txt'
-        secret.write_text('fixture-owner-secret')
-        link = Path(self.channel.store.place(wd, b'placeholder', 'linked.txt', 'text/plain'))
-        link.unlink();link.symlink_to(secret)
-        with patch.object(self.channel, 'assistant', AsyncMock(return_value='收到')) as assistant:
-            await self.channel.receive_owner('telegram', 'unsafe-paths', 'Look', [str(link), str(secret)])
-        self.assertNotIn('fixture-owner-secret', assistant.call_args.args[0])
-        self.assertEqual(assistant.call_args.args[1], [])
-
-    async def test_old_domestic_config_waits_without_starting_unsupported_cli(self):
-        from unittest.mock import patch
-        for kind in ('kimi', 'qwen', 'dsh'):
-            self.channel.store.data['avatar'] = {'config':{'kind':kind}}
-            with patch.object(self.channel.sessions, '_exe') as resolve:
-                result=await self.channel.sessions.turn({'id':'owner'}, {}, 'Hello')
-            self.assertEqual(result.error, 'harness_unavailable')
-            resolve.assert_not_called()
 
 class NativeEnvironment(unittest.TestCase):
     def test_proxy_values_only_in_child_environment(self):

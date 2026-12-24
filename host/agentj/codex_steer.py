@@ -78,6 +78,8 @@ def eligible(a, send) -> str | None:
         return "isolation_pending"
     if getattr(send, "sid", None) is None or any(getattr(send, k, None) for k in _HOST_SENDS):
         return "not_say"
+    if getattr(send, "delivery_prepare", None) is not None:
+        return "card"                        # a submitted form waits its turn: its hand-over is recorded first (Agent.deliver)
     if not a.persist or a.research or a.cfg.get("_workflow_ceo") or a.collect is not None:
         return "not_main"
     if not _owner(getattr(send, "source", None)):
@@ -115,8 +117,10 @@ async def steer(a, send) -> bool:
     result = "ok"
     try:
         async with send.lock:
+            from .agent import _say_handing, estopped
+            if send.state == "pending":
+                await _say_handing(a, send)           # as in Agent.deliver
             guard = getattr(send, "delivery_allowed", None)
-            from .agent import estopped
             if (getattr(a, "isolation_pending", False) or send.state != "pending" or (callable(guard) and not guard())
                     or estopped(a.host) or _cut(a)):
                 result = "state"

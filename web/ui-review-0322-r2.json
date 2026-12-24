@@ -25,7 +25,7 @@
   "retained_manifest": "deferred/0.30.22/manifest.json",
   "active": {
     "web/public/app.css": {
-      "sha256": "c5abebd8b2590bf03abb38b0a2bdb155a8fc1a041b3c6a1dae4bbb22f8fcca8e",
+      "sha256": "9026cf0158624d3daff0d903bce4c1f25d04fe6cb5586c802418d8f6e1457356",
       "approved": [
         "APPROVAL-0387-peachy-lotion-text-1202.md",
         "r3_final_decision",
@@ -59,6 +59,7 @@
         "OWNER-button-display-1222.md",
         "SCOPE-vr-0333-integ1-1223.md",
         "SCOPE-vr-0333-integ2-1223.md",
+        "SCOPE-vr-0334-integ1-1224.md",
         ".jarvis/REJECT-0386-preview-composer-icons-1201.md"
       ],
       "propagation": {
@@ -73,7 +74,7 @@
       }
     },
     "web/public/i18n.js": {
-      "sha256": "0b85e1d182c7dab8c588fd7d560ac8aef1a83e983c337b6bc02ae1222dfb63d4",
+      "sha256": "2fc7280a9460da3b5b44a72c94395b65e7497f2c0482ecc20a14656282fdfd0c",
       "approved": [
         "DECISION-shared-dialog-other-card-1218.md",
         "R0114-unknown-price-increment-1212",
@@ -126,7 +127,8 @@
         "vr-cloud-claude-quota-stale-1222",
         "SCOPE-vr-0333-integ1-1223.md",
         "SCOPE-vr-0333-integ2-1223.md",
-        "SCOPE-vr-0333-integ3-1223.md"
+        "SCOPE-vr-0333-integ3-1223.md",
+        "SCOPE-vr-0334-integ1-1224.md"
       ],
       "propagation": {
         "baseline_sha256": "503475a6eec8a3c249de33706b6491b4a60642c8a052f7b2fa9212c722bfd2af",
@@ -140,7 +142,7 @@
       }
     },
     "web/public/index.html": {
-      "sha256": "de171bb4bd9111b16d847540420ff42259b6bfa862e79c6103f2cd0c0aea4aa2",
+      "sha256": "72b45e8f8634b975814b66f052ac8dc447267113f5004f063580e6c5b92a3274",
       "approved": [
         "DECISION-shared-dialog-other-card-1218.md",
         "APPROVAL-0387-peachy-lotion-text-1202.md",
@@ -180,6 +182,7 @@
         "OWNER-button-display-1222.md",
         "SCOPE-vr-0333-integ1-1223.md",
         "SCOPE-vr-0333-integ2-1223.md",
+        "SCOPE-vr-0334-integ1-1224.md",
         ".jarvis/REJECT-0386-preview-composer-icons-1201.md"
       ],
       "propagation": {
@@ -194,13 +197,14 @@
       }
     },
     "web/public/js/accounts.js": {
-      "sha256": "f4eafe6d1c4e5b0bbb595cb8dbe283726e629bc47aff9275f7b149e4fadbad4c",
+      "sha256": "5a2b037fd303bf8ec165b52445aec59d8c221693d49526075511ae99aa010b38",
       "approved": [
         "r3_final_decision",
         "SCOPE-credit-low-fix3-0313.md",
         "SCOPE-credit-low-fix4-0313.md",
         "SCOPE-0.31.23.md",
-        "SCOPE-vr-auth-rescue-hang-1222.md"
+        "SCOPE-vr-auth-rescue-hang-1222.md",
+        "SCOPE-vr-0334-integ1-1224.md"
       ]
     },
     "web/public/js/approval-layout0281.js": {
@@ -268,7 +272,7 @@
       }
     },
     "web/i18n/web.zh.json": {
-      "sha256": "eca24f87676d5742ccdc3b9335e82891944970ec7ce04f44edb96a725d3828f4",
+      "sha256": "b7788fef517c6be7fa1ddffeed41c78c07ac11c84c67b3babb3bce8acac7fa83",
       "approved": [
         "DECISION-shared-dialog-other-card-1218.md",
         "R0114-unknown-price-increment-1212",
@@ -321,7 +325,8 @@
         "vr-cloud-claude-quota-stale-1222",
         "SCOPE-vr-0333-integ1-1223.md",
         "SCOPE-vr-0333-integ2-1223.md",
-        "SCOPE-vr-0333-integ3-1223.md"
+        "SCOPE-vr-0333-integ3-1223.md",
+        "SCOPE-vr-0334-integ1-1224.md"
       ],
       "propagation": {
         "baseline_sha256": "a28f8bb29f6e82495383698d35a9e7cb5e2bd07c296fe9e9ad0004c193e5567c",
@@ -335,7 +340,7 @@
       }
     },
     "web/i18n/web.en.json": {
-      "sha256": "99066e393a7f8220ee18bd280bc3d3e0f7e6a84eee4c5740aa48517710729ea5",
+      "sha256": "30c693540925753c0cf9bde3d7bdade17fd78275e34075662aaf999db2bfa380",
       "approved": [
         "DECISION-shared-dialog-other-card-1218.md",
         "R0114-unknown-price-increment-1212",
@@ -388,7 +393,8 @@
         "vr-cloud-claude-quota-stale-1222",
         "SCOPE-vr-0333-integ1-1223.md",
         "SCOPE-vr-0333-integ2-1223.md",
-        "SCOPE-vr-0333-integ3-1223.md"
+        "SCOPE-vr-0333-integ3-1223.md",
+        "SCOPE-vr-0334-integ1-1224.md"
       ],
       "propagation": {
         "baseline_sha256": "953d85766bdaa826519410dfd28d282c5baae6ca710946dc7317f8c2509fc3f8",
@@ -402,7 +408,7 @@
       }
     },
     "web/i18n/web.zh.src.json": {
-      "sha256": "041292c5746e0a40f11a043cc4318e0468068b2e48d58755675867f857bf63b5",
+      "sha256": "b24e6fbad16b8b290c609cde43638f1ed82b4036dfec0f8249083b002c82656d",
       "approved": [
         "DECISION-shared-dialog-other-card-1218.md",
         "R0114-unknown-price-increment-1212",
@@ -455,7 +461,8 @@
         "vr-cloud-claude-quota-stale-1222",
         "SCOPE-vr-0333-integ1-1223.md",
         "SCOPE-vr-0333-integ2-1223.md",
-        "SCOPE-vr-0333-integ3-1223.md"
+        "SCOPE-vr-0333-integ3-1223.md",
+        "SCOPE-vr-0334-integ1-1224.md"
       ],
       "propagation": {
         "baseline_sha256": "0080c4978b32723b8ebe75318314ff6880e81a502024340e30d296f8b3d2dbdf",
@@ -469,7 +476,7 @@
       }
     },
     "web/i18n/web.zh.override.json": {
-      "sha256": "e08eaa75c2e154f0a76d0b0f9e5ae91c658cf31c1f46fea2a867f4de6166ac56",
+      "sha256": "bf7808baf5a2c388d047f7046afb036ccfd19c5e3c8b181e70d5d991697ae7c5",
       "approved": [
         "DECISION-shared-dialog-other-card-1218.md",
         "R0114-unknown-price-increment-1212",
@@ -522,7 +529,8 @@
         "vr-cloud-claude-quota-stale-1222",
         "SCOPE-vr-0333-integ1-1223.md",
         "SCOPE-vr-0333-integ2-1223.md",
-        "SCOPE-vr-0333-integ3-1223.md"
+        "SCOPE-vr-0333-integ3-1223.md",
+        "SCOPE-vr-0334-integ1-1224.md"
       ],
       "propagation": {
         "baseline_sha256": "ba7d8a209b6838fcc123e176ef3d260f2504cf64b89a896fed83d587bd966e0d",
@@ -542,7 +550,7 @@
       ]
     },
     "web/public/js/api.js": {
-      "sha256": "dd5d7718bd3eb551d330aaf06f9abd9a062953d31ebcc5a076b3558e78c319c6",
+      "sha256": "5d7a65087883499fbb5b443f2e76a9fa1064e6e6b205e102c5641081fc700fc2",
       "approved": [
         "r3_final_decision",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
@@ -552,7 +560,8 @@
         "INCOMING-phone-weak-signal-reconnect-1203.md",
         "INCOMING-0311-compact-while-busy-1204.md",
         "SCOPE-0.31.23.md",
-        "SCOPE-vr-0332-integ3-1223.md"
+        "SCOPE-vr-0332-integ3-1223.md",
+        "SCOPE-vr-0334-integ1-1224.md"
       ]
     },
     "web/public/js/authcard.js": {
@@ -573,7 +582,7 @@
       }
     },
     "web/public/js/elevate.js": {
-      "sha256": "2e603bb27dd275f8edac94c4b82586e97a07241f21df86b62a146ba3ec2f732d",
+      "sha256": "9fcf7fc69936918ecd0ea3194c9b9062df6b6b518bc6b5a9faa981e66dc5ba2d",
       "approved": [
         "r3_final_decision",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
@@ -581,7 +590,9 @@
         "SCOPE-0.31.17.md",
         "SCOPE-vr-0332-integ3-1223.md",
         "SCOPE-vr-0333-integ1-1223.md",
-        "SCOPE-vr-0333-integ2-1223.md"
+        "SCOPE-vr-0333-integ2-1223.md",
+        "SCOPE-vr-cloud-red-web-tail-1222.md",
+        "SCOPE-vr-0334-integ1-1224.md"
       ],
       "propagation": {
         "baseline_sha256": "db966770efcd337fbf2b0e014ee384926240215940101b6ece29676add9844ef",
@@ -589,9 +600,10 @@
       }
     },
     "web/public/js/forms.js": {
-      "sha256": "704b01d1ac4b1aa3ce6d095f7a7ca63f86d24fc4897538f85946359c3d7da1ac",
+      "sha256": "a84997dd994bd36d319bf47c28686ba1bdf0cd6409e8152816824b29070482f1",
       "approved": [
-        "r3_final_decision"
+        "r3_final_decision",
+        "SCOPE-vr-0334-integ1-1224.md"
       ]
     },
     "web/public/js/friends-tell-card.js": {
@@ -608,12 +620,13 @@
       ]
     },
     "web/public/js/media.js": {
-      "sha256": "62373dce00614d80333b720aa86e34be138870010556b272f81bdf7b2be5d950",
+      "sha256": "097ad3ae4c558501584bc8de7d5c29efa9940ec9f72a918ea0793b4a84c692f8",
       "approved": [
         "r3_final_decision",
         "0.30.84_signed_baseline_and_0.30.85_L0_repairs",
         "APPROVAL-0386-integrate-1201.md",
-        "SCOPE-vr-file-limits-1219.md"
+        "SCOPE-vr-file-limits-1219.md",
+        "SCOPE-vr-0334-integ1-1224.md"
       ]
     },
     "web/public/js/popup-layout.js": {
@@ -640,7 +653,7 @@
       ]
     },
     "web/public/js/settings.js": {
-      "sha256": "b444e1981a660def645b0beaf8a77f9a4c6e67189ed05edf91125fc5e13936ae",
+      "sha256": "fb14946974d7efb679b6b7c64287a64a466a5cb4d5b7e88dffbdf9da898cf963",
       "approved": [
         "DECISION-shared-dialog-other-card-1218.md",
         "r3_final_decision",
@@ -655,7 +668,8 @@
         "REPORT-vr-r0103-web-reconnect-1211.md",
         "REPORT-vr-0324-release-1220.md",
         "OWNER-button-display-1222.md",
-        "SCOPE-vr-0332-integ3-1223.md"
+        "SCOPE-vr-0332-integ3-1223.md",
+        "SCOPE-vr-cloud-red-web-tail-1222.md"
       ]
     },
     "web/public/js/t.js": {
@@ -666,14 +680,15 @@
       ]
     },
     "web/public/js/ui.js": {
-      "sha256": "ea3a208036f41674d3cc04bfc8638c0cfda37d74a5bac637ba0013a7bd7f83e2",
+      "sha256": "72bda6419d4adb3dd34a2457d40a47749d45541639f0304a01da50dfca9e9157",
       "approved": [
         "r3_final_decision",
         "0.30.85_scope_review",
         "INCOMING-0388-toast-clipped-1203.md",
         "SCOPE-0.31.17.md",
         "SCOPE-vr-0333-integ1-1223.md",
-        "SCOPE-vr-0333-integ2-1223.md"
+        "SCOPE-vr-0333-integ2-1223.md",
+        "SCOPE-vr-0334-integ1-1224.md"
       ]
     },
     "web/interactions.json": {

@@ -392,13 +392,9 @@ class SharedInbox(unittest.IsolatedAsyncioTestCase):
 
     async def test_group_denial_precedes_long_task_exemptions_and_foreign_hook_yield(self):
         self.a.cur_send = SimpleNamespace(source=provenance.telegram_group(PROXY, MEMBER, "proxy", OWNER))
-        with patch("agentj.capability.host_mediated", return_value=True) as mediated, \
-             patch("agentj.capability.brief_allows", return_value=True) as brief:
-            self.h.brief_scope = {"test": "confirmed owner brief"}
-            result = await self.h.ask("Bash", {"command": "agentj capability status"})
-            self.assertEqual(result["behavior"], "allow")
-            mediated.assert_not_called()
-            brief.assert_not_called()
+        self.h.brief_scope = {"test": "confirmed owner brief"}
+        result = await self.h.ask("Bash", {"command": "agentj capability status"})
+        self.assertEqual(result["behavior"], "allow")
         # Other answering hooks are still logged without changing the source. 0.33.0 security r2 MEDIUM-3: only a turn the
         # tunnel is carrying (phone_turn) takes the tunnel's answer, so model the group's delivered turn as one.
         self.a.phone_turn = True

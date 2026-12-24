@@ -8,6 +8,7 @@ import {composeMentions} from './workflow-compose.js';
 import {mentions as busyMentions} from './busy.js';   // 0.26.9 #430: a background task put in the composer from its row's @
 import {fitAbove} from './fit.js';
 import {settleRobots} from './robot-color.js';
+import {asset} from './release.js';
 import {RelayMD} from './md.js';
 import { bindReading, cardReading, dismissCardReading } from './fullscreen-reader.js';
 import {t, lang, onLang} from './t.js';
@@ -89,7 +90,7 @@ function buildDeck(focus){const e=$('five-menu'),was=document.activeElement?.clo
  const addSystem=([key,title],i)=>{
   const b=button('',()=>go(key),'fp-menu-card'+(key==='agentj'?' fp-dark-4':''));b.dataset.page=key;b.style.setProperty('--fp-i',String(i));cardColor(b,key,systemColorId(key));
   const head=node('div',undefined,'fp-menu-head');
-  if(key==='agentj'){const img=node('img');img.src='assets/five-robot.png';img.alt='';head.append(img);}else head.append(globalIcon(key));
+  if(key==='agentj'){const img=node('img');img.src=asset('assets/five-robot.png');img.alt='';head.append(img);}else head.append(globalIcon(key));
   head.append(node('span',[current===key&&t('p244.fivepages5'),menuCount(key)].filter(Boolean).join(' · '),'fp-current'));
   b.append(head,node('h2',title),node('p',t(notes[key])));deck.append(b);
  };

@@ -24,8 +24,13 @@ https://agentj.app/security/).
 | `public/manifest.webmanifest` | install to home screen (iOS needs it for push): name "Agent J", icons `brand/img/icon-{192,512}.png` + `icon-512-maskable.png`, colours = tokens (`background_color` = `theme_color` = Sooty; the maskable stands on Sooty because Android's splash takes the maskable icon first — P364; `theme-color` meta is Lotion / Sooty by scheme, Sooty at an installed Android app's launch) |
 | `public/proto/{noise,wire}.js` | **build copies** of `../protocol/*.js`; never edit here |
 | `public/version.json` / `version.js` | SHA-256 per shipped file + `combined`; `version.js` is the same manifest as a module (CSP `connect-src` allows only the relay, so the page cannot fetch JSON) |
+| `pack.mjs` → `public/.packed/` | br + gzip twins of the public files, `<sha256 of the original>.br\|.gz`, and `index.json` (ADR-A208). `wrangler deploy` / `wrangler dev` run it first (`[build]` in `wrangler.toml`, about 13 s). Generated, not committed, not in `version.json`, not reachable by URL: the Worker sends a twin under the original's address, and the original when there is none. It also holds the release folders: the home page that points at `/r/<D>/…`, and the files of the previous release (ADR-A209) |
+| `release-dirs.mjs` | what belongs to `/r/<D>/`, and how the home page is derived from `index.html`: addresses, `integrity`, the list of every module with its digest, the two scripts below; nothing else. Used by `pack.mjs` |
+| `releases.json` | the digests we published ourselves, oldest first. A deploy carries a previous release only if it is in here; add one with `node pack.mjs --record` (see Deploy) |
+| `back.mjs` | go back to an older release in one step (see Deploy, "Going back") |
+| `public/js/release-start.js`, `release-heal.js`, `release.js` | only on the home page made by `release-dirs.mjs`. `release-start.js` starts the page when the browser has checked every module against its digest, and sends a browser that cannot check them to the plain page (`__Host-aj_plain`, one week). `release-heal.js` reloads a page that did not start, at most three times in a row (after 1, 3 and 20 seconds). `release.js` gives code that loads something later its address and its digest: a new script or style needs `integrity(path)`, a new `import()` needs `guarded(path)`; `test/vr-cloud-web-cache-1224.test.mjs` fails on one without |
 | `build.mjs` | copies proto + brand, writes `i18n.js`, syncs the Chinese text inside `[data-i18n]` / `[data-i18n-attr]` of `index.html`, writes the manifest; `--print-hash` prints `combined` from the sources without writing. In the public export (web/ without `../brand`) the committed `public/brand/` copy is the source — same bytes, same hash |
-| `worker.ts` + `wrangler.toml` | Worker `agentjarvis-web` (no imports) on `WEB_HOST` + `LEGACY_WEB_HOST`; page routes `SPA_PATHS` (`/friends`, exact) are served as `index.html`; any other host / non-GET/HEAD / malformed relay URL → 404; CSP `connect-src` = `RELAY_URL` + `LEGACY_RELAY_URL` exactly, security headers (`webHeaders()`), `noindex` |
+| `worker.ts` + `entry.ts` + `wrangler.toml` | Worker `agentjarvis-web` (`worker.ts` has no imports; wrangler starts `entry.ts`, which passes on only the handler and the Durable Object, because workerd refuses text constants as exports) on `WEB_HOST` + `LEGACY_WEB_HOST`; page routes `SPA_PATHS` (`/friends`, exact) are served as `index.html`; any other host / non-GET/HEAD / malformed relay URL → 404; CSP `connect-src` = `RELAY_URL` + `LEGACY_RELAY_URL` exactly, security headers (`webHeaders()`), `noindex` |
 | `test/serve.mjs` | `startWebServer({port:0, relayCsp:'ws://127.0.0.1:*'})` → `{url, port, stop}`, same headers as the Worker |
 | `test/fakehost.mjs` | JS fake relay+host (responder, real noise.js) speaking §8 + §10 (say, blobs + WAV check, hist_* + frag, question, meter, models, menu, say_cancel, slash); verifies answer signatures with wire.js; `p33:false` = an older host; not a relay implementation |
 | `test/browser.mjs` | own headless Chromium (never :9222), fake camera + microphone, page helpers |
@@ -115,10 +120,62 @@ Local relays must be `ws://127.0.0.1:<port>` (what `parsePairing` accepts beside
 
 ## Verify the deployed page (anyone)
 `node web/build.mjs --print-hash` on the public source must equal the hash in the badge panel; stricter: download each
-served file and compare with `version.json`.
+served file and compare with `version.json`. The home page `/` is derived from `index.html`, so compare `index.html` at
+`/abcdefgh/` (any 8-character seat address serves it unchanged), and `/r/<D>/<path>` with the same list.
 
 ## Deploy (CEO only)
-`node build.mjs`, the tests, then `wrangler deploy` from this directory with your own account (`account_id` in `wrangler.toml`).
+1. `node build.mjs`, then the tests.
+2. `node pack.mjs --record` writes this release's digest into `releases.json`. Commit it with the release.
+3. `wrangler deploy` from this directory with your own account (`account_id` in `wrangler.toml`), to everybody at once.
+   **The very first deploy with `/r/`: `AJ_WEB_PREVIOUS=none wrangler deploy`** (the site does not know releases yet).
+
+The build first copies the release that is live now, so pages already open keep working. What it does depends on
+`x-agentj-releases` of the live `/version.json`:
+
+| The site says | Meaning | The build |
+|---|---|---|
+| one or two digests | the releases it serves | copies the previous one, if `releases.json` has its digest; every file is checked |
+| `off` | `RELEASE_CACHE` is not on | goes on without a previous release |
+| `unavailable` | the site cannot read its own list | stops |
+| nothing | an older site, or something in between removed it | stops |
+
+If it stops, a person decides: `AJ_WEB_PREVIOUS=<public folder of the live release>` (it must be in `releases.json` too), or
+`AJ_WEB_PREVIOUS=none` (pages that are open now need a refresh). **"Not in releases.json"**: check out the source of the release that
+should be live, run `node build.mjs --print-hash`. Same digest: it is ours, record it with `node pack.mjs --record <its public folder>`.
+Another digest: treat the site as changed by somebody else and use `none`.
+
+Rules for every release:
+- **Whenever files change, raise the version** (`cache-generations.json`), above all for a security fix. A page that is open compares only
+  the version text: with the same text it never offers the update and stays on the old files until it is opened again. `pack.mjs`
+  warns about it.
+- **No gradual deployment by percentage.** The page and its files would come from different releases, and pages would fail at random.
+- **After somebody else changed the live site, even briefly:** cleaning up is not enough. Publish a new release with a different
+  digest (raise the version) and `AJ_WEB_PREVIOUS=none`. The same digest means the same addresses, and a phone may have kept what
+  it got from them. Checked files cannot run changed; the PDF worker, the plain page and seat pages have no such check, but nothing
+  of them is kept, so they are right again once the site is. Fonts and pictures of the home page are not checked: a changed one stays
+  until that new release.
+
+To take a bad release down, deploy with `RELEASE_CACHE = "current"` (previous release gone) or `"off"` (nothing is kept by browsers) in
+`wrangler.toml`; the site is then not asked for the previous one. Going back from `off` to `on` starts without a previous release.
+Any other value, other case included, or the setting missing, twice or outside `[vars]`: the build stops. A remark behind it is fine.
+If the live site got one another way (dashboard, `--var`), it acts as `off`, and `/` and `/version.json` say so in `x-agentj-setting`.
+
+### Going back
+From the **newest** source, in this directory:
+
+```
+node back.mjs <commit or tag of the older release>              # one step: checks, packs, deploys
+node back.mjs <commit or tag of the older release> --dry-run    # everything but the upload
+AJ_WEB_PREVIOUS=none node back.mjs <commit or tag>              # the newer release is dangerous: do not carry its files
+```
+
+It takes the older source out of git into a temporary folder, gives it the `releases.json` of this checkout and runs `wrangler deploy`
+there. Pages of the newer release that are open keep working. Do not check out the older source and deploy it: its own list is too old
+to name the live release, so it stops. It also stops when the older release was never recorded, or when the live one is not in the list
+here either: get the newest source first; if that does not know it, treat the site as changed by somebody else.
+Source from before `releases.json` is deployed as it is (it knows no `/r/`): open pages need a refresh, and the next deploy needs
+`AJ_WEB_PREVIOUS=none`. `wrangler rollback` is for when even this does not work: open pages of the newer release lose their files.
+
 Verify: `curl -sI https://m.agentj.app/` → 200 with `x-robots-tag: noindex, nofollow, noarchive`, and the CSP's
 `connect-src` naming only the two relays; the same on `https://alpha-web.agentjarvis.net/`.
 
@@ -214,7 +271,7 @@ Settings → Emergency repair → **Send layout diagnostic** (设置 → 紧急�
 
 The publisher can select a fixed candidate for an explicitly listed seat through `PREVIEW_CONFIG`; browsers cannot select it themselves. Preview authorization requires an existing paired device, a fresh host attestation over the existing Noise session, and a nonce-only `PREVIEW_NONCES` Durable Object. Navigation grants expire within 60 seconds and renewal requires the live host. Listed paired browsers see “预览 / Preview” and the candidate hash in Settings and the security panel; everyone else keeps the formal collection.
 
-Build and review the candidate separately, then freeze its already-built directory with `node web/preview-bundle.mjs <candidate-public> <formal-public/.preview>`. The formal build excludes `.preview`; keep all existing formal files unchanged. This exact directory is a generated, gitignored artifact location: the publisher still fingerprints its entire filesystem inventory and requires both shared secret scanners on every decoded resource. Deploy only through the reviewed B-only preview publisher plan, including independent QA/security, installed host union hashes and before/after live SHA evidence. The first DO migration needs a forward restore that preserves the class and disables the seat list, rather than assuming an old no-DO version can roll back.
+Build and review the candidate separately, then freeze its already-built directory with `node web/preview-bundle.mjs <candidate-public> <formal-public/.preview>`. The builder leaves out what no previewed page asks for (`unusedInPreview`: the previous release's styles and language files, `i18n.js`, `js/recovery574.js`, and the plain copies of the two `?rev=` styles) and writes a manifest of exactly what is in the bundle. It prints `omitted`, `candidateCombined` (the digest that was reviewed; `combined` is what the page shows), the ten largest files and `room`; it warns when less than 1 MiB is left before the 24 MiB limit. The formal build excludes `.preview`; keep all existing formal files unchanged. This exact directory is a generated, gitignored artifact location: the publisher still fingerprints its entire filesystem inventory and requires both shared secret scanners on every decoded resource. Deploy only through the reviewed B-only preview publisher plan, including independent QA/security, installed host union hashes and before/after live SHA evidence. The first DO migration needs a forward restore that preserves the class and disables the seat list, rather than assuming an old no-DO version can roll back.
 
 **Future formal releases must carry `release/export_public.py`'s private `.preview` exclusion and its negative-control test.** Private candidate bundles must never enter a public source export, even when tracked by private Git. Ordinary media `js/preview.js` remains public. A local fixture or screenshot is not proof that Father@TB loaded the live candidate.
 
@@ -225,4 +282,4 @@ Build and review the candidate separately, then freeze its already-built directo
 History epochs identify stores or modes, not an ordered clock. Differing metadata is a read hint; a current-generation head confirms the store. Repeated turns for one pending candidate epoch do not invalidate every head; one shared followup after confirmation covers in-flight pushes without buffering payload.
 
 
-Content-addressed phone styles and language modules are recorded in `public/cache-generations.json`. The build retains the preceding release’s exact files alongside the current release. When preparing a release from a separate build directory, run `node build.mjs --previous-public /path/to/previous-release/public` with the previous published output. Ordinary repeated builds with the same version preserve its saved previous generation. The Worker serves digest-verified styles and language files with immutable caching. HTML, version metadata and authorized seat previews keep their existing cache policy.
+Content-addressed phone styles and language modules are recorded in `public/cache-generations.json`. The build retains the preceding release’s exact files alongside the current release. When preparing a release from a separate build directory, run `node build.mjs --previous-public /path/to/previous-release/public` with the previous published output. Ordinary repeated builds with the same version preserve its saved previous generation. The Worker checks the digest of these styles and language files before it sends them; since vr-cloud-web-cache-tail-1224 no phone may keep them (`no-store`, like HTML, version metadata and seat previews). Only `/r/<D>/` is kept, where the browser checks scripts and styles itself.

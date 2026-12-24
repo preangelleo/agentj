@@ -1,8 +1,7 @@
 """Owner-confirmed SSH destinations. Discovery is data, never authority.
 
 Only paired control-v1 + UV replaces the table. Every use re-verifies its signature,
-current device, host/seat scope, revision and expiry. A receipt is Host memory, never
-an input flag. The supported transport spelling pins the signed public host key in
+current device, host/seat scope, revision and expiry. The supported transport spelling pins the signed public host key in
 OpenSSH itself, bypassing user config, proxies, forwarding and writable known_hosts.
 No discovery probes, SSH connections or agent-to-agent channel are made here.
 """
@@ -16,7 +15,6 @@ from pathlib import Path
 import re
 import shlex
 import time
-from dataclasses import dataclass
 
 ACTION = "owner_hosts_set"
 MAX_ROWS = 12  # keep the state + pinned command templates below the p33 frame limit
@@ -168,21 +166,10 @@ def command(row, remote="pwd", *, source=None, destination=None):
     return shlex.join(prefix(row, "scp") + [source, row["alias"] + ":" + (destination or "code/")])
 
 
-@dataclass(frozen=True)
-class _Receipt:
-    digest: str
-    revision: str
-    alias: str
-    expires: float
-    remote: str | None
-    destination: str | None
-
-
 class Desk:
     def __init__(self, host):
         self.host = host
         self.st = host.st
-        self._receipt = None
         self._revision = None
 
     def peer_active(self, peer):
@@ -245,7 +232,7 @@ class Desk:
         path, mark = self._paths()
         _write_private(path, canonical(rec).encode())
         _write_private(mark, digest.encode())
-        self._revision, self._receipt = digest, None
+        self._revision = digest
 
     def state(self, r=None, *, discovery=True):
         rec = self.read()
@@ -265,108 +252,6 @@ class Desk:
         return {"t": "owner_hosts_state", "r": r, "scope": scope(self.st), "rev": self.revision(),
                 "valid": bool(rec), "rows": rows, "candidates": candidates[:24],
                 "candidate_more": max(0, len(candidates) - 24)}
-
-    def prove(self, tool, inp):
-        """Host-only transport proof: exact canonical command, active signed row + key pin.
-
-        No boolean, receipt, owner hostname or path in tool arguments is evidence.
-        All wrappers/expansions/forwarding/options not in the generated argv fail closed.
-        """
-        if tool not in ("Bash", "exec_command", "shell_command") or not isinstance(inp, dict):
-            return None
-        if any(inp.get(k) for k in ("shell", "env")):
-            return None
-        if "cmd" in inp and "command" in inp and inp["cmd"] != inp["command"]:
-            return None
-        text = inp.get("command") if tool == "Bash" else inp.get("cmd", inp.get("command"))
-        if not isinstance(text, str) or len(text) > 65536:
-            return None
-        try:
-            words = shlex.split(text)
-        except ValueError:
-            return None
-        if not words or words[0] not in ("/usr/bin/ssh", "/usr/bin/scp") or shlex.join(words) != text:
-            return None
-        rec = self.read()
-        if not rec:
-            return None
-        for row in rec["target"]["rows"]:
-            if row["expires"] <= time.time() or not self.peer_active(row["peer"]):
-                continue
-            program = words[0].rsplit("/", 1)[-1]
-            start = prefix(row, program)
-            if words[:len(start)] != start:
-                continue
-            rest = words[len(start):]
-            remote = None
-            destination = None
-            if program == "ssh":
-                if len(rest) != 2 or rest[0] != row["alias"] or not rest[1] or rest[1].startswith("-"):
-                    continue
-                remote = rest[1]
-            else:
-                if len(rest) != 2:
-                    continue
-                # One ordinary local source and one remote target; no legacy scp,
-                # server-to-server transfers, glob/tilde expansion or option injection.
-                src, dst = rest
-                if not re.fullmatch(r"\.?/?[A-Za-z0-9_./-]+", src) or src.startswith("-") or ":" in src:
-                    continue
-                if not dst.startswith(row["alias"] + ":"):
-                    continue
-                path = dst[len(row["alias"]) + 1:]
-                if not re.fullmatch(r"[A-Za-z0-9_./-]+", path) or path.startswith("-"):
-                    continue
-                destination = path
-            receipt = _Receipt(hashlib.sha256(text.encode()).hexdigest(), self._revision, row["alias"],
-                               min(time.time() + 5, row["expires"]), remote, destination)
-            self._receipt = receipt
-            return receipt
-        return None
-
-    def narrow(self, tool, inp, verdict):
-        """Only proven transport send.upload is removed; remote effects are classified afresh."""
-        from . import danger
-        proof = self.prove(tool, inp)
-        if proof is None or proof is not self._receipt or proof.expires <= time.time():
-            return verdict
-        items = [i for i in verdict.items if i[1] != "send.upload"]
-        # The shared classifier may narrow delete/read categories. Remote execution
-        # must retain real dangers and nested transports, even when rules deduplicate.
-        if proof.remote is not None:
-            extra = danger.classify_shared("Bash", {"command": proof.remote}, getattr(self.host, "danger_extra", []), "safe")
-            items += extra.items
-            for cat in extra.cats:
-                if cat not in {i[0] for i in extra.items}:
-                    rule = "shared.credential_access" if cat == "credentials" else "owner_hosts.remote." + cat
-                    items.append((cat, rule, extra.why))
-        if proof.destination is not None:
-            items += danger.classify("Write", {"file_path": proof.destination}, getattr(self.host, "danger_extra", [])).items
-        hits = danger._Hits()
-        for cat, rule, why in items:
-            hits.add(cat, rule, why)
-        narrowed = hits.verdict()
-        # Never clear a category for which a caller did not supply item provenance.
-        if any(c not in {i[0] for i in verdict.items} for c in verdict.cats):
-            return verdict
-        narrowed.seen = verdict.seen
-        return narrowed
-
-    def narrow_requirement(self, tool, inp, requirement, verdict):
-        """A registry hold caused ONLY by this transport may follow its receipt.
-
-        Explicit UV/deny, other effects, learned skills and bound actions keep
-        their original floor. Host.ask calls this before raising the floor.
-        """
-        if requirement != "hold" or verdict.cats or self.prove(tool, inp) is None:
-            return requirement
-        from . import danger
-        text = inp.get("command") if tool == "Bash" else inp.get("cmd", inp.get("command"))
-        original = danger.classify("Bash", {"command": text})
-        shared = danger.classify_shared("Bash", {"command": text}, mode="safe")
-        if (set(original.cats) | set(shared.cats)) == {"send"} and (set(original.rules) | set(shared.rules)) <= {"send.upload"}:
-            return "allow"
-        return requirement
 
     async def on_phone(self, session, obj):
         from . import controls, passkey, wire

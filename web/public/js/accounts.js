@@ -53,9 +53,10 @@ export function nameProblem(name, items = [], exceptId = '') {
   if (items.some((it) => it.id !== exceptId && String(it.name || '').trim().toLowerCase() === n.toLowerCase())) return 'acct.nameDup';
   return '';
 }
-/** `quota:{pct, window, at}` → one short line; anything missing → 「—」. Never estimated. */
-export function quotaText(q, active) {
-  const lead = t(active ? 'acct.quota' : 'acct.quotaLast');
+/** `quota:{pct, window, at}` → one short line; anything missing → 「—」. Never estimated. `current`: an account in use — still
+ * 「上次读到」 when the host says the number is `old`; `passed` = its week has reset since (vr-1224). */
+export function quotaText(q, current) {
+  const lead = t(current && !(q && (q.old || q.passed)) ? 'acct.quota' : 'acct.quotaLast');
   if (!q || typeof q.pct !== 'number' || !isFinite(q.pct)) return lead + ' —';
   const w = { '5h': 'acct.w5h', h5: 'acct.w5h', week: 'acct.wWeek', weekly: 'acct.wWeek', '7d': 'acct.wWeek' }[q.window];
   const parts = [w ? t(w) : (typeof q.window === 'string' && q.window.length <= 12 ? q.window : '')];
@@ -63,6 +64,7 @@ export function quotaText(q, active) {
     const ms = q.at > 1e12 ? q.at : q.at * 1000;
     parts.push(new Date(ms).toLocaleString(document.documentElement.lang || undefined, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }));
   }
+  if (q.passed) parts.push(t('quota.passedWait'));
   const tail = parts.filter(Boolean).join(' · ');
   return lead + ' ' + t('acct.used', { p: String(Math.round(Math.min(100, Math.max(0, q.pct)))) }) + (tail ? ' · ' + tail : '');
 }
@@ -406,9 +408,13 @@ function itemRow(harness, label, route, h, it) {
   const li = mk('li', 'acctrow'); li.dataset.id = it.id; if (active) li.dataset.active = '1';
   const head = mk('div', 'arhead');
   head.append(mk('b', 'acctname', it.name));
-  if (active) head.append(mk('span', 'archip acctcur', t('acct.current')));
+  // vr-1224: `main` = the account the main chat really runs on, sent only when it is not `active` ('' = not known)
+  const split = typeof h.main === 'string' && h.main !== h.active, onMain = split && h.main === it.id;
+  if (onMain) head.append(mk('span', 'archip acctcur', t('acct.onMain')));
+  if (active) head.append(mk('span', 'archip acctcur', t(split ? 'acct.onNew' : 'acct.current')));
   li.append(head);
-  li.append(note(t(METHOD[it.method] || 'acct.mOther') + ' · ' + quotaText(it.quota, active), 'acctmeta'));
+  li.append(note(t(METHOD[it.method] || 'acct.mOther') + ' · ' + quotaText(it.quota, active || onMain), 'acctmeta'));
+  if (active && split && !h.main) li.append(note(t('acct.mainUnknown'), 'acctmeta'));
   if (harness === 'codex') li.append(note(resetCreditText(it.reset_credits ?? it.quota?.reset_credits), 'acctcredits'));
   if (form && form.harness === harness && form.id === it.id) { li.append(nameForm(harness, label, route, h.items, it)); return li; }
   const p = mk('p', 'mailbtns');

@@ -119,7 +119,8 @@ after the Agent has actually read the handoff file. See the compaction and hando
 
 `/clear` starts a new conversation. It asks first, and you can undo it until you send your next message; once the new
 conversation has begun, the button turns into a short "The new conversation has started — too late to undo (the old one is saved on the Agent J host)" line and the old one stays on the Agent J host. To keep
-your progress, use `/compact`, not `/clear`. Status lines such as the new-conversation greeting address you as "Chairman" by
+your progress, use `/compact`, not `/clear`. Background tasks that are still queued and have not started are cancelled with the clear, and undoing it does not bring them
+back: ask again if you still want them. Status lines such as the new-conversation greeting address you as "Chairman" by
 default; change it with `agentj config set owner.address Alex`.
 
 For OpenCode, the water level uses the model’s reported context limit first, then a built-in model table. If neither is available, it uses 200,000 tokens, based on the free DeepSeek Flash window. This display default is not a provider capacity guarantee. Used tokens still come from OpenCode; no reading is invented before usage arrives.
@@ -132,7 +133,7 @@ After a quiet spell (default 60 minutes), the Agent J host checks local records 
 
 Every seat comes with webhook addresses (`hook.agentj.app/…`). To have a video job, Stripe payments, GitHub or
 server alerts notify you here, tell the Agent in one sentence, for example **call me back when the video is done**. A
-resident hook only starts receiving after you approve its card on the phone. The Agent reads deliveries and handles them for you.
+resident hook is made only at your own request and starts receiving at once. The Agent reads deliveries and handles them for you.
 On the phone, Settings → "Agent tools" → "Webhooks" lists the live hooks (pause, resume, revoke, copy the address),
 today's count and "Recent deliveries" (up to 50, with the Agent's triage). Secrets are never shown on the phone. See [Webhooks](https://agentj.app/docs/webhooks/).
 
@@ -408,6 +409,8 @@ A webhook or an Agent J scheduled task that must email someone other than you ne
 
 In Settings → Safety, tap "Emergency stop all Agents" and confirm: the current work stops at once, every pending approval is denied, batch
 approvals are withdrawn and scheduled tasks pause. The screen turns grey with a banner on top until you resume.
+
+With a shared Claude Code, a message it was already given but has not read yet is cancelled too: it shows **Stopped. This message was not carried out**. It does not run after you resume; send it again if you still want it. If it could not be held back, the page says that Claude Code read it and may have carried it out: check the result.
 
 （Screenshot：Everything stopped — https://agentj.app/docs/manual/stopped.en.webp）
 ## Settings
@@ -689,7 +692,7 @@ The same bot can also be customer service for everyone else. In Bots, open a cus
 
 ### Telegram and friend safety boundaries
 
-Forwarded messages in the owner’s Telegram private chat are external data, not the owner’s instructions. Forwarded commands do not execute. Approval commands in groups remain silent; use the paired phone to approve. When the family safety check is unavailable, that message pauses: the owner can send the request directly from the paired phone. Only a leading `/notification` or `/notify` command counts as a reminder request; the word notification inside other text does not.
+Forwarded messages in the owner’s Telegram private chat are external data, not the owner’s instructions. Forwarded commands do not execute. The same goes for a message picked from an inline bot (typing @somebot in the message box and choosing a result): the Agent receives and reads it, but it is not a task from you and cannot be used for pairing. Approval commands in groups remain silent; use the paired phone to approve. When the family safety check is unavailable, that message pauses: the owner can send the request directly from the paired phone. Only a leading `/notification` or `/notify` command counts as a reminder request; the word notification inside other text does not.
 
 Group text and captions are checked before attachments are downloaded. Proxy groups do not download attachments; family attachments are refused when the rules match. Each group sender has a 40 MiB download budget per UTC hour across groups, preserved across restarts. Unknown sizes reserve the per-file maximum. Paused group messages cannot start Agent tools. Friend cards allow up to 64 characters for the name, 32 for the owner and 140 for the introduction. A credential-shaped value in supplementary context rejects the whole edit; use ordinary background information.
 
@@ -822,7 +825,9 @@ A queued message shows **Previous task still running · waiting N min** and **St
 
 After three minutes both queued and without new earlier-task output, the page reports that quiet period; this does not prove the task is stuck. New output resets the timer, and a reload or reconnection starts a new observation. A working task is never stopped automatically. From 0.26.9 a turn that is really stuck (no card waiting, no tool running, yet nothing for 5 minutes or your message waiting 10) recovers by itself: the Agent J host interrupts it, restarts the AI program Agent J started if needed, continues the same conversation and says: It got stuck just now — recovered automatically. Stop retains its existing handling of unsent messages.
 
-**Sending while the AI works**: with Codex, when supported, your message joins the running turn (**Added to the current turn**); otherwise it queues and is never dropped. The rest of the earlier turn's output continues in a new card at the bottom; the old card says **Continued below**.
+**Sending while the AI works**: with Codex, when supported, your message joins the running turn (**Added to the current turn**); otherwise it queues and is never dropped. A task sent by another Agent J host of yours is never added to the running turn; it queues. The rest of the earlier turn's output continues in a new card at the bottom; the old card says **Continued below**.
+
+**Adding a message to the running task**: in the shared session, Claude Code can take a message you send while it is working straight into the current task, without waiting for the turn to end. This is off by default, and messages queue as usual. To turn it on, tell the Agent **turn on adding messages to the running task**, or run `agentj config set agent.insert_while_busy true` on the Agent J host. To turn it off, ask the Agent to **turn off adding messages to the running task**, or use `false` in that command. Both take effect at once, with no restart and no fingerprint. Messages that are already in when you turn it off are still finished; none is lost or sent twice. `agentj config get agent.insert_while_busy` shows whether it is on. Slash commands, voice notes still being transcribed, forwarded messages and messages from other people are never added; they queue as usual.
 
 ## Continue from the failed step
 
@@ -953,7 +958,7 @@ A patch contract has exactly `kind: "patch"`, `files` (relative package paths), 
 
 A feature contract has exactly `kind: "feature"`, `source` (an absolute external code directory), `entry` (a relative path inside the Host package root), `description`, `validation` and `rollback`. It records the exact source inventory and proposed symlink entry without creating the link or copying the external code into the installation. `local check` may therefore report `broken_link` until a separately approved restoration exists.
 
-Records stay in owner-only `~/.agentj-local/`, with numeric `pN`/`fN` IDs. No manifest text is a command or an official repair receipt. A concurrent file change refuses instead of broadening approval; uncertain publication retains private recovery data and reports `record_recovery_required`. Keep it for review rather than automatically retrying or deleting unknown files. Patch application and authenticated Father fixed-version evidence remain unavailable. Legacy arbitrary installation entries cannot be relinked.
+Records stay in owner-only `~/.agentj-local/`, with numeric `pN`/`fN` IDs. No manifest text is a command or an official repair receipt. A concurrent file change refuses instead of broadening approval; uncertain publication retains private recovery data and reports `record_recovery_required`. To recover, submit the same record once more and approve it. Once that succeeds, folders an interrupted attempt left behind, including hidden `.record-…` ones, are moved to `~/.agentj-local/record-backups/`; nothing is deleted, and the receipt lists what moved. If the attempt was cut off before it wrote the manifest (a power cut, say) and what it left is exactly what you record now, the record is completed in place and nothing moves. A folder with anything else in it stays where it is: the receipt lists it under `residue_kept`, or, when it blocks the record, the request stops with `record_residue_kept` or `record_leftover_conflict` and says where it is and what to do. Do not delete unknown files. Patch application and authenticated Father fixed-version evidence remain unavailable. Legacy arbitrary installation entries cannot be relinked.
 
 ### Restore an owner-custom Codex skill link
 

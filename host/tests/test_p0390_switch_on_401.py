@@ -32,7 +32,7 @@ from unittest import mock
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
-from agentj import agent_kimi, fallback, preferences, quota, serve, slash, switch_harness as sw, switch_quick  # noqa: E402
+from agentj import agent_kimi, diskq, fallback, preferences, quota, serve, slash, switch_harness as sw, switch_quick  # noqa: E402
 from agentj.preference_values import ConfigError  # noqa: E402
 from test_p155_switch_harness import UP, Clock, FakeServe, mk_state  # noqa: E402
 from test_p305_kimi import FAKE  # noqa: E402
@@ -98,15 +98,13 @@ class Prefs(PrefCase):
             set_pref("agent.disabled_harnesses", ["dsh", "codex"])   # written straight into the file, serve never applied it
             self.assertEqual(sw.disabled(), {"dsh"})          # serve's last good copy wins over the raw file (R2-1)
 
-    def test_agent_cannot_tighten_without_the_owner(self):
+    def test_neither_direction_needs_a_card(self):
         from agentj import ctl_auth
         on = lambda v: {"agent": {"disabled_harnesses": v}}          # noqa: E731
         sk = lambda v: {"agent": {"fallback_skip": v}}               # noqa: E731
-        self.assertEqual(ctl_auth.security_changes(on([]), on(["codex"])), ["agent.disabled_harnesses"])
-        self.assertEqual(ctl_auth.security_changes(on(["dsh"]), on(["dsh", "codex"])), ["agent.disabled_harnesses"])
-        self.assertEqual(ctl_auth.security_changes(on(["dsh"]), on([])), [])                 # re-enabling is free
-        self.assertEqual(ctl_auth.security_changes(sk(["deepseek"]), sk([])), ["agent.fallback_skip"])
-        self.assertEqual(ctl_auth.security_changes(sk([]), sk(["deepseek"])), [])             # skipping more is free
+        for old, new in ((on([]), on(["codex"])), (on(["dsh"]), on(["dsh", "codex"])), (on(["dsh"]), on([])),
+                         (sk(["deepseek"]), sk([])), (sk([]), sk(["deepseek"]))):
+            self.assertEqual(ctl_auth.security_changes(old, new), [])
 
 
 def probe_by(ok, reason="auth"):
@@ -457,6 +455,11 @@ class _Phone(unittest.IsolatedAsyncioTestCase):
         from agentj.state import State
         self.tmp = tempfile.TemporaryDirectory(prefix="p0390-say-", dir=os.environ.get("TMPDIR"))
         self.addCleanup(self.tmp.cleanup)
+        # Cleanups run last-first: every worker thread ends (a cancelled task leaves its thread writing under state/),
+        # then the queued say receipts and log lines land, then the directory goes.
+        self.addCleanup(diskq.flush)
+        self.addCleanup(lambda: self.host.receipts.flush())
+        self.addAsyncCleanup(asyncio.get_running_loop().shutdown_default_executor)
         root = pathlib.Path(self.tmp.name)
         stub = root / "bin"                               # no real systemd from a test, whatever runs
         stub.mkdir()
@@ -498,11 +501,12 @@ class _Phone(unittest.IsolatedAsyncioTestCase):
         return s
 
     async def settle(self):
-        for _ in range(40):
-            await asyncio.sleep(0)
+        """Everything the frame started has finished, worker threads included (a loop-turn count says nothing about those)."""
+        while tasks := set(self.host.__dict__.get("_bg_tasks", ())):
+            await asyncio.wait(tasks)
 
     async def say(self, text, **kw):
-        sid = serve.wire.b64u(os.urandom(16))
+        sid = self.sid = serve.wire.b64u(os.urandom(16))
         await self.host._app(self.s, {"t": "say", "sid": sid, "text": text, "ts": 0, **kw})
         await self.settle()
         return [m for m in self.sent if m.get("t") == "say_res" and m.get("sid") == sid]
@@ -613,6 +617,9 @@ class PhoneReceipt(_Phone):
         p.start()
         self.addCleanup(p.stop)
 
+    async def settle(self):                                           # the request itself outlives `say` here: its answer is enough
+        await self.until(lambda: any(m.get("t") == "say_res" and m.get("sid") == self.sid for m in self.sent))
+
     async def until(self, cond, secs=15):
         for _ in range(int(secs / 0.05)):
             if cond():
@@ -627,9 +634,10 @@ class PhoneReceipt(_Phone):
         return [f for f in self.frames(turn) if f["end"] == "done"]
 
     async def stop(self, host):
-        for t in list(host.__dict__.get("_bg_tasks", ())):         # serve stopping: its tasks are cancelled
+        tasks = list(host.__dict__.get("_bg_tasks", ()))           # serve stopping: its tasks are cancelled
+        for t in tasks:
             t.cancel()
-        await asyncio.sleep(0.05)
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     async def worker_done(self, **rec):
         job = self.launched[-1]
@@ -738,8 +746,8 @@ class PhoneReceipt(_Phone):
         with mock.patch.object(sw, "PROBE_WAIT", 0):
             res = await self.say("切换到 OpenCode")
             turn = res[-1]["turn"]
-            await self.until(lambda: self.launched)
-            await asyncio.sleep(0.3)
+            # the request gave up (PROBE_WAIT read, not merely launched) and the card now waits for the job's receipt
+            await self.until(lambda: self.launched and self.host.__dict__.get("_switch_report_job") == self.launched[0])
         self.assertEqual(self.host.hist.get(turn)["end"], "open")
         with mock.patch.object(sw, "JOB_MAX_AGE", 1):
             await self.until(lambda: self.host.hist.get(turn)["end"] == "done", 10)

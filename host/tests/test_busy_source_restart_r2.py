@@ -18,7 +18,7 @@ import unittest
 WORKER = r'''
 import asyncio, contextlib, json, os, sys
 from pathlib import Path
-from agentj import provenance
+from agentj import diskq, provenance
 from agentj.state import State
 from agentj.serve import Host
 from agentj.shared import SharedClaudeAgent
@@ -50,6 +50,9 @@ async def main():
                 a.status='idle'; a.native_turn=False; a.bg_live.clear()
                 await h.background_done.prepare()
                 h.background_done.tick()
+            # vr-cloud-send-fast-1224: on a busy disk the records go there behind the loop, and the notice follows its own
+            await diskq.aflush()
+            if waiting := getattr(h.background_done, '_waiting', None): await waiting
             key='shared-claude:fixture-session:native-job'
             print(json.dumps({'trusted':h.busy.trusted(),'item':h.busy.mem.get(key),
                   'sends':[{'source':s.source,'text':provenance.body(s.text,s.source),

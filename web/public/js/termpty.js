@@ -13,6 +13,7 @@ import { registerPty } from './terminal.js';
 import { t, onLang } from './t.js';
 import { mk } from './ui.js';
 import { linkHandler } from './termlink.js';   // 0.26.9 L-2: https-only links, no confirm() + window.open of any scheme
+import { integrity } from './release.js';
 
 /** The 16 ANSI colours from the closed palette (leo-palette.json); every foreground ≥ 4.5:1 on Noir except black / sooty,
  *  which programs use as a ground. */
@@ -85,6 +86,7 @@ onLang(() => live?.());
 function css() {
   if (cssOnce || document.getElementById('term-xterm-css')) { cssOnce = true; return; }
   const l = document.createElement('link');
+  l.integrity = integrity('vendor/xterm/xterm.css');
   l.id = 'term-xterm-css'; l.rel = 'stylesheet'; l.href = new URL('../vendor/xterm/xterm.css', import.meta.url).href;
   document.head.appendChild(l);
   cssOnce = true;

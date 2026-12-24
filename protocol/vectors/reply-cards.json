@@ -1,0 +1,62 @@
+{
+ "about": "vr-cloud-form-submit-1224 (§29.4): the forms and choosers of a reply, the same on both sides (host reply_cards.read / spec / compose, phone components.js parseComponent, formwire.js cardSpec / cardSay). good: answers → the owner's message. broken: source → place, reason (zh), and a word the text version keeps.",
+ "good": [
+  {"name": "trip, zh",
+   "card": {"component": "form", "title": "苏州出差申请", "fields": [
+    {"id": "city", "label": "目的地", "type": "text", "value": "苏州"},
+    {"id": "budget", "label": "预算", "type": "number", "unit": "元", "min": 0, "max": 50000},
+    {"id": "go", "label": "出发日期", "type": "date", "value": "2026-12-29"},
+    {"id": "back", "label": "返回日期", "type": "date"},
+    {"id": "ride", "label": "交通方式", "type": "select", "options": ["高铁", "飞机", "自驾"]},
+    {"id": "why", "label": "事由", "type": "longtext", "optional": true}]},
+   "defaults": {"city": "苏州", "go": "2026-12-29"},
+   "answers": {"city": "苏州", "budget": 3200, "go": "2026-12-29", "back": "2026-12-31", "ride": "高铁", "why": "拜访两家新供应商，看打样"},
+   "message": "苏州出差申请：目的地 苏州；预算 3200 元；出发日期 2026-12-29；返回日期 2026-12-31；交通方式 高铁；事由 拜访两家新供应商，看打样"},
+  {"name": "trip, en, optional left out",
+   "card": {"component": "form", "title": "Trip request", "fields": [
+    {"id": "city", "label": "City", "type": "text"},
+    {"id": "budget", "label": "Budget", "type": "number", "unit": "CNY"},
+    {"id": "why", "label": "Purpose", "type": "longtext", "optional": true}]},
+   "defaults": {},
+   "answers": {"city": "  Suzhou ", "budget": 1200.5},
+   "message": "Trip request: City Suzhou; Budget 1200.5 CNY"},
+  {"name": "checkbox, both ways, and a line break kept",
+   "card": {"component": "form", "title": "签收", "fields": [
+    {"id": "a", "label": "已收到", "type": "checkbox"},
+    {"id": "b", "label": "要发票", "type": "checkbox"},
+    {"id": "c", "label": "备注", "type": "longtext"}]},
+   "defaults": {},
+   "answers": {"a": ["yes"], "b": [], "c": "第一行\r\n第二行 👋"},
+   "message": "签收：已收到 是；要发票 否；备注 第一行\n第二行 👋"},
+  {"name": "prefilled number, a wrong prefill is left out, repeated options are one",
+   "card": {"component": "form", "title": "Order", "fields": [
+    {"id": "n", "label": "Pieces", "type": "number", "min": 200, "value": "500"},
+    {"id": "d", "label": "Date", "type": "date", "value": "tomorrow"},
+    {"id": "s", "label": "Shop", "type": "select", "options": ["A", "B", "A"], "value": "B"}]},
+   "defaults": {"n": 500, "s": "B"},
+   "answers": {"n": 500, "d": "2026-12-29", "s": "B"},
+   "message": "Order: Pieces 500; Date 2026-12-29; Shop B"},
+  {"name": "choose",
+   "card": {"component": "choose", "title": "定一下", "questions": [
+    {"label": "哪家", "type": "single", "options": ["甲", "乙"]},
+    {"label": "附加", "type": "multi", "options": ["包装", "加急", "质检"]}]},
+   "defaults": {},
+   "answers": {"q0": "乙", "q1": ["质检", "包装"]},
+   "message": "定一下：哪家 乙；附加 包装、质检"}
+ ],
+ "broken": [
+  {"name": "not JSON", "src": "{\"component\":\"form\",\"title\":\"预算表\",\"fields\":[{\"id\":\"a\",\"label\":\"预算\",\"type\":\"number\",}]}", "at": "line 1", "why": "不是有效的 JSON", "kept": "预算表"},
+  {"name": "unknown component", "src": "{\"component\":\"table\",\"title\":\"价目表\",\"items\":[]}", "at": "component", "why": "只能是", "kept": "价目表"},
+  {"name": "missing title", "src": "{\"component\":\"form\",\"fields\":[{\"id\":\"a\",\"label\":\"预算\",\"type\":\"number\"}]}", "at": "title", "why": "缺这一项", "kept": "预算"},
+  {"name": "unknown property", "src": "{\"component\":\"form\",\"title\":\"预算表\",\"fields\":[{\"id\":\"a\",\"label\":\"预算\",\"type\":\"number\",\"placeholder\":\"x\"}]}", "at": "fields[0].placeholder", "why": "没有这个属性", "kept": "预算"},
+  {"name": "unknown type", "src": "{\"component\":\"form\",\"title\":\"预算表\",\"fields\":[{\"id\":\"a\",\"label\":\"预算\",\"type\":\"money\"}]}", "at": "fields[0].type", "why": "只能是", "kept": "预算"},
+  {"name": "select without options", "src": "{\"component\":\"form\",\"title\":\"交通\",\"fields\":[{\"id\":\"a\",\"label\":\"怎么去\",\"type\":\"select\"}]}", "at": "fields[0].options", "why": "select 要有 options", "kept": "怎么去"},
+  {"name": "same id twice", "src": "{\"component\":\"form\",\"title\":\"日期\",\"fields\":[{\"id\":\"a\",\"label\":\"出发\",\"type\":\"date\"},{\"id\":\"a\",\"label\":\"返回\",\"type\":\"date\"}]}", "at": "fields[1].id", "why": "不能重复", "kept": "返回"},
+  {"name": "min above max", "src": "{\"component\":\"form\",\"title\":\"数量表\",\"fields\":[{\"id\":\"a\",\"label\":\"数量\",\"type\":\"number\",\"min\":10,\"max\":2}]}", "at": "fields[0].min", "why": "不能大于 max", "kept": "数量"},
+  {"name": "asks for a password", "src": "{\"component\":\"form\",\"title\":\"登录\",\"fields\":[{\"id\":\"p\",\"label\":\"登录密码\",\"type\":\"text\"}]}", "at": "fields[0]", "why": "密钥卡", "kept": "登录"},
+  {"name": "nine fields", "src": "{\"component\":\"form\",\"title\":\"很长的表\",\"fields\":[{\"id\":\"a\",\"label\":\"一\",\"type\":\"text\"},{\"id\":\"b\",\"label\":\"二\",\"type\":\"text\"},{\"id\":\"c\",\"label\":\"三\",\"type\":\"text\"},{\"id\":\"d\",\"label\":\"四\",\"type\":\"text\"},{\"id\":\"e\",\"label\":\"五\",\"type\":\"text\"},{\"id\":\"f\",\"label\":\"六\",\"type\":\"text\"},{\"id\":\"g\",\"label\":\"七\",\"type\":\"text\"},{\"id\":\"h\",\"label\":\"八\",\"type\":\"text\"},{\"id\":\"i\",\"label\":\"九\",\"type\":\"text\"}]}", "at": "fields", "why": "1–8 项的列表", "kept": "九"},
+  {"name": "title like a command", "src": "{\"component\":\"choose\",\"title\":\"/clear\",\"questions\":[{\"label\":\"哪家\",\"type\":\"single\",\"options\":[\"甲\",\"乙\"]}]}", "at": "title", "why": "不能以 / 或 ! 开头", "kept": "哪家"},
+  {"name": "cut off", "src": "{\"component\":\"form\",\"title\":\"没写完\",\"fields\":[{\"id\":\"a\",\"label\":\"预", "at": "line 1", "why": "不是有效的 JSON", "kept": "没写完"},
+  {"name": "nothing to keep", "src": "{\"x\":1", "at": "line 1", "why": "不是有效的 JSON", "kept": "这里本来是一张卡片", "empty": true}
+ ]
+}

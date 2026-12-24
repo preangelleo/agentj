@@ -16,7 +16,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from agentj import background_done, busy_launch, peer_origin  # noqa: E402
+from agentj import busy_launch, peer_origin  # noqa: E402
 from _testtmp import TEST_TMP  # noqa: E402
 
 HARNESS, SERVE = 4100, 4000
@@ -109,39 +109,6 @@ class TaintFollowsTheHarnessCgroup(unittest.TestCase):
         self.assertIsNone(self.episode(OTHER_CG, child_ppid=HARNESS, child_sid=HARNESS), "in the harness session")
 
 
-class OwnReportBytes(unittest.TestCase):
-    """M3: the no-card read is refused unless the file has one link, is ≤ 1 MiB and holds no secret."""
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix="p455own-")
-        self.addCleanup(self.tmp.cleanup)
-        self.ws = pathlib.Path(self.tmp.name) / "ws"
-        (self.ws / "reports").mkdir(parents=True)
-
-    def file(self, name, body):
-        p = self.ws / "reports" / name
-        p.write_text(body)
-        return str(p)
-
-    def test_clean_report_passes(self):
-        self.assertTrue(background_done.own_clean(self.file("review.md", "VERDICT: pass\n"), str(self.ws)))
-
-    def test_hard_link_is_refused(self):
-        src = self.ws / "notes.txt"
-        src.write_text("plain\n")
-        os.link(src, self.ws / "reports" / "notes.md")
-        self.assertFalse(background_done.own_clean(str(self.ws / "reports" / "notes.md"), str(self.ws)))
-
-    def test_secret_bytes_are_refused(self):
-        tok = "ghp_" + "a1B2c3D4" * 4 + "e5F6"        # synthetic, built at run time
-        self.assertFalse(background_done.own_clean(self.file("copied.log", "job output " + tok + "\n"), str(self.ws)))
-
-    def test_oversize_and_symlink_are_refused(self):
-        self.assertFalse(background_done.own_clean(self.file("big.log", "x" * ((1 << 20) + 1)), str(self.ws)))
-        (self.ws / "reports" / "link.md").symlink_to(self.ws / "reports" / "big.log")
-        self.assertFalse(background_done.own_clean(str(self.ws / "reports" / "link.md"), str(self.ws)))
-
-
 class Round2Whitelist(unittest.TestCase):
     """N1–N3: pure peer_origin checks on a throw-away workspace and state dir."""
 
@@ -157,9 +124,6 @@ class Round2Whitelist(unittest.TestCase):
 
     def dispatch(self, tail):
         return peer_origin.dispatch(pinned(self.head + tail), str(self.ws), str(self.state))
-
-    def bash(self, cmd):
-        return peer_origin.allowed("Bash", {"command": cmd}, str(self.ws), str(self.state))
 
     def test_n1_busy_run_only_its_own_options_then_dashdash(self):
         ok = ["agentj busy run --who ceo --label P462 -- codex exec go",
@@ -186,85 +150,16 @@ class Round2Whitelist(unittest.TestCase):
                                                       "rel.md -- claude -p hi"), str(self.ws), str(self.state)),
                           "a relative --report needs a WorkingDirectory")
 
-    def test_n2_git_paths_by_their_real_path(self):
-        (self.out / ".ssh" / "id_ed25519").write_text("synthetic\n")
-        (self.ws / "notes.txt").symlink_to(self.out / ".ssh" / "id_ed25519")
-        (self.ws / "log.txt").symlink_to(self.state / "approvals.log")
-        (self.ws / "src" / "a.py").write_text("x = 1\n")
-        self.assertTrue(self.bash("git diff src/a.py"))
-        for cmd in ("git diff notes.txt", "git add notes.txt", "git diff -- notes.txt", "git log -p log.txt"):
-            self.assertFalse(self.bash(cmd), cmd)
-
-    def test_n3_find_every_start_point(self):
-        for cmd in ("find src -name '*.py'", "find -P src -type f", "find -O3 src", "find", "find . -maxdepth 1"):
-            self.assertTrue(self.bash(cmd), cmd)
-        s = self.state
-        for cmd in (f"find -L {s}", f"find -H {s}", f"find -P {s}", f"find -O3 {s} -name x", f"find -D tree {s}",
-                    f"find src {s} -name x", "find -L .", "find . -follow", f"find !x {s}", f"find - {s}",
-                    f"find -P -L {s}", "find -LP .", "find -Dtree ."):
-            self.assertFalse(self.bash(cmd), cmd)
-
-
 
 class Round3(unittest.TestCase):
-    """Security round 3: F1 (find expression allowlist; -files0-from / bfs -f), unquoted globs / braces, git /proc paths,
-    F3 (the harness mode word right after the bare harness)."""
+    """Security round 3: unquoted globs / braces, F3 (the harness mode word right after the bare harness)."""
 
-    setUp, dispatch, bash = Round2Whitelist.setUp, Round2Whitelist.dispatch, Round2Whitelist.bash
-
-    def fixture(self):
-        (self.out / ".ssh" / "id_ed25519").write_text("synthetic\n")
-        (self.ws / "list0").symlink_to(self.out / ".ssh" / "id_ed25519")
-        (self.ws / "src" / "a.py").write_text("x = 1\n")
-
-    def test_f1_find_expression_allowlist(self):
-        self.fixture()
-        for cmd in ("find src -name '*.py' -type f -print", "find . -maxdepth 2 -mindepth 1 -iname x -o -path './src/*' -print0",
-                    "find src -newer src/a.py", "find src -size +1k -mtime -2 -mmin +5", "find src \\( -name a -o -name b \\)",
-                    "find src ! -name x", "find src -not -name x -a -type d", "find src -type f,d", "find -P src -ipath '*/a*'",
-                    "find src -name '-files0-from'"):
-            self.assertTrue(self.bash(cmd), cmd)
-        for cmd in ("find -files0-from /proc/self/environ", "find . -files0-from /proc/self/environ",
-                    "find . -files0-from list0", "find -files0-from list0", "find . -files0-from=list0", "find -files0-fromX",
-                    "find -f /proc/self", "find -f src", "find src -newer /proc/self/environ", "find src -newer list0",
-                    f"find src -newer {self.state}/approvals.log", "find src -exec cat '{}' ';'", "find . -execdir id ';'",
-                    "find . -delete", "find . -fprint out", "find . -fls out", "find . -ok id ';'", "find . -empty",
-                    "find src -name", "find src -type z", "find src -maxdepth x", "find src -name a stray", "find src , -print",
-                    "find . -follow", "find -L .", "find src -newerXY src/a.py", "find src -printf '%p'", "find src -regex x"):
-            self.assertFalse(self.bash(cmd), cmd)
+    setUp, dispatch = Round2Whitelist.setUp, Round2Whitelist.dispatch
 
     def test_unquoted_globs_and_braces_are_refused(self):
-        self.fixture()
-        self.assertFalse(self.bash("cat {/proc/self/environ,src/a.py}"), "brace expansion into a /proc path")
-        self.assertFalse(self.bash("find src -newer {src/a.py,-files0-from,/proc/self/environ}"))
-        self.assertFalse(self.bash("cat src/*"))
-        self.assertFalse(self.bash("find src -name *.py"), "bash would expand it into unjudged words")
-        self.assertFalse(self.bash("cat \\'{/proc/self/environ,x}"), "an escaped quote does not open quoting")
-        self.assertTrue(self.bash("grep -n 'a*b' src/a.py"))
-        self.assertTrue(self.bash('find src -name "*.py"'))
         self.assertIsNone(self.dispatch("claude -p go?"))
         self.assertIsNone(self.dispatch("claude -p {go,x}"))
         self.assertEqual(self.dispatch("claude -p 'go? {x}'"), "agentj-p470-ceo.service")
-
-    def test_git_proc_sys_dev_paths(self):
-        self.fixture()
-        for cmd in ("git diff --no-index /dev/null /proc/self/environ", "git diff --no-index /dev/null /sys/kernel/x",
-                    "git diff --no-index /dev/null /dev/stdin", "git log -- /proc/1/cmdline"):
-            self.assertFalse(self.bash(cmd), cmd)
-        self.assertTrue(self.bash("git diff --no-index /dev/null src/a.py"))
-
-    def test_magic_links_into_dev_and_proc(self):
-        """/dev/stdin and /dev/fd/N resolve through serve's own fds (often to /dev/null) — not what the harness reads."""
-        self.fixture()
-        (self.ws / "in").symlink_to("/dev/stdin")
-        (self.ws / "hop").symlink_to(self.ws / "in")
-        (self.ws / "self").symlink_to("/proc/self")
-        (self.ws / "nul").symlink_to("/dev/null")
-        for cmd in ("cat /dev/stdin", "cat /dev/fd/0", "cat in", "cat hop", "head self/environ", "find in",
-                    "git diff --no-index /dev/null in", "git diff --no-index /dev/null hop", "find src -newer in"):
-            self.assertFalse(self.bash(cmd), cmd)
-        for cmd in ("cat /dev/null", "cat nul", "cat src/a.py", "wc -l nul src/a.py"):
-            self.assertTrue(self.bash(cmd), cmd)
 
     def test_f3_harness_mode_word_right_after_the_harness(self):
         for t in ("claude -p go", "claude --print go", "claude -p --dangerously-skip-permissions go", "codex exec go",

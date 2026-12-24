@@ -12,9 +12,8 @@ from types import SimpleNamespace
 from unittest import mock
 
 from agentj import approval_review as review, approvals, approval_jev, approval_level, diskq, provenance, wire
-from agentj.serve import Host
 from test_l1 import _state, _ready
-from _p541_device import _owner_host, Phone
+from _p541_device import _owner_host, Phone, finish_phone_touch
 
 
 class Review(unittest.IsolatedAsyncioTestCase):
@@ -38,11 +37,17 @@ class Review(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.tmp.cleanup)
         # Later Ask cleanups run first. Drain queued host.log receipts before removing their fixture root.
         self.addAsyncCleanup(diskq.aflush)
+        # vr-cloud-ledger-upgrade-1223: a revocation is still being written by a worker thread when a test ends.
+        async def written():
+            await asyncio.gather(*(t for t in asyncio.all_tasks() if t.get_coro().__name__ == 'to_thread'), return_exceptions=True)
+        self.addAsyncCleanup(written)
         self.st = _state(self.tmp.name)
-        work = pathlib.Path(self.tmp.name) / 'work';work.mkdir()
+        work =pathlib.Path(self.tmp.name) / 'work';work.mkdir()
         self.st.set_agent_config('claude', str(work))
         self.sent = []
         self.h = _owner_host(self.st, self.sent)
+        # A phone frame starts one background write of auto-update.json, which aflush above does not know about.
+        self.addAsyncCleanup(finish_phone_touch, self.h)
         self.h.ask_ttl = 5
         self.h.cur_turn = 7
         self.ph = Phone(self.st, with_passkey=True)
@@ -269,9 +274,6 @@ class Review(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.h.asks)
 
     async def test_session_secret_display_rejected_after_uv_auth_use_distinct(self):
-        self.assertTrue(review.reveals_to_session('Bash',{'command':'cat ~/.env'}))
-        self.assertTrue(review.reveals_to_session('Read',{'file_path':'/synthetic/.env'}))
-        self.assertFalse(review.reveals_to_session('Bash',{'command':'curl -H "Authorization: Bearer $SERVICE_TOKEN" https://api.example.invalid/status'}))
         task,ask=await self.open('cat ~/.env')
         await self.h._answer(self.s,self.ph.answer(self.h._ask_msg(ask,self.s),True))
         result=await task
@@ -366,32 +368,6 @@ class Review(unittest.IsolatedAsyncioTestCase):
         nonce = ask.envelope['nonce']
         await review.on_phone(self.h,self.s,current)
         self.assertEqual(ask.envelope['nonce'],nonce)
-
-
-class ExactSteps(unittest.TestCase):
-    def host(self):
-        h=Host.__new__(Host);h.cur_turn=1;h.stopped=lambda:False
-        folder = tempfile.TemporaryDirectory(); self.addCleanup(folder.cleanup)
-        h.st=SimpleNamespace(root=pathlib.Path(folder.name), sign_key=lambda d:b'p'*32)
-        h.channel='synthetic-channel'
-        return h
-
-    def test_post_signature_step_once_and_concurrent_atomic(self):
-        h=self.host();key=(1,'claude','/synthetic',('shell',(),()))
-        h.task_grants={key:{'rid':'synthetic-grant','until':time.monotonic()+60,'left':1,'device':'a','sk':b'p'*32,'listed':{('Bash','a'*64)},'used':set(),'face':True}}
-        self.assertIsNotNone(h._task_grant_use(key,'Bash','a'*64,True))
-        self.assertIsNone(h._task_grant_use(key,'Bash','a'*64,True))
-        self.assertIsNone(h._task_grant_use(key,'Bash','b'*64,True))
-
-    def test_expired_ended_revoked_step_refused(self):
-        for mode in ('expiry','ended','revoked','stop'):
-            h=self.host();key=(1,'claude','/synthetic',('shell',(),()))
-            h.task_grants={key:{'rid':'synthetic-grant','until':time.monotonic()+60,'left':1,'device':'a','sk':b'p'*32,'listed':{('Bash','a'*64)},'used':set(),'face':True}}
-            if mode=='expiry':h.task_grants[key]['until']=0
-            if mode=='ended':h.cur_turn=2
-            if mode=='revoked':h.st.sign_key=lambda d:None
-            if mode=='stop':h.stopped=lambda:True
-            self.assertIsNone(h._task_grant_use(key,'Bash','a'*64,True))
 
 
 class ChainOrigins(unittest.IsolatedAsyncioTestCase):

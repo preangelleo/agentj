@@ -21,11 +21,6 @@ def rule_mode(rule: str) -> str:
     return RULE_MODES.get(rule, 'enforce')
 
 
-def _log_would_block(host, rule: str, tool: str, reason: str, detail: str = '') -> None:
-    st = getattr(host, 'st', None)
-    log = getattr(st, 'log', None)
-    if callable(log):
-        log('would_block', rule=rule, tool=str(tool or ''), reason=reason, detail=str(detail or '')[:120])
 def credential_paths(host=None, *, env=None):
     """Explicit metadata inventory only; never discovers or reads secret values."""
     import os
@@ -325,11 +320,8 @@ CONFIG_KEYS = MappingProxyType({
     **dict.fromkeys(('security.e2e','security.signed_approvals'), 'Change encrypted transport or signed-approval protection.'),
     **dict.fromkeys(('human.devices','human.remote_unbind'), 'Change paired-device trust or remote account control.'),
     **dict.fromkeys(('human.relay','human.web','human.fence'), 'Change the trusted relay/front-end endpoint or isolation boundary.'),
-    **dict.fromkeys(('agent.working_root','agent.private_instructions_file','agent.session_mode','agent.isolation','agent.allow_docker'), 'Change agent filesystem/instruction authority, session ownership or sandbox scope.'),
+    **dict.fromkeys(('agent.isolation','agent.allow_docker'), 'Change sandbox scope.'),
     **dict.fromkeys(('channels.items','telegram.groups','telegram.private_domains','telegram.forward','telegram.owner_commands'), 'Change inbound identity/routing or who can issue owner commands.'),
-    **dict.fromkeys(('proxy.https_env','proxy.http_env','proxy.no_proxy_env','proxy.https','proxy.http','proxy.no_proxy'), 'Redirect outbound authenticated service traffic or bypass its configured route.'),
-    **dict.fromkeys(('updates.mode','updates.auto_install','updates.skill_categories'), 'Change permission for installing executable host or skill updates.'),
-    **dict.fromkeys(('agent.default_agent','agent.default_agent_region'), 'Change whether the Default Agent may handle messages or where it processes them.'),
     'support.auto_submit': 'Send the Agent\'s support tickets without the owner\'s phone preview.',
 })
 
@@ -347,7 +339,6 @@ def entries():
         + [{'command':'agentj config set '+key,'reason':reason} for key,reason in CONFIG_KEYS.items()])
 
 
-_SHELL_OPS = ('bash', 'exec_command', 'shell_command', 'execute_command', 'shell')
 def required(tool, tool_input=None, *, cwd=None, env=None, trigger=None):
     """Agent J's own commands that carry their own owner verification (UV). Nothing here reads a harness tool call:
     only the names of Agent J's own programs and their own requests."""
@@ -473,15 +464,6 @@ def self_paths(home=None, *, config=None):
         except OSError:
             pass
     return sorted(venvs) + sorted(set(out), key=out.index)
-
-
-def _resolved(path, cwd, *, lexical=False):
-    import os
-    if not isinstance(path, str) or not path or any(c in path for c in '$`*?['):
-        return None
-    path = os.path.expanduser(path)
-    resolve = os.path.abspath if lexical else os.path.realpath
-    return resolve(path if os.path.isabs(path) else os.path.join(cwd or os.getcwd(), path))
 
 
 def protected_match(actuals, *, cwd=None, env=None):

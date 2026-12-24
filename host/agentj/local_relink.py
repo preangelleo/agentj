@@ -30,7 +30,7 @@ def facts(fd,prefix=''):
     out={}
     def fields(row):return [row.st_dev,row.st_ino,row.st_uid,row.st_mode,row.st_nlink,row.st_size,row.st_mtime_ns,row.st_ctime_ns]
     root=os.fstat(fd)
-    if root.st_uid!=os.getuid() or root.st_mode&0o022:raise core.Refused('unsafe_source_directory')
+    if root.st_uid!=os.getuid() or root.st_mode&0o022:raise core.locate_in(core.Refused('unsafe_source_directory'),root,fd)
     out[prefix or '.']=fields(root)
     for name in sorted(os.listdir(fd)):
         path=core.relative(prefix+name);row=os.stat(name,dir_fd=fd,follow_symlinks=False)
@@ -43,7 +43,8 @@ def facts(fd,prefix=''):
                 if core.named_identity(fd,name)!=core.ident(child):raise core.Refused('source_changed')
             finally:os.close(child)
         elif stat.S_ISREG(row.st_mode):
-            if row.st_uid!=os.getuid() or row.st_nlink!=1 or row.st_mode&0o022:raise core.Refused('unsafe_source_file')
+            if row.st_uid!=os.getuid() or row.st_nlink!=1 or row.st_mode&0o022:
+                raise core.locate_in(core.Refused('unsafe_source_file'),row,fd,name)
             out[path]=fields(row)
         else:raise core.Refused('unsafe_source_file')
         if len(out)>100:raise core.Refused('inventory_too_large')
@@ -56,7 +57,7 @@ def source(record):
     path=core.absolute(record.get('path'));mapped=mapping(record);slot=Path(mapped['entry']).parent
     for blocked in (core.absolute(record.get('install_root')),core.absolute(str(core.INSTALL_ROOT)),slot):
         if path==blocked or blocked in path.parents:raise core.Refused('source_inside_protected_root')
-    fd=core.directory(path)
+    fd=core.directory(path,tree=True)
     try:
         before=facts(fd);files=core.inventory(fd)
         if facts(fd)!=before or record.get('source_facts')!=before:raise core.Refused('source_changed')
@@ -223,7 +224,7 @@ async def handle(host,request):
         result=await asyncio.to_thread(commit,host.st,request['id'],work,prepared,live,fresh)
         host.st.log('local_skill_relinked',id=request['id'],rid=grant['rid'],functional_verified=False)
         return result
-    except core.Refused as exc:return {'ok':False,'error':str(exc)}
+    except core.Refused as exc:return {'ok':False,'error':str(exc),**getattr(exc,'details',{})}
     except (OSError,ValueError,TypeError,KeyError,AttributeError,RecursionError):return {'ok':False,'error':'local_relink_unavailable'}
 
 

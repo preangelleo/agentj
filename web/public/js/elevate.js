@@ -134,12 +134,25 @@ const $ = (id) => root.querySelector('#' + id);
 const inputs = () => [...root.querySelectorAll('.elev-input')];
 const wipeFields = (fields) => fields.forEach(input => { input.value = ''; });
 // Also invalidate any submit that is still waiting to read the form.
-export function forgetInput() {
+function dropFields() {
   inputScope++;
   if (root) wipeFields(inputs());
 }
+/** The connection dropped: what was typed is gone (0.30.22), and the card that stays says it has to be filled in again. */
+export function forgetInput() {
+  const c = cards.get(shownId), typed = !!root && inputs().some((i) => i.value);
+  dropFields();
+  if (typed && c && !c.running && !root.hidden) askField(c);
+}
+/** The card's own line under the field: which value is missing; without `i` every one of them. */
+function askField(c, i) {
+  const e = $('elev-empty'), secret = c.kind === 'secret';
+  const name = c.names?.[i] || (c.name === 'AGENTJ_MAIL_PASSWORD' ? $('elev-label').textContent : c.name || '');
+  e.textContent = t(secret ? 'elev.secret.empty' : 'elev.sudo.empty', { name });
+  e.hidden = false;
+}
 function resetFields() {
-  forgetInput();
+  dropFields();
   for (const extra of inputs().slice(1)) {
     extra.previousElementSibling.remove();
     extra.remove();
@@ -347,7 +360,7 @@ function paintErr(c) {
  *  refused in silence. The chat keeps the line the Agent J host writes (「这张卡已过期，请让 Agent 重发」); the notice says it now. */
 function expire(c) {
   if (!c || !cards.has(c.id) || c.running) return;
-  if (root && shownId === c.id) forgetInput();
+  if (root && shownId === c.id) dropFields();
   done({ id: c.id, result: 'timeout' });
   notify({ kind: 'warn', text: t('p566.expired'), ms: 6000, shape: 'rect' });
 }
@@ -555,10 +568,7 @@ async function decide(ok, how) {
   const secret = c.kind === 'secret';
   const emptyField = typed ? fields.findIndex(i => !(secret ? i.value.trim() : i.value)) : -1;
   if (emptyField !== -1) {   // An empty field only focuses it; never send false.
-    const e = $('elev-empty');
-    const name = c.names?.[emptyField] || (c.name === 'AGENTJ_MAIL_PASSWORD' ? $('elev-label').textContent : c.name || '');
-    e.textContent = t(secret ? 'elev.secret.empty' : 'elev.sudo.empty', { name });
-    e.hidden = false;
+    askField(c, emptyField);
     try { fields[emptyField].focus({ preventScroll: !c.names }); } catch { /* old browsers */ }
     return;
   }
@@ -614,7 +624,7 @@ async function decide(ok, how) {
   }
   if (typed && !currentForm()) {
     prf?.fill(0);
-    if (shownId === c.id) { busy = false; paintButtons(); }
+    if (shownId === c.id) { busy = false; paintButtons(); setErr(c, 'p566.notSent'); }   // the drop wiped the field while the sheet was up: never silent
     return;
   }
   busy = true; paintButtons();
@@ -625,7 +635,7 @@ async function decide(ok, how) {
     const ch = ch0, dev = await myDeviceId();
     const digest = await elevateDigest(c.kind, elevateFields(c));
     if (typed && (!currentForm() || fields.some(i => !(secret ? i.value.trim() : i.value)))) {
-      if (shownId === c.id) { busy = false; paintButtons(); }
+      if (shownId === c.id) { busy = false; paintButtons(); setErr(c, 'p566.notSent'); }
       return;
     }
     const ts = Date.now();

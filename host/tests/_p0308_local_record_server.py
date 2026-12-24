@@ -1,6 +1,7 @@
 """Isolated Host/UDS and real paired software authenticator; fake active Codex facts."""
 import _hermetic  # noqa
 import _ctl_sock
+import _own_locks  # noqa: F401
 import asyncio
 import importlib.util
 import json

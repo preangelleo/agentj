@@ -21,7 +21,8 @@ class NativeActivity(Children):
         if a is getattr(self, 'agent', None):
             await assert_no_native_question(self, command)
         while a.tasks:
-            await asyncio.gather(*list(a.tasks))
+            for t in (await asyncio.wait(a.tasks))[0]:   # gather of finished tasks never yields (3.12+): their clean-up could not run
+                t.result()
         return a._answer.call_args.args[1]
 
     def next_send(self, a, source=None):

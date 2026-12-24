@@ -112,7 +112,7 @@ class Desk(SudoDesk, BangDesk, VshareDesk, PtyDesk):
         """0.30.1 hotfix (董事长 14:20): mark this Desk's own login / vshare card as the owner's terminal card, live only
         while it is being asked. The elevator then judges it by the signed + UV-checked open of that device, the signed
         answer and sudo's password check — not by the Agent's turn (in a shared session that turn moves on while the
-        owner types, and the card was refused 「unverified_trigger」, then timed out). Official assist desks keep the old rule."""
+        owner types, and the card was refused, then timed out). Official assist desks keep the old rule."""
         if type(self) is not Desk or getattr(self.h, "term_desk", None) is not self:
             return contextlib.nullcontext()
         live = self.__dict__.setdefault("native_cards", set())

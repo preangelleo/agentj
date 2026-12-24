@@ -24,7 +24,6 @@ class Commands(SignedTable):
         self.assertEqual(out['rows'][0]['ssh'], oh.command(self.target['rows'][0], 'rm -rf /srv/code'))
         self.assertEqual(out['rows'][0]['status'], 'active')
         self.assertNotIn('sig', json.dumps(out))
-        self.assertIsNone(self.desk._receipt)
         self.assertEqual(before, [p.read_bytes() for p in self.desk._paths()])
 
     def test_invalid_and_inactive(self):

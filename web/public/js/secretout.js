@@ -138,15 +138,18 @@ export function done(m) {
   render();
 }
 
-/** The computer refused (§18 `secret_out_err`): Face ID not accepted · no passkey on this phone · not delivered · gone. */
+/** §18 `secret_out_err.why` → what the owner is told. Only a fingerprint that failed to verify says it was not recognised. */
+export const REFUSED = { expired: 'sout.r.expired', gone: 'p566.r.gone', pairing: 'sout.r.pairing', no_passkey: 'pkp.soutNoPasskey',
+  passkey: 'sout.r.passkey', replay: 'p566.r.replay', questioned: 'sout.r.questioned', shape: 'p566.r.shape', send: 'sout.sendFail' };
+const OVER = ['expired', 'gone', 'pairing'];       // the host will not take this card from this page again
+/** The computer refused (§18 `secret_out_err`): say why; a card that is over for this page leaves it. */
 export function failed(m) {
   if (opened && opened.id === m.id) return;          // P566: a second hand-in of an answer whose value is already on screen
   const c = cards.get(m.id);
   if (c) c.sending = false;
   if (shownId === m.id) busy = false;
-  const key = { passkey: 'elev.fa.refused', no_passkey: 'pkp.soutNoPasskey', send: 'sout.sendFail', gone: 'sout.r.gone' }[m.why] || 'elev.fail';
-  toast(t(key), 4200);
-  if (m.why === 'gone' && c) { cards.delete(m.id); if (shownId === m.id) shownId = null; }
+  toast(t(REFUSED[m.why] || 'elev.fail'), 4200);
+  if (OVER.includes(m.why) && c) { forgetSpecial(m.id, m.why); cards.delete(m.id); if (shownId === m.id) shownId = null; }
   render();
 }
 

@@ -140,21 +140,6 @@ def _bash_file(cmd):
             and re.fullmatch(r'[\w./][\w./ -]*', cmd[1]) is not None)
 
 
-def detached_bash_file(inp):
-    """Select a more specific refusal only. Never authorize a script by name."""
-    import shlex
-    argv = inp.get('command', inp.get('cmd'))
-    if isinstance(argv, str):
-        if '\n' in argv or '\r' in argv:
-            return False
-        try:
-            argv = shlex.split(argv)
-        except ValueError:
-            return False
-    return (isinstance(argv, list) and argv[:5] == ['agentj', 'busy', 'run', '--detach', '--']
-            and _bash_file(argv[5:]))
-
-
 def check_detach(cmd):
     # A user manager executes outside a bwrap/sandbox-exec session. Never escape
     # that confinement merely because the manager socket happens to be visible.
@@ -224,7 +209,7 @@ def detach(root, a, cmd, key):
     check_detach(cmd)
     write_probe(os.getcwd())
     argv = [sys.executable, '-m', 'agentj', 'busy', 'run', '--launch-token', key, '--managed']
-    for name in ('who', 'label', 'kind', 'report', 'harness', 'model', 'workflow', 'role', 'parent', 'todo'):
+    for name in ('who', 'label', 'kind', 'report', 'harness', 'model', 'workflow', 'role', 'parent', 'todo', 'redo'):
         value = getattr(a, name, None)
         if value:
             argv += ['--' + name, value]
@@ -315,8 +300,9 @@ def cpu_snapshot(pid, start=None, root=Path("/proc")):
         return None
 
 
-def supervise(child, cwd, update, managed=False, watch=()):
-    """Drain both streams concurrently. Forward foreground bytes unchanged."""
+def supervise(child, cwd, update, managed=False, watch=(), quota=None):
+    """Drain both streams concurrently. Forward foreground bytes unchanged. `quota`: gets each stdout line that carries Claude's
+    own usage numbers."""
     from .privacy import redact
     pin = cpu_snapshot(child.pid)
     def snapshot():
@@ -353,6 +339,8 @@ def supervise(child, cwd, update, managed=False, watch=()):
                         pending = b''
                         overflow = True
                     if part.endswith(b'\n'):
+                        if quota is not None and index == 0 and b'"rate_limit_event"' in pending:
+                            quota(pending)
                         text = '[oversized output omitted]' if overflow else redact(pending.decode('utf-8', 'replace'), paths=True)
                         tails[index] = (tails[index] + text)[-2048:]
                         pending, overflow = b'', False

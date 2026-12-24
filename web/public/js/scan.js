@@ -3,6 +3,7 @@
 // ~640×480), hand jsQR the centre square at full resolution (never the whole frame squeezed to 800 px wide, which left a
 // 69-module pairing code ~3 px per module), and spread the other tries over successive frames instead of doing all of them
 // every tick (STEPS below).
+import { asset, integrity } from './release.js';
 
 export const SCAN_CONSTRAINTS = Object.freeze({
   video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
@@ -63,7 +64,7 @@ export function loadQrDecoder() {
   if (!decoderLoad) {
     decoderLoad = new Promise(resolve => {
       const script = document.createElement('script');
-      script.src = 'vendor/jsQR.js';
+      script.integrity = integrity('vendor/jsQR.js'); script.src = asset('vendor/jsQR.js');
       script.onload = script.onerror = () => { script.remove(); resolve(); };
       document.head.appendChild(script);
     }).finally(() => { decoderLoad = undefined; });

@@ -5,7 +5,7 @@ import {startWebServer} from './serve.mjs';
 const {chromium,webkit}=createRequire(import.meta.url)(process.env.AJ_PLAYWRIGHT_MODULE||'/tmp/aj-webmcp-playwright/node_modules/playwright');
 const web=await startWebServer(),out=[];
 try {
- for(const [engine,type,options] of [['Chromium',chromium,{executablePath:'/usr/bin/chromium'}],['WebKit',webkit,{}]]) {
+ for(const [engine,type,options] of [['Chromium',chromium,{executablePath:process.env.CHROMIUM||'/usr/bin/chromium'}],['WebKit',webkit,{}]]) {
   let browser;
   try {
    browser=await type.launch(options);const page=await browser.newPage();await page.goto(web.url);

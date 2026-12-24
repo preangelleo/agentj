@@ -49,7 +49,6 @@ STATUS_OF = {"ok": "ready", "not_found": "missing", "auth_required": "unavailabl
 _ID = re.compile(r"[a-z0-9][a-z0-9.-]{0,79}")
 _CARD = re.compile(r"[0-9a-f]{32}")
 _NAME = re.compile(r"[A-Z][A-Z0-9_]{0,79}")
-_REL = re.compile(r"(?!/)(?!.*(?:^|/)\.\.(?:/|$))[A-Za-z0-9][A-Za-z0-9_./-]{0,200}")
 WEB_PROBE_URL = "https://www.example.com/"
 
 
@@ -594,17 +593,6 @@ def _regular(p: pathlib.Path, limit: int = 256 * 1024, *,
             return None
 
 
-def contract_part(wf_dir) -> tuple[bytes, list[str]]:
-    """What a workflow's brief adds to its contract hash (tasks.contract_sha): b"" without a brief (old workflows keep
-    their hash), the scope digest with a valid one, problems with a broken one (such a workflow never runs)."""
-    if not os.path.lexists(os.path.join(wf_dir, "brief.json")):
-        return b"", []
-    b, probs = load_brief(wf_dir)
-    if probs:
-        return b"", ["brief.json: " + probs[0]]
-    return ("\0brief\0" + scope_digest(b)).encode(), []
-
-
 def report_check(wf_dir, brief: dict, raw_brief: bytes, verdict: str | None, since: float = 0) -> tuple[str, str]:
     """('ok', '') or (problem code, detail) for <workflow>/reports/report.json after a run that started at `since`."""
     wf = pathlib.Path(wf_dir)
@@ -891,8 +879,6 @@ def existing_workflow(st, wf: str) -> bool:
 
 
 # ------------------------------------------------------------------ unattended runs inside the confirmed brief
-BRIEF_WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
-BRIEF_READ_TOOLS = ("WebFetch", "WebSearch")
 BRIEF_FIXED = {"inputs", "documentation", "task.json", "brief.json", "CLAUDE.md", "AGENTS.md"}
 
 
@@ -910,80 +896,6 @@ def brief_scope_for(st, e: dict) -> dict | None:
     task = e.get("task") or {}
     fixed = set(BRIEF_FIXED) | {task.get("prompt_file"), task.get("dry_run_prompt_file")}
     return {"dir": os.path.realpath(e["dir"]), "wf": e["id"], "fixed": {x for x in fixed if isinstance(x, str)}}
-
-
-def brief_allows(scope: dict | None, tool: str, tool_input, dangerous: bool) -> bool:
-    """ADR-A194 §6 table, first row: inside a confirmed brief, reading public pages and writing the workflow's own output
-    files happen without a card. Never a dangerous category, never Bash / MCP, never a file outside the workflow folder, its
-    contract files (task.json, brief.json, RUN.md, entry files), the owner's choices (inputs/) or a top-level file."""
-    if not scope or dangerous or not isinstance(tool_input, dict):
-        return False
-    if tool in BRIEF_READ_TOOLS:
-        return True
-    if tool not in BRIEF_WRITE_TOOLS:
-        return False
-    fp = tool_input.get("file_path") or tool_input.get("notebook_path")
-    if not isinstance(fp, str) or not fp or str(tool_input.get("new_string") or "").startswith("files: "):
-        return False
-    real = os.path.realpath(fp if os.path.isabs(fp) else os.path.join(scope["dir"], fp))
-    root = scope["dir"]
-    if not real.startswith(root.rstrip(os.sep) + os.sep):
-        return False
-    parts = os.path.relpath(real, root).split(os.sep)
-    if len(parts) < 2 or parts[0] in scope["fixed"] or parts[0].startswith("."):
-        return False
-    return True
-
-
-_HOST_MEDIATED = re.compile(r"(?:cd [A-Za-z0-9_./~-]{1,300} ?(?:;|&&) ?)?"
-                            r"agentj capability (?:list|sync|check|show|prepare|result|dispatch|digest|report-check|pause|resume|verify)"
-                            r"(?: [A-Za-z0-9_./=:@-]{1,200}){0,8}" + r"(?: 2>&1)?(?: \| grep -v [^\s|;&$`'\"<>()\\]{1,40})?")
-
-
-_WIZARD_READ = re.compile(r"(?:cd [A-Za-z0-9_./~-]{1,300} ?(?:;|&&) ?)?agentj wizard (?:doctor|diff)(?: [A-Za-z0-9_./=:@-]{1,200}){0,6}"
-                          r"(?: 2>&1)?(?: \| grep -v [^\s|;&$`'\"<>()\\]{1,40})?")
-
-
-_GOAL_CMD = re.compile(r"(?:cd [A-Za-z0-9_./~-]{1,300} ?(?:;|&&) ?)?agentj goal (?:propose|status|progress|done|stop|grant)"
-                       r"(?: (?:[A-Za-z0-9_./=:@-]{1,200}|'[^'\n]{1,500}'|[^\s'\"`$\\|;&<>(){}*?\[\]#!~]{1,120})){0,16}(?: 2>&1)?")
-
-
-_LEARN_CMD = re.compile(_GOAL_CMD.pattern.replace("agentj goal", "agentj learn").replace("propose|status|progress|done|stop|grant", "draft|propose|status|discard"))
-
-def staging_write(root: str | None, tool: str, tool_input) -> bool:
-    """A main-Agent write into `<root>/.agentj/wizard-staging/` is inert (nothing reads it until `agentj wizard apply`, which
-    validates every file and never overwrites what the owner changed): no card for it."""
-    if not root or tool not in BRIEF_WRITE_TOOLS or not isinstance(tool_input, dict):
-        return False
-    fp = tool_input.get("file_path")
-    if not isinstance(fp, str) or not fp or str(tool_input.get("new_string") or "").startswith("files: "):
-        return False
-    real = os.path.realpath(fp if os.path.isabs(fp) else os.path.join(root, fp))
-    base = os.path.realpath(os.path.join(root, ".agentj", "wizard-staging"))
-    learn_base = os.path.realpath(os.path.join(root, ".agentj", "learn-staging"))
-    rel = os.path.relpath(real, learn_base).split(os.sep)
-    return real.startswith(base + os.sep) or (len(rel) >= 3 and re.fullmatch(r"[a-z0-9]{12}", rel[0]) is not None and rel[1] == "skill")
-
-
-def goal_cli(tool: str, tool_input) -> bool:
-    """P339: exactly one plain `agentj goal …` command. Its words are data for the host (a grant's --what / --match, a
-    progress line), so the danger classifier must not judge them — `--cat send --match scp` is not a credential change
-    (cred.sql reads 「grant」): serve lets it through before classification and the host's own goal card is the one card."""
-    if tool != "Bash" or not isinstance(tool_input, dict):
-        return False
-    cmd = tool_input.get("command")
-    return isinstance(cmd, str) and bool(_GOAL_CMD.fullmatch(cmd.strip()))
-
-
-def host_mediated(tool: str, tool_input) -> bool:
-    """`agentj capability …` itself needs no permission card: every effect it has is gated by the host (the opening card is
-    the owner's signed decision; dispatch checks receipts; the rest reads). Exactly one plain command — no pipe, redirect,
-    chain, substitution or quote (anything else goes through the usual card)."""
-    if tool != "Bash" or not isinstance(tool_input, dict):
-        return False
-    cmd = tool_input.get("command")
-    return isinstance(cmd, str) and bool(_HOST_MEDIATED.fullmatch(cmd.strip()) or _WIZARD_READ.fullmatch(cmd.strip())
-                                         or _GOAL_CMD.fullmatch(cmd.strip()) or _LEARN_CMD.fullmatch(cmd.strip()))
 
 
 # ------------------------------------------------------------------ serve side

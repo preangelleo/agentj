@@ -16,7 +16,7 @@ const icons='.top button,.rmbar button,.tools button,.omtools button,#send,#slas
 const record=(ok,msg)=>{if(!ok)failures.push(msg)};
 try {
  for(const engine of ['webkit','chromium']){
- const B=await pw[engine].launch(engine==='chromium'?{executablePath:'/usr/bin/chromium',args:['--no-sandbox']}:{});
+ const B=await pw[engine].launch(engine==='chromium'?{executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']}:{});
  try {for(const theme of ['light','dark'])for(const lang of ['zh','en']){
  const width=engine==='webkit'?390:1440,key=`${engine}-${width}-${lang}-${theme}`;
  const ctx=await B.newContext({...(engine==='webkit'?pw.devices['iPhone 13']:{}),viewport:{width,height:engine==='webkit'?844:900},colorScheme:theme});

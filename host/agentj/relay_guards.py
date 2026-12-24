@@ -206,8 +206,8 @@ class RelayGuards:
             return False
         if m.get("irt"):
             original = self.row(fid, m["irt"], "out")
-            if original and original["relay"] == env:
-                self.state(fid, m["irt"], "done", "out")
+            if original and original["relay"] == env and self.state(fid, m["irt"], "done", "out"):
+                self.store.hist_set_status(fid, m["irt"], "replied")   # the answer says so: its receipt can be lost with a session
         if not (m.get('irt') or m.get('end')):
             if not self.remember(fid, m):
                 self.receipt(fid, m['mid'], 'rate')

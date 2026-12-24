@@ -596,23 +596,18 @@ class ServeHandoff(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(provenance.is_owner(provenance.turn_source(self.host.agent)), owner_turn)
 
     async def test_batch_grant_is_not_applied(self):
-        from agentj import danger, serve
+        from agentj import serve
         self.no_jev()
         k, m, a, send = await self.click("顺手清一下临时文件")
         cmd = {"command": "touch p0304-batch.txt"}
-        sc = danger.batch_scope("Bash", cmd, (self.host.agent_cfg or {}).get("dir"), self.host.danger_extra)
-        self.assertIsNotNone(sc)
-        self.host.grants["g" * 32] = serve.Grant("g" * 32, "Bash", sc[:2], sc[2], self.phone.did, 5, time.monotonic() + 60)
+        self.host.grants["g" * 32] = serve.Grant("g" * 32, "Bash", ("bash", ("touch",)), "touch", self.phone.did, 5,
+                                                 time.monotonic() + 60)
         self.host.agent.cur_send = send
-        self.assertIsNone(self.host._grant_for("Bash", sc[:2]))
         got, res = await self.ask_in(send, "Bash", cmd)
         # Ordinary tools need no owner grant. The batch must remain intact.
         self.assertEqual((got, res["behavior"], self.reasons()[-1]), ("done", "allow", "harness"), res)
         self.assertNotIn("batch", self.reasons())
         self.assertEqual(self.host.grants["g" * 32].left, 5)
-        # control: the owner's own phone turn IS matched by that live batch grant
-        self.host.agent.cur_send = self.owner_send()
-        self.assertIs(self.host._grant_for("Bash", sc[:2]), self.host.grants["g" * 32])
 
     async def test_goal_is_not_applied(self):
         from agentj import goal as goal_mod

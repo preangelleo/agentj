@@ -33,7 +33,7 @@ mkdirSync(out,{recursive:true});writeFileSync(out+'/source-pins.json',JSON.strin
 if(process.argv.includes('--static-only')){console.log('STATIC_ONLY P485 immutable whole-source pins passed; no browser evidence');process.exit(0);}
 const temp=mkdtempSync('/tmp/p485-base-');execFileSync('tar',['-x','-C',temp],{input:execFileSync('git',['archive',base,'web/public'],{maxBuffer:100e6})});const before=await startWebServer({publicDir:temp+'/web/public'});
 const approvedTemp=mkdtempSync('/tmp/p485-approved-');execFileSync('tar',['-x','-C',approvedTemp],{input:execFileSync('git',['archive',approved,'web/public'],{maxBuffer:100e6})});const approvedWeb=await startWebServer({publicDir:approvedTemp+'/web/public'});
-const web=await startWebServer(),browser=await pw.chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+const web=await startWebServer(),browser=await pw.chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});
 try{for(const width of captureControl?[390]:[390,1280])for(const lang of captureControl?['zh']:['zh','en'])for(const theme of captureControl?['light']:['light','dark'])for(const phase of captureControl?['approved','approved']:['before','approved','after']){
  const phaseDir=captureControl?'control-'+(++controlRun):phase;mkdirSync(out+'/'+phaseDir,{recursive:true});console.log('START',width,lang,theme,phase);const fake=await startFakeHost();const ctx=await browser.newContext({viewport:{width,height:844},colorScheme:theme,serviceWorkers:'block'}),p=await ctx.newPage();
  try{

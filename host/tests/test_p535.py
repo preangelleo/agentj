@@ -46,8 +46,7 @@ class HostReceipt(unittest.IsolatedAsyncioTestCase):
             if via_phone:
                 self.st.write_private(self.st.root/phone_update.RESULT,json.dumps({'to':__version__,'reason':'upgraded','result':'ok'}).encode())
             else:update.write_marker(self.st,'0.1',__version__)
-            with patch('agentj.doctor.run',return_value=[{'id':'serve','status':'fail'}]) as doctor, \
-                 patch.object(self.h,'_starters_line',side_effect=AssertionError('not an upgrade checklist')):
+            with patch('agentj.doctor.run',return_value=[{'id':'serve','status':'fail'}]) as doctor:
                 await self.h.upgraded_notice()
             doctor.assert_called_once_with(self.st)
             self.assertIn('后台连接',self.h.cmd_card.call_args.args[1].text)

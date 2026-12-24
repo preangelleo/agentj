@@ -81,8 +81,18 @@ class Once(unittest.TestCase):
         self.assertNotEqual(os.path.realpath(env["HOME"]), REAL_HOME)
         return env
 
-    def launch(self, *args, script="sleep 1.5; echo changed; exit 1", task=None, env=None):
-        """`agentj busy run … -- sh -c script`; task → stdout / stderr are Claude's …/tasks/<task>.output."""
+    def launch(self, *args, script="echo changed; exit 1", task=None, env=None, watched=False):
+        """`agentj busy run … -- sh -c script`; task → stdout / stderr are Claude's …/tasks/<task>.output.
+        watched: the command runs until `scan_while_running` has seen it, however long this process is held up."""
+        self.seen = self.home / "seen"
+        if watched:                                     # also ends if this test died and its home is gone
+            script = f'while [ -d "{self.home}" ] && [ ! -e "{self.seen}" ]; do sleep .05; done; ' + script
+        p = self.popen(args, script, task, env)
+        self.addCleanup(p.wait)
+        self.addCleanup(self.seen.touch)
+        return p
+
+    def popen(self, args, script, task, env):
         argv = [sys.executable, "-c", BOOT, "busy", "run", "--label", "对比两份文件", *args, "--", "sh", "-c", script]
         if task is None:
             return subprocess.Popen(argv, env=self.env(), cwd=self.work, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -100,6 +110,7 @@ class Once(unittest.TestCase):
             time.sleep(.05)
         self.b.refresh_outside(units=False)
         self.assertTrue(any(it["key"].startswith("run:") for it in self.b.outside))
+        self.seen.touch()
 
     def native_bash(self, task=TASK):
         self.b.stream_event({"type": "system", "subtype": "task_started", "task_id": task, "task_type": "local_bash",
@@ -125,7 +136,7 @@ class Once(unittest.TestCase):
     # ---- 1. three sources, one notice
     def test_harness_task_busy_run_sends_no_host_notice(self):
         self.native_bash()
-        p = self.launch("--report", "REPORT.md", task=TASK)
+        p = self.launch("--report", "REPORT.md", task=TASK, watched=True)
         self.scan_while_running(p)
         self.assertEqual(p.wait(timeout=60), 1)        # the harness's own notice now names the real exit code
         self.harness_ends()                             # Claude delivers its <task-notification>: notice #1 (unstoppable)
@@ -156,7 +167,7 @@ class Once(unittest.TestCase):
 
     def test_harness_never_notified_host_sends_exactly_one(self):
         self.native_bash()
-        p = self.launch(task=TASK)
+        p = self.launch(task=TASK, watched=True)
         self.scan_while_running(p)
         self.assertEqual(p.wait(timeout=60), 1)
         self.b.session_gone("own")                      # the Claude process died: no harness notice will come
@@ -173,7 +184,7 @@ class Once(unittest.TestCase):
         its tasks/<id>.output); the owner's notice stays, and is never held for it."""
         self.native_bash()
         self.b.launch.owner_ok = False
-        p = self.launch(task=TASK)
+        p = self.launch(task=TASK, watched=True)
         self.scan_while_running(p)
         native = dict(self.b.mem["own:task:" + TASK], native=True, harness_task=TASK, ended=time.time(), key="own:task:" + TASK)
         self.assertFalse(self.n.held(native))
@@ -215,8 +226,8 @@ class Once(unittest.TestCase):
 
     # ---- 2. real exit codes
     def test_large_receipt_keeps_real_exit_code(self):
-        script = "sleep 1.5; i=0; while [ $i -lt 120 ]; do echo 第$i行：两份文件的这一行内容不一样，需要人工比对确认。; i=$((i+1)); done; exit 1"
-        p = self.launch(script=script)
+        script = "i=0; while [ $i -lt 120 ]; do echo 第$i行：两份文件的这一行内容不一样，需要人工比对确认。; i=$((i+1)); done; exit 1"
+        p = self.launch(script=script, watched=True)
         self.scan_while_running(p)
         p.communicate(timeout=60)
         self.b.refresh_outside(units=False)

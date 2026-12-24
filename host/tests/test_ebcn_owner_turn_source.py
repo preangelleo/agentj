@@ -253,7 +253,6 @@ class OwnerTurnKeepsSource(unittest.IsolatedAsyncioTestCase):
         self.roster.sent('n3', self.agent.cur_send)
         self.note('user', uuid='n3', isReplay=True)
         self.assertIsNone(self.roster.merged)
-        self.assertEqual('', claude_children.merged_note(self.host))
 
 
 if __name__ == '__main__':

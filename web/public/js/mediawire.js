@@ -133,6 +133,52 @@ export function placeSlots(refs, items, skips = []) {
   });
   return { at, rest: items.filter((m) => !used.has(m.mid)), restSkips: skips.filter((_, j) => !usedSkip.has(j)) };
 }
+// ---------------------------------------------------------------- numbered pieces of one file
+/** The host's own piece sizes (attachment_rescue.py): private downloads, and stored copies when no download slot is free. */
+export const PIECE_BYTES = { private: 100_000_000, inline: CAPS.file };
+const PIECE = /^(.+)\.(\d{3})$/s;
+/** Pieces of one file → one entry {name, bytes, parts: [piece, …]} among the skips, where the file's own size refusal was.
+ *  Works on what every host already sends: neighbours named .001, .002 … of exactly the host's piece size, the last one
+ *  shorter or the sum equal to the refused file. Anything less certain stays as it came: a wrong join would be a broken file. */
+export function joinParts(items, skips) {
+  const runs = (list, size, ok) => {
+    const out = [], stems = list.map((x) => PIECE.exec(x.name));
+    for (let i = 0; i < list.length; i++) {
+      const stem = stems[i]?.[1];
+      if (!stem || stems[i][2] !== '001') continue;
+      let n = 1;
+      while (stems[i + n]?.[1] === stem && Number(stems[i + n][2]) === n + 1) n++;
+      const parts = list.slice(i, i + n), last = parts.at(-1);
+      if (n < 2 || stems.filter((m) => m?.[1] === stem).length !== n || !parts.every((x) => ok(x, parts[0]))
+        || !parts.slice(0, -1).every((x) => x.bytes === size) || last.bytes > size) continue;
+      out.push({ stem, parts, bytes: parts.reduce((sum, x) => sum + x.bytes, 0), closed: last.bytes < size });
+    }
+    return out;
+  };
+  const joined = new Map(), gone = new Set();
+  for (const r of runs(skips, PIECE_BYTES.private, (x, first) => x.download?.transport === 'https1' && x.download.seat === first.download?.seat)) {
+    // The host cuts a long name to fit the number, and puts the folder in front when two files share a name.
+    const own = skips.filter((s) => s.why === 'too_big' && !s.download && (s.name === r.stem
+      || (r.stem.length >= NAME_MAX - 5 && s.name.startsWith(r.stem))
+      || (r.stem.endsWith('-' + s.name) && normRef(s.ref).replace(/[/\\]/g, '-').endsWith(r.stem))));
+    const whole = own.filter((s) => s.bytes === r.bytes);
+    if (own.length ? whole.length !== 1 || joined.has(whole[0]) : !r.closed) continue;
+    const from = whole[0] || r.parts[0];
+    joined.set(from, { ...whole[0], name: from !== r.parts[0] && from.name.startsWith(r.stem) ? from.name : r.stem, why: 'too_big', bytes: r.bytes, parts: r.parts });
+    for (const x of r.parts) if (x !== from) gone.add(x);
+  }
+  const stored = runs(items, PIECE_BYTES.inline, (x, first) => x.kind === 'file' && x.mime === 'application/octet-stream' && x.ref === first.ref)
+    .filter((r) => r.closed);
+  const used = new Set(stored.flatMap((r) => r.parts));
+  return {
+    items: items.filter((x) => !used.has(x)),
+    skips: [...skips.filter((x) => !gone.has(x)).map((x) => joined.get(x) || x),
+      ...stored.map((r) => ({ name: r.stem, why: 'too_big', bytes: r.bytes, ...(r.parts[0].ref ? { ref: r.parts[0].ref } : {}), parts: r.parts }))],
+  };
+}
+/** Words between two files that are only a separator: 「 · 」, 「、」, 「 | 」, 「，」 … (a bracket or quote is never one). */
+export const onlySeparator = (text) => /^[\s·•・‧∙⋅|｜/／、，,;；:：.。\-–—]*$/.test(text);
+
 /** Blob type: QuickTime H.264 plays as MP4 on both engines; everything else as the computer typed it. */
 export const blobType = (m) => (m.mime === 'video/quicktime' ? 'video/mp4' : m.mime);
 

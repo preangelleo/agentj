@@ -55,7 +55,7 @@ PURPOSES = {
     "gmail-read": {"zh": "读取邮件", "en": "Read Gmail", "api": "gmail.googleapis.com",
                    "scopes": ["https://www.googleapis.com/auth/gmail.readonly"], "class": "restricted",
                    "gog": ["--services", "gmail", "--gmail-scope", "readonly"]},
-    "gmail-send": {"zh": "代发邮件（每封仍要批准）", "en": "Send Gmail (each send still approved)", "api": "gmail.googleapis.com",
+    "gmail-send": {"zh": "代发邮件", "en": "Send Gmail", "api": "gmail.googleapis.com",
                    "scopes": ["https://www.googleapis.com/auth/gmail.send"], "class": "sensitive",
                    "gog": ["--services", "gmail", "--gmail-scope", "send"]},
     "calendar-read": {"zh": "查看日历", "en": "Read Calendar", "api": "calendar-json.googleapis.com",

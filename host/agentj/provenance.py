@@ -5,7 +5,6 @@ import asyncio
 import contextlib
 import contextvars
 import re
-import time
 import unicodedata
 
 from .silent import MARKER as SILENT
@@ -189,24 +188,6 @@ def normalize(src) -> dict:
     return {"kind": "unknown", "role": "group"}
 
 
-TURN_CLASSES = (
-    "direct_owner_turn", "verified_owner_channel", "host_system_turn",
-    "same_owner_delegated_task", "external_untrusted",
-)
-
-# Use owner_turn_contract(), never a caller-provided flag.
-OWNER_OPERATION_CLASSES = {
-    "notify_allow": frozenset(("direct_owner_turn", "verified_owner_channel")),
-    "mail_third_party_confirm": frozenset(("direct_owner_turn", "verified_owner_channel")),
-    "support_feedback": frozenset(("direct_owner_turn", "verified_owner_channel")),
-    "plaza": frozenset(("direct_owner_turn", "verified_owner_channel")),
-    "goal_propose": frozenset(("direct_owner_turn", "verified_owner_channel")),
-    "friends": frozenset(("direct_owner_turn", "verified_owner_channel")),
-    "skill_suggest": frozenset(("direct_owner_turn",)),
-    "host_maintenance": frozenset(("host_system_turn", "same_owner_delegated_task")),
-}
-
-
 def is_owner(src) -> bool:
     s = normalize(src)
     return s["role"] == "owner" and s["kind"] in ("phone", "terminal")
@@ -236,11 +217,11 @@ def owner_turn_contract(agent=None, src=None):
     return "external_untrusted"
 
 
-def accepts_operation(agent=None, operation: str = "", src=None) -> bool:
-    return owner_turn_contract(agent, src) in OWNER_OPERATION_CLASSES.get(operation, frozenset())
-
-
 CHANNELS = {("wechat", "owner"): "wechat", ("telegram", "owner"): "telegram", ("email", "owner"): "mail", ("hook", "owner"): "hook"}
+# Everywhere the owner speaks himself: directly, or in a conversation of his own (a hook is a machine and has its own proof,
+# hook_service.owner_send). The one list: queues, dispatches and stored orders all read it.
+BOUND_KINDS = tuple(kind for kind, _ in CHANNELS if kind != "hook")          # his while that channel is bound (owner_channels)
+OWNER_KINDS = ("phone", "terminal", *BOUND_KINDS)
 
 
 HOOK_LIVE = None
@@ -278,8 +259,10 @@ def verified_owner_turn(agent, *, same_owner_only=False) -> bool:
             or _REQUEST.get() is not _UNSET or _shared_child(agent) is not _UNSET or _paired_source() is not _UNSET):
         return False
     source = turn_source(agent)
-    if not same_owner_only and owner_channel(source) in ("mail", "wechat"):
-        return True
+    if not same_owner_only and source["kind"] in OWNER_KINDS and owner_channel(source) is not None:
+        # The owner's only while that channel is bound as it was when the message came in.
+        from .owner_channels import still_bound
+        return still_bound(host, send, source)
     from .same_owner import live_forward
     if source.get("kind") != "same_owner" or not live_forward(host, send):
         return False
@@ -497,41 +480,6 @@ def unattended_turn(agent) -> str | None:
     return None if live and getattr(agent, "untrusted_foreign", True) or not (unattended_send(send) if send else live) else "system"
 
 
-def refusal_text(agent) -> str:
-    s = turn_source(agent)
-    o = _REQUEST.get()
-    if o is not _UNSET:
-        s = stricter(s, o)
-    zh, en = {"system": ("系统提示", "System notice"), "email": ("访客邮件", "Guest email"),
-              "automation": ("主人的自动化发来的数据", "Data posted by the owner's automation"),
-              "telegram": ("群聊或转发", "Group or forwarded message")}.get(s["kind"], ("未核验来源", "Unverified source"))
-    host = getattr(agent, "host", None)
-    if s["kind"] == "system" and loop_refused(host):
-        zh, en = LOOP
-    return (zh + "：不能请求主人批准，没有发卡片；不是主人手动拒绝。 / " +
-            en + ": cannot request owner approval; no card was sent. The owner did not reject this action.")
-
-
-def loop_refused(host) -> bool:
-    """ADR-P570b: recommend schedules after a refused loop step, at most every 6 h."""
-    if getattr(host, "proactive_via", None) != "loop":
-        return False
-    if time.monotonic() >= host.__dict__.get("_loop_told", 0):
-        host._loop_told = time.monotonic() + 21600
-        from .text import pick
-        host.task_notice(pick(getattr(host, "lang", "zh"), *LOOP_OWNER), guide="loop")
-    return True
-
-
-LOOP = ("循环唤醒（ScheduleWakeup / CronCreate）。要定时反复做的事请改用定时任务（agentj-automation 技能：系统定时，或 "
-        "workflows/<id>/task.json + agentj tasks enable）", "Loop wake-up (ScheduleWakeup / CronCreate). For recurring work set up "
-        "a scheduled task instead (agentj-automation skill: the system scheduler, or workflows/<id>/task.json + agentj tasks enable)")
-LOOP_OWNER = ("循环唤醒（ScheduleWakeup / CronCreate）要你批准的一步被拒了：这种循环唤醒请改用定时任务。直接回复「把这个循环改成定时任务」，"
-              "也可以点下面的按钮，Agent 会帮你建好，以后按时运行。", "A loop wake-up (ScheduleWakeup / CronCreate) needed your approval for a step and "
-              "was refused: use a scheduled task for this kind of loop. Reply \"turn this loop into a scheduled task\" and the "
-              "Agent sets one up. Or tap the button below.")
-
-
 def names_untrusted(text: str, foreign: bool = False) -> bool:
     return any('from-name="' + n + '"' in text for n in UNTRUSTED_NAMES if not (foreign and n == SYSTEM))
 
@@ -663,9 +611,14 @@ def attributes(src=None) -> str:
     return " ".join(out)
 
 
-def envelope(addr: str, text: str, src=None) -> str:
+def tagged(tag) -> str:
+    return f' msg="{tag}"' if tag else ""
+
+
+def envelope(addr: str, text: str, src=None, tag: str = "") -> str:
+    """`tag`: a random word per message. Claude Code drops a message whose whole text equals the sender's last one within 30 s."""
     addr = addr.replace('"', "")
-    return ('<cross-session-message from="uds:' + addr + '" from-name="' + from_name(src) + '" ' + attributes(src) + '>\n'
+    return ('<cross-session-message from="uds:' + addr + '" from-name="' + from_name(src) + '" ' + attributes(src) + tagged(tag) + '>\n'
             + header(src) + "\n" + body(text, src) + "\n</cross-session-message>")
 
 

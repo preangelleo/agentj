@@ -14,7 +14,7 @@ import {startWebServer} from './serve.mjs';import {startFakeHost} from './fakeho
 import { guardPlaywright } from './owner-shot-guard.mjs';   // owner shots: placeholder words fail the capture
 const frozenHash=execFileSync(process.execPath,['web/build.mjs','--print-hash'],{encoding:'utf8'}).trim();
 const pw=guardPlaywright(createRequire(import.meta.url)('/tmp/aj-webmcp-playwright/node_modules/playwright')),out=process.env.P488_PLATFORM_OUT||'reports/qa/p488/platforms';mkdirSync(out,{recursive:true});
-const web=await startWebServer(),fake=await startFakeHost(),b=await pw.chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});const wk=await pw.webkit.launch();const results=[];
+const web=await startWebServer(),fake=await startFakeHost(),b=await pw.chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});const wk=await pw.webkit.launch();const results=[];
 try{for(const device of ['android','desktop'])for(const scheme of ['light','dark']){
  const ios=['safari','crios','standalone'].includes(device);
  const safari=pw.devices['iPhone 13'].userAgent;

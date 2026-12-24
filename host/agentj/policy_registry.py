@@ -170,14 +170,6 @@ COMPUTER_USE_OPS = frozenset({
 })
 
 
-COMPUTER_USE_GRANT_OPS = COMPUTER_USE_OPS | frozenset({
-    "click", "scroll", "screenshot", "get_screenshot", "zoom", "cursor_position", "key", "type", "wait",
-    "open_application", "switch_display", "list_granted_applications", "write_clipboard",
-    "release_full_control", "list_apps", "app_ax_find", "app_bring_to_current_space", "app_click", "app_drag", "app_key",
-    "app_list_windows", "app_menu", "app_release", "app_screenshot", "app_scroll", "app_type",
-})
-
-
 CODEX_CU_PLUGINS = frozenset({"unified-computer-use@openai-bundled", "computer-use@openai-bundled"})
 CODEX_CU_SERVER = "cua_repl"
 CODEX_CU_SCRIPT_OPS = frozenset({"js", "js_reset"})
@@ -213,19 +205,9 @@ def _codex_cu(tool, bind, ops) -> bool:
             and tool in {f"mcp__{CODEX_CU_SERVER}__{op}" for op in ops})
 
 
-def bound_action(tool, bind) -> str | None:
-    """computer.control for the plugin's script tools under a trusted plugin binding; else None (the name decides)."""
-    return "computer.control" if _codex_cu(tool, bind, CODEX_CU_SCRIPT_OPS) else None
-
-
 def codex_cu_lifecycle(tool, bind) -> bool:
     """The plugin's own `turn_ended` hook call: allowed without a card (no effect), only under its binding."""
     return _codex_cu(tool, bind, CODEX_CU_LIFECYCLE_OPS)
-
-
-def computer_use_grant_op(tool) -> bool:
-    """Legacy P539 Computer Use grant inventory."""
-    return computer_use_server(tool) and tool.split("__")[2] in COMPUTER_USE_GRANT_OPS
 
 
 def computer_use_server(tool) -> bool:
@@ -276,7 +258,6 @@ def main_host_card(tool, tool_input=None, *, requirement=None):
     return requirement != "allow"
 
 
-IRREVERSIBLE = frozenset({"credentials", "spend", "price", "delete"})
 _READ_METHODS = {"RemoteTrigger": ("action", frozenset({"list", "get", "list_runs", "get_run_log"})),
                  "DesignSync": ("method", frozenset({"list_projects", "get_project", "list_files", "get_file"}))}
 _SECRET_REF = re.compile(r"\$\{?\w*(?:KEY|TOKEN|SECRET|PASS|CRED|AUTH)\w*|\bprintenv\b", re.I)

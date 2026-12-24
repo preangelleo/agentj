@@ -19,7 +19,8 @@ from .approval_context import CONTEXT
 
 REVIEW_CONTEXT = 'agentjarvis/approval-review/v2'
 ORIGIN = contextvars.ContextVar('approval_message_origin', default=None)
-TERMINAL = frozenset(('denied', 'expired', 'revoked', 'executing', 'completed', 'unknown'))
+NOT_FOUND = '找不到是谁发起的'      # placeholder source text: no origin record at all
+UNPROVEN = '无法核证这条外部材料是谁发起的'      # placeholder source text: the origin record was replaced (approval_material)
 
 
 def canonical(value):
@@ -251,6 +252,8 @@ def remember(host, turn, source, *, withdraw=True, forwarded=None):
         entry['trigger_message_id'] = trigger['id']
     else:
         entry['trigger_message_id'] = turn['id']
+    from .owner_channels import received
+    received(host, turn['id'], source)
     refs = host.__dict__.setdefault('_approval_origins', {})
     refs[turn['id']] = copy.deepcopy(entry)
     if verified and withdraw:
@@ -295,7 +298,7 @@ def bind(host, ask, origin=None, typed=None):
     raw_record = copy.deepcopy(source) if source else None
     if not source:
         source = {'message_id': None, 'root_message_id': None, 'session': str(host.hist.epoch), 'channel': 'unknown',
-                  'time': None, 'sender': '', 'text': '找不到是谁发起的', 'verified': False, 'suspicious': True,
+                  'time': None, 'sender': '', 'text': NOT_FOUND, 'verified': False, 'suspicious': True,
                   'history_outside_window': False, 'initiator': '主 Agent J', 'task_record': '', 'chain': []}
     else:
         source['history_outside_window'] = (type(source.get('message_id')) is int and source.get('channel') != 'unknown' and not source.get('material_unknown') and (source['session'] != str(host.hist.epoch) or source['message_id'] not in set(list(host.hist.turns)[-500:])))
@@ -578,34 +581,6 @@ def finished(host, ask, decision, reason):
     records[ask.rid] = ask
     while len(records) > 64:
         records.pop(next(iter(records)))
-
-
-def reveals_to_session(tool, inp, cwd=None, env=None):
-    """Conservative display-route adapter, distinct from authentication/storage use. No command is executed."""
-    from . import danger, policy_registry
-    verdict = danger.classify_shared(tool, inp, cwd=cwd, env=env)
-    if 'credentials' not in verdict.cats:
-        return False
-    action = policy_registry.tool_action(tool)
-    if action == 'file.read' or tool in ('Read', 'ReadFile'):
-        return True
-    raw = inp.get('command', inp.get('cmd', inp.get('code', ''))) if isinstance(inp, dict) else ''
-    if isinstance(raw, list):
-        import shlex
-        raw = ' '.join(shlex.quote(str(x)) for x in raw)
-    if not isinstance(raw, str):
-        return False
-    output = {'cat', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'sed', 'awk', 'gawk', 'printenv', 'env', 'set', 'declare',
-              'typeset', 'export', 'echo', 'printf', 'bat', 'less', 'more', 'jq', 'yq', 'strings', 'xxd', 'hexdump', 'od'}
-    for command in danger.lex(raw):
-        for part in danger.unwrap(command):
-            if part.name in output:
-                return True
-            if part.name in ('python', 'python3', 'node', 'ruby', 'perl', 'php', 'pwsh', 'powershell') and re.search(r'\b(?:print|console\.log|Write-Output|puts|echo|dump)\b', ' '.join(part.args)):
-                return True
-            if part.name in ('bw', 'security', 'secret-tool', 'pass') or part.name == 'git' and part.args[:1] == ['credential']:
-                return True
-    return False
 
 
 def thread_ref(agent):

@@ -1,17 +1,17 @@
 ---
 name: agentj-reply-components
-description: Stable inline reply components, diagrams and draft-only forms. 回复内嵌组件、流程图与草稿表单。
+description: Stable inline reply components, diagrams and fill-in forms. 回复内嵌组件、流程图与可直接提交的表单。
 ---
 
 # Reply components / 回复内嵌组件
 
-Generated from web/reply-components.json. Use ordinary Markdown first. Do not use HTML, JavaScript, external scripts or tool callbacks. A malformed component stays source text. While an unfinished choose block streams, a placeholder may be shown. Never use reply components for tool approvals.
+Generated from web/reply-components.json. Use ordinary Markdown first. Do not use HTML, JavaScript, external scripts or tool callbacks. A malformed component is shown in plain words, never as code; the host sends you the place and the reason once (COMPONENT_ERRORS): resend only the corrected component, or say it in words. While an unfinished form or choose block streams, a placeholder may be shown. Never use reply components for tool approvals.
 
-优先用普通 Markdown。不要输出 HTML、JS、外部脚本或工具回调。写错的组件显示原文；choose 还没输出完时可能显示占位提示。不能拿组件代替工具权限审批。
+优先用普通 Markdown。不要输出 HTML、JS、外部脚本或工具回调。写错的组件改用文字显示，不露出代码；主机会把出错的位置和原因发给你一次（COMPONENT_ERRORS），只重发改好的组件，或者直接用文字说清楚。form 和 choose 还没输出完时可能显示占位提示。不能拿组件代替工具权限审批。
 
-For structured components use one complete JSON object per fenced `agentj` block. No secrets in forms. Form buttons only append a draft; confirm choices and existing reply: links send ordinary owner replies on one tap. In the owner's Telegram private chat, reply: links also arrive as buttons under the reply; WeChat and email show them as a numbered list, and the owner's next bare number sends that choice. Hold a confirm choice to put it into the draft for editing. Confirm never grants tool permission. Persistent to-dos remain the owner's official card, not a form.
+For structured components use one complete JSON object per fenced `agentj` block. No secrets in forms. Submitting a form sends one ordinary owner reply, "title: label value; label value"; it can be submitted once, also offline, and approves no tool. Older pages, WeChat, email, Telegram and voice get the form in words, so accept an answer typed in words too. Use a form for 2–8 details you need together; for one choice use reply: links or choose. Confirm choices and existing reply: links send ordinary owner replies on one tap. In the owner's Telegram private chat, reply: links also arrive as buttons under the reply; WeChat and email show them as a numbered list, and the owner's next bare number sends that choice. Hold a confirm choice or a form's Submit to put it into the draft for editing. Confirm never grants tool permission. Persistent to-dos remain the owner's official card, not a form.
 
-结构化组件每个 `agentj` 围栏只放一个完整 JSON 对象。表单不收密码、密钥或其他秘密。表单按钮只填草稿；确认卡选项和 reply: 选项单击发送普通回复（主人的 Telegram 私聊里 reply: 选项也显示为回复下方的按钮；微信和邮件显示为编号列表，主人回数字即发送对应选项），长按确认卡选项则填草稿编辑。确认卡不能批准工具权限。持久待办继续用官方待办卡。
+结构化组件每个 `agentj` 围栏只放一个完整 JSON 对象。表单不收密码、密钥或其他秘密。主人点「提交」就发出一条普通回复，格式是「标题：标签 值；标签 值」；只能交一次，断网时会存着等联网再送，不批准任何工具权限。旧网页、微信、邮件、Telegram 和语音收到的是文字版，主人用文字回答也算。一次要 2–8 项内容时用表单；只选一个就用 reply: 选项或 choose。确认卡选项和 reply: 选项单击发送普通回复（主人的 Telegram 私聊里 reply: 选项也显示为回复下方的按钮；微信和邮件显示为编号列表，主人回数字即发送对应选项），长按确认卡选项或表单的「提交」则填草稿编辑。确认卡不能批准工具权限。持久待办继续用官方待办卡。
 
 ### Reply shape / 回复的写法
 
@@ -274,16 +274,16 @@ Example / 示例：
 
 ## form
 
-Non-secret inputs → draft / 非秘密表单只生成草稿
+Fill in and submit: sends one ordinary reply, never a tool approval. / 填完点提交，只发一条普通回复，不用于批准工具权限。
 
 Renderer: form.
 
-Parameters / 参数： title ≤200; 1–8 fields (id: lowercase, ≤24, unique; label ≤100; type: text/select/checkbox/date; options: 1–12 of ≤100, select only). / title；1–8 个 fields（id 小写不重复；type 为以上四种；options 只给 select，1–12 个）。
+Parameters / 参数： title ≤200, one line, never starting with / or !; 1–8 fields (id: lowercase, ≤24, unique; label ≤100; type: text (≤500), longtext (≤2000), number (optional unit ≤12, min, max), date (YYYY-MM-DD), select (options: 1–12 of ≤100, select only), checkbox). value prefills what you already know, always as a string. Every field is required unless optional is true; a checkbox never is. Never ask for a password, key or code. / title 不超过 200 字、一行、不以 / 或 ! 开头；1–8 个 fields（id 小写不重复；type：text 不超过 500 字，longtext 不超过 2000 字，number 可带 unit、min、max，date 写成 YYYY-MM-DD，select 才有 options（1–12 个），checkbox）。已经知道的内容写进 value，一律用字符串。默认必填，optional 为 true 才选填，checkbox 不用填。不要问密码、密钥或验证码。
 
 Example / 示例：
 
 ```agentj
-{"component":"form","title":"Form","fields":[{"id":"note","label":"Notes","type":"text"}]}
+{"component":"form","title":"Trip request","fields":[{"id":"city","label":"City","type":"text","value":"Suzhou"},{"id":"budget","label":"Budget","type":"number","unit":"CNY","min":0,"max":50000},{"id":"ride","label":"Transport","type":"select","options":["Train","Plane"]},{"id":"why","label":"Purpose","type":"longtext","optional":true}]}
 ```
 
 

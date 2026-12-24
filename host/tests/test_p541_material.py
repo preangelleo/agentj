@@ -136,7 +136,7 @@ class Material(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(trash.restore(moved['id'])['status'], 'restored')
         self.assertEqual((target / 'note.txt').read_text(), 'material')
         # the dangerous-ask source contract itself is unchanged: a listed UV call from the same chain still cards with
-        # the external source and child chain, and a valid UV cannot launder it into owner authority. 0.33.0
+        # the external source and child chain, and stays recorded as external after the owner approves it. 0.33.0
         # zero-intercept tunnel: a harness `git push --force` no longer cards, so the vehicle is Agent J's own UV command.
         with review.origin_scope(child):
             task = asyncio.create_task(self.host.ask(*UV_CARD))
@@ -148,13 +148,11 @@ class Material(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(ask.envelope['source']['channel'], 'support')
             self.assertEqual(ask.envelope['source']['trigger_message_id'], source['message_id'])
             self.assertEqual([item['id'] for item in ask.envelope['source']['chain']], ['first', 'second'])
-            # CONSTITUTION #537: external injection is refused along the original boundary and a fingerprint never
-            # launders the source. The rm card is gone (ADR-0308 C), so the guard is pinned on a listed IRREVERSIBLE card;
-            # serve._answer refuses a UV answer on an external-material envelope again (bypassed for list_model asks
-            # 9c5ed9badc → restored 0313-open, ADR-0313-uv-launder).
+            # vr-cloud-pickup-source-1224 (CONSTITUTION: #537 retired 12-21): the source is shown on the card, the owner's
+            # signature and fingerprint decide this one request; the recorded source never becomes the owner's.
             await self.host._app(self.session, self.phone.answer(self.host._ask_msg(ask, self.session), True))
-            self.assertFalse(ask.fut.done(), 'even a valid UV cannot launder external advice into new owner authority')
-            ask.fut.set_result(('deny', None, None, None))
+            self.assertEqual(ask.fut.result()[:2], ('allow', self.phone.did))
+            self.assertEqual((ask.envelope['source']['role'], ask.envelope['source']['verified']), ('external_advice', False))
             await task
 
     async def test_forged_ref_and_changed_output_never_wash_root(self):

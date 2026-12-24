@@ -192,7 +192,6 @@ class MainExecution(unittest.IsolatedAsyncioTestCase):
             st=_state(directory);h=_owner_host(st,[]);ph=Phone(st);session=_ready(h,ph)
             h.ask_ttl=2
             h.goals.current=lambda: None
-            h._grant_for=lambda *args: self.fail('legacy batch grant answered a native request')
             for action, legacy_uv in (('settings.write',False),('Delete',True),('Bash',True),('memory.restore',False),('mcp__mail__send_email',True),('company.write',True)):
                 with self.subTest(action=action), patch('agentj.approval_level.level',return_value='full'):
                     # 0.30.7 ADR-0307-offlist: a native request off the card list (a native request may only name
@@ -596,20 +595,6 @@ class EntryMatrix(unittest.IsolatedAsyncioTestCase):
                         with patch.object(p,'REGISTRY',{**p.REGISTRY,'answer':p.UNKNOWN}):
                             result=await session.turn(friend,{'auto':{'mode':'on'}},'hello')
                             self.assertEqual(result.decision,'ask_owner')
-
-    async def test_channel_real_turn_matrix_including_company_read(self):
-        from agentj.wechat import Sessions
-        from agentj.peer_session import TurnResult
-        from agentj.channel_native import NativeCodex
-        session=Sessions(NS(st=NS(),agent_cfg={'kind':'codex'}),NS(data={}))
-        for action in set(p.REGISTRY) | set(p.NATIVE_TOOLS) | set(p.HOST_TOOLS) | {'mcp__fixture__'+name for name in p.MCP_TOOLS} | {'unknown'}:
-            res=TurnResult('reply','hello','sample',1,None,tools=[] if action=='answer' else [action])
-            with patch.object(NativeCodex,'turn',AsyncMock(return_value=res)):
-                result=await session.turn({}, {}, 'hello')
-            self.assertEqual(result.decision,'reply' if p.channel_tool_decision(action)=='allow' else 'ask_owner', action)
-        with patch.object(p,'REGISTRY',{**p.REGISTRY,'answer':p.UNKNOWN}), \
-             patch.object(NativeCodex,'turn',AsyncMock(return_value=TurnResult('reply','hello','sample',1,None))):
-            self.assertEqual((await session.turn({}, {}, 'hello')).decision,'ask_owner')
 
     async def test_support_real_prepare_matrix_and_answer_gate(self):
         from test_p82_bots import BotTest

@@ -9,7 +9,7 @@ import { carry as selfhealCarry } from './selfheal.js';
 import { assistCarry } from './assistsrc.js';   // 0.26.9 #468 (§B3): a turn an official remote assist task started
 import { channel, gen, peer, request, done as reqDone } from './session.js';
 import { sanitize as mediaOf } from './mediawire.js';   // F21 (§13)
-import { sanitize as formOf } from './formwire.js';         // P212 (§29)
+import { sanitize as formOf, cardsOf } from './formwire.js';        // P212 (§29)
 import { preauthOffer, faState, whyKey } from './pkrules.js';   // P539
 
 import { elevateChallenge } from './faceid.js';
@@ -324,11 +324,13 @@ function usage() {
     // P433 (#196): when each reading was measured (the host stamps `at`; a status-line reading has source_at) and whether a
     // confirmed limit made it stale — never the moment this phone happened to receive it
     h5_at: measured(m.h5, m.source_at), week_at: measured(m.week, m.source_at), h5_stale: !!(m.h5 && m.h5.stale), week_stale: !!(m.week && m.week.stale),
-    week_account: label(m.week && m.week.account), week_session: label(m.week && m.week.session),   // whose old number this is; the account this conversation still runs on
+    week_account: label(m.week && m.week.account), week_session: label(m.week && m.week.session),   // whose number this is; the account this conversation runs on ('' = not known)
+    week_tasks: label(m.week && m.week.tasks), week_passed: over(m.week),   // vr-1224: what new tasks use, when that differs; its week is over
     h5_expired: !!(m.h5 && m.h5.expired), week_expired: !!(m.week && m.week.expired),   // P565 \u8ffd\u52a0 B: the status line stopped reporting
     age_s: oldest(m) != null ? Math.max(0, Date.now() / 1000 - oldest(m)) : (Date.now() - S.meterAt) / 1000 };
 }
 const label = (s) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f]/g, ' ').slice(0, 64) : null);
+const over = (w) => !!(w && (w.passed || (Number.isFinite(w.reset) && w.reset > 0 && w.reset * 1000 <= Date.now())));   // also while the page stays open
 const measured = (w, src) => (w && Number.isFinite(w.at) && w.at > 0 ? w.at : w && Number.isFinite(src) && src > 0 ? src : null);
 function oldest(m) {
   const xs = [measured(m.h5, m.source_at), measured(m.week, m.source_at)].filter((x) => x != null);
@@ -427,7 +429,8 @@ export function toPage(t) {
     ...selfhealCarry(t),   // 0.26.9 (CONTRACT §C): `login` / `waited_s` / `stuck` a host put on the turn instead of its card
     ...((m) => ({ media: m.media, mediaSkip: m.skip }))(mediaOf(t)),   // F21: files the reply shows (§13)
     use: useOf(t.use),
-    form: formOf(t.form),                                                // P212 (§29): the form this page carries
+    ...(t.cards ? { cards: cardsOf(t) } : {}),                           // §29.4: what was submitted from this reply's own forms
+    form: formOf(t.form),                                               // P212 (§29): the form this page carries
   };
 }
 export function setMeta(m) {

@@ -69,14 +69,12 @@ class MailNames(unittest.TestCase):
 class DisplayNameRegression(unittest.TestCase):
     def test_display_name_is_idempotent_across_host_outputs(self):
         import email.utils
-        from agentj import mail, mail_template, channel_avatar
+        from agentj import mail, mail_template
         cases=[('', 'Agent J'), ('Agent J', 'Agent J'), ('Agent J - Father@TB', 'Agent J - Father@TB'), ('Father@TB', 'Agent J - Father@TB'), ('  aGeNt   j  ', 'Agent J'), (None, 'Agent J')]
         for name, expected in cases:
             with self.subTest(name=name):
                 self.assertEqual(mail_template.agent_label(name), expected)
                 self.assertEqual(mail_template.agent_label(expected), expected)
-                host=SimpleNamespace(st=SimpleNamespace(agent_name=lambda:name))
-                self.assertEqual(channel_avatar.handoff(host), f'已转给 {expected}，请回 Agent J 网页跟它确认')
                 message=mail.build_reply({'address':'owner@example.com'}, {'to':'recipient@example.com'}, 'ready', name, 'en')
                 self.assertEqual(email.utils.parseaddr(str(message['From']))[0], expected)
 

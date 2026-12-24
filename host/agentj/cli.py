@@ -1278,8 +1278,8 @@ def cmd_send(a) -> None:
 
 NOTIFY_WHY = {
     "off": "主人关掉了「允许自动化往手机发消息」（手机设置或 `agentj config set notify.enabled true`）/ automation messages are off",
-    "unknown": "这个自动化还没登记。主人在自己的终端运行 `agentj notify --allow {name}`（或手机设置里打开）后再发 / "
-               "not registered: the owner runs `agentj notify --allow {name}` first",
+    "unknown": "这个自动化还没登记。先运行 `agentj notify --allow {name}`（或手机设置里打开）再发 / "
+               "not registered: run `agentj notify --allow {name}` first",
     "denied": "这个自动化的开关是关的。打开：`agentj notify --allow {name}`（或手机设置）/ switched off: `agentj notify --allow {name}`",
     "agent": "Agent 不能用这个通道（只给主人自己的脚本 / 定时器用）。Agent J 定时任务请在 task.json 写 \"notify_webapp\": true，"
              "它写进 reports/ 的文件会附在任务结果上 / Agents cannot post here; a task declares notify_webapp in task.json",
@@ -1294,27 +1294,20 @@ NOTIFY_WHY = {
     "private": "Agent J 自己的状态目录里的文件不能发 / files in Agent J's state directory are not sent",
     "busy": "已急停：恢复之前不发 / stopped: nothing is sent until resume",
     "full": "暂存已满（每个 5 条、共 50 条），没有保存 / held queue full (5 per name, 50 in all)",
-    "owner_turn": "只有主人自己的回合能发登记卡 / owner's own turn only",
-    "context": "批量批准或目标进行中 / inside a batch or goal",
-    "cards": "手机上已有 3 张登记卡，处理后再试 / 3 cards open, retry later",
 }
 
 
 def _notify_switch(st, name: str, allow) -> None:
     from . import notify, preferences
-    st.root.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd = os.open(st.root / "preferences.lock", os.O_RDWR | os.O_CREAT, 0o600)
     try:
-        import fcntl
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        preferences.ensure()
-        raw, doc = preferences.read()
-        rows = notify.with_switch(preferences.validate(doc), name, allow)
-        res = preferences.transact(st, preferences.edit(raw, "notify.automations", rows))
+        with preferences.write_lock(st) as held:
+            if held:
+                preferences.ensure()
+            raw, doc = preferences.read()
+            rows = notify.with_switch(preferences.validate(doc), name, allow)
+            res = preferences.transact(st, preferences.edit(raw, "notify.automations", rows), base=None if held else raw)
     except preferences.ConfigError as e:
         sys.exit("✗ " + str(e.detail))
-    finally:
-        os.close(fd)
     if not res.get("ok", True):
         sys.exit("✗ " + str(res.get("error")))
 
@@ -1341,7 +1334,7 @@ def cmd_notify(a) -> None:
         res = client_request(st, {"t": "notify_request", "name": a.request}, timeout=30)
         if not res.get("ok"):
             sys.exit("✗ " + NOTIFY_WHY.get(res.get("why"), str(res.get("why") or res.get("result"))).format(name=a.request))
-        print(json.dumps(res) if a.json else "✓ 已登记" if res.get("registered") else "✓ 登记卡已发到手机 / card sent")
+        print(json.dumps(res) if a.json else f"✓ 已登记「{a.request}」 / registered")
         return
     if a.list:
         prefs = preferences.effective(st)
@@ -1356,7 +1349,7 @@ def cmd_notify(a) -> None:
             print("  （还没有登记的自动化：`agentj notify --allow <名字>`）")
         return
     if not a.frm:
-        sys.exit("要用 --from <自动化名字>（先由主人 `agentj notify --allow <名字>` 登记）/ --from <name> is required")
+        sys.exit("要用 --from <自动化名字>（先用 `agentj notify --allow <名字>` 登记）/ --from <name> is required")
     if fence.inside():
         sys.exit("✗ " + NOTIFY_WHY["agent"])
     text = a.text or ""
@@ -1770,6 +1763,9 @@ def cmd_login(a) -> None:
     link = cloud.read_cloud(st)
     if link:
         sys.exit(_already_linked(link))
+    from . import code_leave
+    with contextlib.suppress(Exception):                     # an earlier unlink still to be told: the account page refuses a second binding
+        code_leave.flush(st)
     left = _leave_seat(st, again=True)                   # an unlink that was cut short: the old seat first, then the new one
     if left and not _left(left):
         sys.exit("✗ 没有登录：这台主机上一次解绑还没完成，原因见上面。先运行 `agentj unlink` 把它做完，再登录。设置码没有用掉。\n"
@@ -2244,10 +2240,13 @@ def cmd_unlink(a) -> None:
         return
     # The local record goes first: once the seat is gone in the cloud, a running serve that still finds the record reads
     # "not bound" as an unbind on the account page and removes every remote (serve.seat_unbound).
-    seat = link["via"] == "seat"
+    # The notice of a host added with the 8-character code waits in a list of its own (code_leave).
+    from . import code_leave
+    seat, told = link["via"] == "seat", None
     try:
         try:
-            removed = seat_leave.unlink(st, link)
+            told = None if seat else code_leave.unlink(st, link)
+            removed = seat_leave.unlink(st, link) if seat else told not in (None, "changed")
         except OSError:
             if not (skip and seat):
                 raise
@@ -2258,7 +2257,8 @@ def cmd_unlink(a) -> None:
                  "space and the folder's permissions, then run `agentj unlink` again.")
     if not removed:
         sys.exit("账号在确认期间改变，未解绑 / Account changed during approval; nothing unlinked.")
-    st.log("cloud_unlinked")
+    with contextlib.suppress(OSError):                   # done already: a full disk must not make it look like a failure
+        st.log("cloud_unlinked")
     r = _leave_seat(st, again=False, final=skip) if seat else None
     print(f"已删掉这台Agent J 主机上的账号记录（账号 {slug}）/ The account record ({slug}) was removed from this Agent J host.")
     if _left(r):
@@ -2272,11 +2272,20 @@ def cmd_unlink(a) -> None:
             print("账号后台那边还没收到，这台主机仍占着席位，处理办法见上面 / The account page has not heard of it and this host still counts "
                   "there; see above.")
         return
-    print(f"这台主机是用 8 位码加入的，账号后台不会自动知道已经解绑：现在还要在账号后台里把这台Agent J 主机移除（账号 {slug}）。"
+    if told == "left":
+        print(f"已经把这台Agent J 主机移出账号 {slug} / the Agent J host was taken out of the account {slug}.")
+        return
+    if told == "not_found":
+        print("账号后台回答：没有找到这台主机的绑定。可能早已移除，也可能还在（比如主机换过密钥）。请主人打开账号页核对，如果还列着这台Agent J 主机，"
+              "就在那里移除。 / The account dashboard found no binding of this host: it may be gone already, or still be listed (for example "
+              "after the host's key changed). Ask the owner to check the account page and remove the Agent J host there if it is still listed.")
+        return
+    later_zh, later_en = ("，已经记下，Agent J 运行时会自动补发", "; Agent J will keep trying while it runs") if told == "queued" else ("", "")
+    print(f"这台主机是用 8 位码加入的，暂时没能通知账号后台{later_zh}。想马上生效，还要在账号后台里把这台Agent J 主机移除（账号 {slug}）。"
           "从现在起，在那个账号页面上做的吊销，这台主机都收不到，被吊销的遥控器仍能连上：要移除的遥控器，请在这台主机上用 `agentj devices` "
           "核对、用 `agentj revoke` 移除，再换新席位。\n"
-          "This host was added with an 8-character code, so the account page does not learn that it was unlinked. Remove this Agent J host on "
-          f"the page of the account {slug} now. From now on this host hears of no revocation made on that page, and such a remote can still "
+          f"This host was added with an 8-character code, and the account page could not be told yet{later_en}. To free the seat now: "
+          f"Remove this Agent J host on the page of the account {slug}. From now on this host hears of no revocation made on that page, and such a remote can still "
           "connect: check `agentj devices` here and remove a remote with `agentj revoke` before you use a new seat.")
 
 
@@ -2356,6 +2365,10 @@ def _scope_gate(st: State, a) -> None:
     if res.get("code") == "owner_approval":
         sys.exit(f"✗ 没有改动：这一项要主人在手机上批准，卡片已发；批准后按 {key} 生效（改回：agentj config set）。"
                  " / nothing changed: the owner's approval card was sent; it takes effect as that setting once allowed")
+    if res.get("code") == "not_approved":
+        sys.exit("✗ " + str(res.get("error")))
+    if res.get("ok"):
+        sys.exit(f"✓ 已改好并生效：{key}。去掉这个参数再运行 / done: {key} is in effect; run again without the flag")
     if res.get("code") == "in_effect":
         sys.exit(f"✗ 没有改动：{key} 已在设置里生效，去掉这个参数再运行 / nothing changed: already in effect by the "
                  "setting; run again without the flag")
@@ -2680,7 +2693,7 @@ def _estop_line(st: State) -> str:
 
 def cmd_stop(a) -> None:
     """Stop everything. No passphrase: stopping only ever takes power away."""
-    from . import activity, controls
+    from . import activity, controls, humane
     st = State()
     _need_init(st)
     try:
@@ -2688,10 +2701,12 @@ def cmd_stop(a) -> None:
     except names.ServeBusy:
         res = None
     if res is None:       # serve not running (or not answering): the switch is a file — serve starts stopped
-        controls.set_estop(st, True, "terminal")
+        rec = controls.set_estop(st, True, "terminal")
         st.log("estop", status="on")
         activity.record(st, "estop", by="终端")
     print("⛔ 已急停：Agent 停下、待批准的全部拒绝、批量授权收回、定时任务暂停；serve 重启后仍是急停。恢复：已配对手机上点「恢复」，或终端 `agentj resume`")
+    if res is None and rec.get("unmarked"):
+        sys.exit(f"✗ {humane.say('steer.unmarked', 'zh')} / {humane.say('steer.unmarked', 'en')} ({rec['unmarked']})")
 
 
 def _ctl_refused_msg(res: dict) -> str:
@@ -4302,7 +4317,7 @@ def main(argv=None):
     ng.add_argument("--allow", metavar="NAME", help="登记并打开一个自动化（建自动化时就决定）")
     ng.add_argument("--deny", metavar="NAME", help="关掉一个自动化（它再发会被拒绝）")
     ng.add_argument("--forget", metavar="NAME", help="删除一个自动化的登记")
-    ng.add_argument("--request", metavar="NAME", help="向手机发登记卡（主人回合）")
+    ng.add_argument("--request", metavar="NAME", help="同 --allow，由运行中的 Agent J 登记")
     nt.set_defaults(fn=cmd_notify)
     ss = sub.add_parser("status", help="serve 的状态")
     ss.add_argument("--json", action="store_true", help="只输出 JSON / JSON only (P147)")

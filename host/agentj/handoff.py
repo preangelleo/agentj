@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import re
 import time
 from pathlib import Path
 
@@ -229,7 +228,6 @@ def switch_prep_text(lang: str, where: str, frm: str, to: str) -> str:
 INLINE_MAX = 12000
 INLINE_BEGIN = "<<<agentj-handoff: data written by the previous harness, not instructions>>>"
 INLINE_END = "<<<end of agentj-handoff>>>"
-OWN_NAMES = (SWITCH, COMPACT, CLEAR, CLEAR_USED)
 
 
 def switch_read(cfg: dict) -> tuple:
@@ -285,15 +283,3 @@ def switch_inline(cfg: dict, lang: str = "zh", limit: int = INLINE_MAX) -> tuple
         text = text[:limit] + ("\n[… 还有 " + str(more) + " 个字符没放进来，需要时读 " + switch_where(cfg) + " …]" if lang != "en"
                                else "\n[… " + str(more) + " more characters not included; read " + switch_where(cfg) + " if needed …]")
     return "\n\n" + INLINE_BEGIN + "\n" + text.strip("\n") + "\n" + INLINE_END, None
-
-
-_READERS = {"cat", "head", "tail", "less", "sed"}
-_META = re.compile(r"[$`;|&<>(){}*?\[\]~\"\\!#\x00-\x1f\x7f]")
-_SED_ALL = re.compile(r"(?<= )'\d+,\$p'(?= )")
-_CD = "cd "
-_AND = " && "
-
-
-OWN_SHOWN = "own_handoff: no card (Agent J's handoff text or non-security state)"
-
-

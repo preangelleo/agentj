@@ -5,7 +5,7 @@ import pathlib
 import tempfile
 import unittest
 
-from agentj import capability, forms, learn
+from agentj import forms, learn
 
 BASE = pathlib.Path(__file__).resolve().parents[1]
 
@@ -45,16 +45,6 @@ class OfflineClosure(unittest.TestCase):
         for typ, mode in (('text','light'), ('file','deep')):
             spec, _ = forms.normalize({'title': 'Fixture', 'questions': [{'id': 'q', 'type': typ, 'label': 'Answer'}]})
             self.assertEqual(spec['mode'], mode)
-
-    def test_host_mediated_learn_is_one_bounded_command(self):
-        for cmd in ("agentj learn draft 'synthetic fixture' --json", 'agentj learn propose abcdefghijkm --name fixture'):
-            self.assertTrue(capability.host_mediated('Bash', {'command': cmd}))
-        for cmd in ('agentj learn status; echo unsafe', 'agentj learn draft $(echo bad)', 'agentj learn status | sh'):
-            self.assertFalse(capability.host_mediated('Bash', {'command': cmd}))
-
-    def test_staging_scope_does_not_cover_install_target(self):
-        self.assertTrue(capability.staging_write('/work', 'Write', {'file_path': '/work/.agentj/learn-staging/abcdefghijkm/skill/SKILL.md'}))
-        self.assertFalse(capability.staging_write('/work', 'Write', {'file_path': '/work/skills/fixture/SKILL.md'}))
 
     def test_symlink_destination_ancestor_refused(self):
         with tempfile.TemporaryDirectory() as d:

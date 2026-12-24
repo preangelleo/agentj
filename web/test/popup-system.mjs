@@ -408,6 +408,8 @@ async function variants(page, width, notebookWrites) {
     web_ok:true, minutes:15, modes:['line','pty'] };
   await host.send(host.prefsMsg());
   await inModule(page, 'settings', 'm.render()');
+  // The page opens the row only once the host's message has arrived; a tap before that does nothing.
+  await waitFor(page, "['set-term-enable','set-term-open'].some(id => document.getElementById(id)?.getClientRects().length)");
   await evaluate(page, "(document.getElementById('set-term-enable')?.getClientRects().length ? document.getElementById('set-term-enable') : document.getElementById('set-term-open')).click()");
   await waitFor(page, "document.getElementById('term-sheetwrap')?.dataset.kind === 'intro' && !document.getElementById('term-sh-yes').disabled");
   await waitFor(page, "getComputedStyle(document.getElementById('term')).animationName === 'none'");

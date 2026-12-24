@@ -14,7 +14,7 @@ owner's phone off) — need a one-time claim, asked for on the same connection (
 - `passphrase_consent` / `passphrase_replace` (#118, pass_reset.py) also need a terminal on the caller's stdin, a paired
   remote's signed allow, and the one-use ticket that allow gave this same peer process.
 - `config_apply` without a claim (an Agent running `agentj config set`, e.g. the agentj-config skill) still applies ordinary
-  keys; a change to a SECURITY key becomes a signed approval card on the phone and is applied only after the owner allows it.
+  keys at once; only a key on Agent J's own fingerprint list (SECURITY_PREFIXES ⊂ uv_list.config_keys) asks the paired phone.
 
 Same-uid code can always reach the owner's own terminal by other means; this closes the direct, silent path.
 """
@@ -36,10 +36,9 @@ SENSITIVE = frozenset({"files_prepare", "wechat_terminal", "resume", "config_app
 CLAIM_TTL = 30
 AGENT_ENV = ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED",
              "OPENCODE", "AGENTJ_PERM_TOKEN", "AGENTJ_PERM_SOCK", "AGENTJ_FENCED")
-SECURITY_PREFIXES = ("agent.allow_docker", "agent.approvals", "agent.high_risk_warnings", "agent.isolation",
-                     "agent.session_mode", "agent.working_root", "agent.private_instructions_file",
-                     "agent.default_agent", "approval.", "human.",
-                     "jev.", "security.", "telegram.", "channels.", "updates.", "proxy.", "notify.")
+SECURITY_PREFIXES = ("agent.allow_docker", "agent.isolation", "approval.", "human.devices", "human.remote_unbind",
+                     "human.relay", "human.web", "human.fence", "security.e2e", "security.signed_approvals",
+                     "telegram.", "channels.")
 
 
 SCOPE = {"isolation": ("agent.isolation", False), "docker": ("agent.allow_docker", True)}   # 0372 `agent_scope` words
@@ -246,15 +245,4 @@ def security_changes(old: dict, new: dict) -> list:
     a, b = _flat(old), _flat(new)
     rest = {k for k in set(a) | set(b) if k.startswith(SECURITY_PREFIXES) and not any(k == s or k.startswith(s + ".") for s in keys)}
     out |= {k for k in rest if a.get(k) != b.get(k)}
-    for key, tighter in ONE_WAY.items():
-        before, after = (_as_set(preferences.get(x, key)) for x in (old, new))
-        if (after - before) if tighter == "add" else (before - after):
-            out.add(key)
     return sorted(out)
-
-
-ONE_WAY = {"agent.disabled_harnesses": "add", "agent.fallback_skip": "remove"}
-
-
-def _as_set(v) -> set:
-    return {x for x in v if isinstance(x, str)} if isinstance(v, list) else set()

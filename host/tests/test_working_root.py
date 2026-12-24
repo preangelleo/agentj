@@ -12,36 +12,24 @@ from agentj.state import State, DEFAULT_RELAY, DEFAULT_WEB
 from _testtmp import TEST_TMP  # noqa: E402  P202: fixtures on tmpfs, not the system disk
 
 
-def apply_with_real_uv(testcase, st, changes):
-    """Actual agent config controller, signature+WebAuthn verification, then real commit."""
+def apply_from_agent(testcase, st, changes):
+    """Actual agent config controller with a paired phone: written at once, no card."""
     import asyncio
     from test_l1 import _review_owner_host, _ready
     from _p541_device import Phone
     async def run():
         preferences.ensure()
-        sent=[];host=_review_owner_host(st,sent)
-        phone=Phone(st,with_passkey=True);session=_ready(host,phone)
+        host=_review_owner_host(st,[])
+        _ready(host,Phone(st,with_passkey=True))
         raw=preferences.read()[0]
         for key,value in changes.items():raw=preferences.edit(raw,key,value)
-        original=preferences.path().read_bytes()
+        replies=[]
         class Writer:
-            def write(self,data):pass
+            def write(self,data):replies.append(json.loads(data))
             async def drain(self):pass
         await host._ctl_config_from_agent(Writer(),raw)
-        for _ in range(200):
-            if host.asks:break
-            await asyncio.sleep(.005)
-        testcase.assertTrue(host.asks,'security config must reach real paired UV controller')
-        ask=next(iter(host.asks.values()))
-        testcase.assertTrue(ask.require_passkey)
-        answer=phone.answer(host._ask_msg(ask,session),True)
-        testcase.assertIn('fa',answer)
-        no_uv=dict(answer);no_uv.pop('fa')
-        await host._answer(session,no_uv)
-        testcase.assertFalse(ask.fut.done())
-        testcase.assertEqual(preferences.path().read_bytes(),original)
-        await host._answer(session,answer)
-        await asyncio.wait_for(asyncio.gather(*list(host._ctl_bg)),3)
+        testcase.assertTrue(replies[-1]['ok'],replies)
+        testcase.assertFalse(host.asks)
         for key,value in changes.items():testcase.assertEqual(preferences.get(preferences.effective(st),key),value)
         pending=list(host._bg_tasks)
         for task in pending:task.cancel()
@@ -84,7 +72,7 @@ class WorkingRoot(unittest.TestCase):
         raw = preferences.edit(preferences.read()[0], 'agent.instructions', 'First line\n第二行')
         raw = preferences.edit(raw, 'appearance.language', 'en')
         preferences.transact(self.st, raw)
-        root = self.home/'coding'; apply_with_real_uv(self,self.st,{'agent.working_root':str(root)})
+        root = self.home/'coding'; apply_from_agent(self,self.st,{'agent.working_root':str(root)})
         cfg = self.st.agent_config()
         self.assertEqual(cfg['dir'], str(root))
         self.assertEqual(cfg['instructions'], 'First line\n第二行')
@@ -98,7 +86,7 @@ class WorkingRoot(unittest.TestCase):
         self.st.set_agent_config('codex', str(old))
         old.rmdir()
         chosen = self.home/'chosen'; chosen.mkdir()
-        apply_with_real_uv(self,self.st,{'agent.working_root':str(chosen)})
+        apply_from_agent(self,self.st,{'agent.working_root':str(chosen)})
         self.st.set_agent_config('codex', str(chosen))
         self.assertEqual(preferences.get(preferences.effective(self.st), 'agent.working_root'), str(chosen))
         self.assertEqual(self.st.agent_config()['dir'], str(chosen))
@@ -109,7 +97,7 @@ class WorkingRoot(unittest.TestCase):
         sentinel = old/'RUN.md'; sentinel.write_text('owner business instructions')
         self.st.set_agent_config('claude', str(old))
         root = self.home/'coding'
-        apply_with_real_uv(self,self.st,{'agent.working_root':str(root)})
+        apply_from_agent(self,self.st,{'agent.working_root':str(root)})
         before = {p:p.read_bytes() for p in (self.st.x25519_path, self.st.ed25519_path, self.st.devices_path)}
         args = SimpleNamespace(working_root=str(root), force=False, relay=DEFAULT_RELAY, web=DEFAULT_WEB)
         with patch('agentj.cli._alias_auto'), patch('sys.stdin.isatty', return_value=False), patch('sys.stdout',new_callable=io.StringIO):

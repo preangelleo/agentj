@@ -3,7 +3,6 @@ Each transformation must be idempotent, touch only necessary spans, and preserve
 unknown old fields until its own transformation has converted them. Successful
 markers follow validation and all writes. Run while serve is stopped.
 """
-import fcntl
 import json
 import os
 from . import isolation
@@ -40,10 +39,7 @@ def run(st=None, *, pending=False):
     remaining = [(name, fn) for name, fn in MIGRATIONS if not _present(directory / (name+'.json'))]
     if pending:
         return {'ok': True, 'pending': [name for name, _ in remaining], 'version': 1}
-    st.root.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd = os.open(st.root/'preferences.lock', os.O_RDWR|os.O_CREAT, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+    with p.write_lock(st, via_host=False):    # needs a stopped host, so nobody can write for a sandboxed caller
         # Another process may have completed the migration while we waited.
         remaining = [(name, fn) for name, fn in MIGRATIONS if not _present(directory / (name+'.json'))]
         if not remaining:
@@ -102,5 +98,3 @@ def run(st=None, *, pending=False):
                 raise
             applied.append(name)
         return {'ok': True, 'pending': [], 'applied': applied, 'version': 1}
-    finally:
-        os.close(fd)

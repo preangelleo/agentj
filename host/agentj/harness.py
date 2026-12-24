@@ -143,7 +143,8 @@ def codex_login() -> tuple[str, str]:
 
 
 def opencode_v2(version):
-    return bool(version and re.search(r'(?:^|\s)v?2\.', version))
+    # The dev / beta channels number themselves 0.0.0-*; only a v2 image prints its name before the number (1.x: bare).
+    return bool(version and re.search(r'(?:^|\s)v?2\.|^opencode v0\.0\.0-', version))
 
 
 def opencode_login(version: str | None = None, model: str | None = None, exe: str | None = None) -> tuple[str, str]:

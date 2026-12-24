@@ -10,6 +10,7 @@ from . import update
 
 RESULT = "phone-update-result.json"
 LOCK = "phone-update-running.json"
+CRASH_GAP = 300     # s, install to crash: one self-check at most (update.HEALTH_TIMEOUT)
 
 def launch(st):
     return launch_target(st, None)
@@ -100,7 +101,16 @@ def take(st):
     from . import __version__
     if rec.get("reason") in ("upgraded", "doctor_failed") and rec.get("to") != __version__:
         return None
+    why = str(rec.get("reason"))
+    was = rec if why in ("phone_update_crashed", "service_restart_failed") else {}
+    if rec == {"result": "failed", "reason": why} and why.isidentifier() and why[0].isupper():     # 0.30.22
+        from . import upgrade_diag
+        last = upgrade_diag.read(st)
+        if last and last["result"] == "ok" and 0 <= p.stat().st_mtime - last["at"] <= CRASH_GAP:
+            was = last
     p.unlink()
+    if was.get("to") == __version__ != was.get("from"):     # the new version runs
+        rec.update(was, result="ok", reason="upgraded")
     if 'uv_repair_doctor' in rec:
         from . import auto_update
         rec['uv_auto_retry'] = auto_update.uv_retry_scheduled(st, rec)
@@ -260,8 +270,13 @@ def run(st, apply_fn=None, restart_fn=None, *, target=None, job=None):
         kw.pop("capture_output", None)
         return subprocess.run(argv, **{**kw, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE,
                                       "text": True, "timeout": min(kw.get("timeout", 900), 900)})   # 0334: a retry's share
-    rec = None
+    rec, installed = None, False
     job_outcome = "failed"
+
+    def fail(row):
+        st.write_private(st.root / RESULT, json.dumps(row).encode())
+        if installed:
+            upgrade_diag.remember(st, {**row, "step": "service"})     # apply recorded a success
     try:
         try:
             if not not_paused():
@@ -298,12 +313,11 @@ def run(st, apply_fn=None, restart_fn=None, *, target=None, job=None):
                 # The new package is on disk but the old service keeps running: say so (never 「升级成功」, never a bare type).
                 rec = {**rec, **failed, "result": "failed", "installed": rec.get("to"), "exit": 1}
                 st.log("phone_update_restart", status="failed", reason=failed["reason"])
-                st.write_private(st.root / RESULT, json.dumps(rec).encode())
+                fail(rec)
             elif rec.get("result") == "ok" and rec.get("reason") == "upgraded" and rec.get("to") == target:
                 job_outcome = None  # the deferred recovery job writes the final live-process readback
     except Exception as e:  # noqa: BLE001
-        st.write_private(st.root / RESULT, json.dumps({**(rec or {}), "result": "failed", "reason": "phone_update_crashed",
-                                                       "error": type(e).__name__}).encode())
+        fail({**(rec or {}), "result": "failed", "reason": "phone_update_crashed", "error": type(e).__name__})
     finally:
         if job and job_outcome:
             record_outcome(st, job, target, job_outcome)

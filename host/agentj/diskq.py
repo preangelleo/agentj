@@ -13,6 +13,8 @@ in kernel state D for seconds — every phone heartbeat and the relay's auth ans
   out it stops waiting for BUFFER_FOR s. A full queue drops its oldest lines and the thread writes one `log_dropped`
   {count} line in their place. Off the loop a line is written by the caller after everything queued for that file.
   (2026-10-14: the P142 rule "write at once until one append was slow" put the first slow append on the loop — 58.8 s.)
+- `later` (vr-cloud-send-fast-1224): whole file jobs of an owner that keeps the truth in memory (chat history, small notes).
+  Even without fsync, open / write / rename / unlink park the loop for seconds while the disk is busy (3–18 s seen).
 - `flush` / `aflush`: the barrier — serve's shutdown and every loop's end wait for it, bounded. The control socket does
   NOT: readers already see every renamed file, and on a thrashing disk a CLI answer must not wait for the fsync queue.
   One exception: `revocation_sync` syncs its two files itself (`aon_disk`): after it the CLI tells the cloud to forget this
@@ -21,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import concurrent.futures
 import errno
 import json
 import os
@@ -283,6 +286,102 @@ def _submit(job) -> None:
         _q.put(job)
 
 
+# ------------------------------------------------------------ ordered file work off the loop (vr-cloud-send-fast-1224)
+_lanes: dict[str, collections.deque] = {}       # lane → [(job, future)] not started yet; no entry = no thread
+_slow_until: dict[str, float] = {}              # lane → until when the loop hands work over without waiting
+
+
+def later(lane: str, job, *, wait: bool = True) -> concurrent.futures.Future:
+    """Run `job` (whole file work: open, write, rename, unlink, lock) in call order on this lane's own thread.
+
+    For files whose truth is this process's memory: nothing on the loop may read the file back to learn what it just wrote.
+    On the loop, as `append` does: while the disk is healthy the loop waits up to LOOP_WAIT, so the file is there on return
+    and an OSError is raised as from a direct write; once a wait ran out it hands over without waiting for BUFFER_FOR s
+    (the result is in the returned future). Off the loop the caller waits for its own job, after everything queued before
+    it; `wait=False` waits nowhere. A `write` inside a job is off the loop, so it fsyncs before the rename. `flush` / `aflush` wait for jobs too."""
+    global _outstanding
+    fut: concurrent.futures.Future = concurrent.futures.Future()
+    fut.set_running_or_notify_cancel()               # a waiter that goes away never cancels the job
+    loop = on_loop()
+    if loop:
+        _guard_loop()
+    with _lk:
+        _outstanding += 1
+        q = _lanes.get(lane)
+        fresh = q is None
+        if fresh:
+            q = _lanes[lane] = collections.deque()
+        q.append((job, fut))
+    if fresh:
+        threading.Thread(target=_lane_worker, args=(lane, q), name="agentj-file", daemon=True).start()
+    if not loop:
+        if wait:
+            fut.result()
+        return fut
+    if wait and time.monotonic() >= _slow_until.get(lane, 0.0):
+        try:
+            fut.result(LOOP_WAIT)
+        except TimeoutError:
+            if fut.done():                           # the job itself failed with one
+                raise
+            _slow_until[lane] = time.monotonic() + BUFFER_FOR
+    return fut
+
+
+async def run(lane: str, job):
+    """`later`, awaited. Unlike asyncio.to_thread, `aflush` also waits for a job whose caller was cancelled."""
+    return await asyncio.wrap_future(later(lane, job, wait=False))
+
+
+def _lane_worker(lane: str, q: collections.deque) -> None:
+    global _outstanding
+    while True:
+        with _lk:
+            if not q:
+                _lanes.pop(lane, None)
+                return
+            job, fut = q.popleft()
+        try:
+            out, err = job(), None
+        except BaseException as e:  # noqa: BLE001 — a failed job is its caller's news, never the end of the lane
+            out, err = None, e
+        with _lk:
+            _outstanding -= 1
+            if not _outstanding:
+                _idle.notify_all()
+        if err is None:
+            fut.set_result(out)
+        else:
+            fut.set_exception(err)
+
+
+_saving: dict[str, tuple] = {}                   # path → the newest (data, write) not on the disk yet
+
+
+def save(path: pathlib.Path, data: bytes, *, write=None, wait: bool = True) -> concurrent.futures.Future:
+    """`later` for the usual owner: one file, replaced whole. Of several versions waiting for the disk only the newest is
+    written, and `unlink` (data None) counts as one."""
+    path = pathlib.Path(path)
+    key, item = str(path), (data,)
+    with _lk:
+        _saving[key] = item
+
+    def job():
+        with _lk:
+            now = _saving.get(key)
+        if now is None:
+            return                                   # a job before this one wrote it
+        if now[0] is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            (write or globals()["write"])(path, now[0])
+        with _lk:
+            if _saving.get(key) is now:
+                del _saving[key]
+    return later("file:" + key, job, wait=wait)
+
+
 def flush(timeout: float | None = 30.0) -> bool:
     """Wait until every queued fsync and log line is done (False = `timeout` ran out first). Never on the loop (use `aflush`)."""
     end = None if timeout is None else time.monotonic() + timeout
@@ -301,12 +400,12 @@ async def aflush(timeout: float = 30.0) -> bool:
     return await asyncio.to_thread(flush, timeout)
 
 
-def on_disk(*paths) -> bool:
+def on_disk(*paths, folder: bool = True) -> bool:
     """These files, as every reader sees them now, are on the disk: fsync'ed here and errors count, unlike in `_sync`. A file that
     does not exist has nothing to keep. Never on the loop (use `aon_disk`)."""
     paths = [pathlib.Path(p) for p in paths]
     try:
-        for p, mode in [(p, os.O_RDONLY) for p in paths] + [(d, os.O_RDONLY | os.O_DIRECTORY) for d in {p.parent for p in paths}]:
+        for p, mode in [(p, os.O_RDONLY) for p in paths] + [(d, os.O_RDONLY | os.O_DIRECTORY) for d in {p.parent for p in paths if folder}]:
             try:
                 fd = os.open(p, mode)
             except FileNotFoundError:

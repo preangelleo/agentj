@@ -31,6 +31,7 @@ class Launch:
     until: float
     wall: float
     expired: bool = False
+    binding: str | None = None
 
     @classmethod
     def capture(cls, roster, send, ttl=LAUNCH_TTL):
@@ -46,6 +47,10 @@ class Launch:
                 or origin.get('session') != epoch or origin.get('message_id') != send.turn
                 or origin != host.__dict__.get('_approval_origins', {}).get(send.turn)):
             return None
+        from .owner_channels import bound, still_bound
+        binding = bound(host, source) if source['kind'] in provenance.BOUND_KINDS else None
+        if source['kind'] in provenance.BOUND_KINDS and not still_bound(host, send, source):
+            return None
         device = send.device if source.get('kind') == 'phone' else None
         key = host.st.sign_key(device) if device else None
         if source.get('kind') == 'phone' and not key:
@@ -54,7 +59,7 @@ class Launch:
         if ttl == continuation.TTL:
             until = float(origin['host_received_monotonic']) + ttl
             wall = origin['time'] / 1000 + ttl
-        return cls(roster, send, source, copy.deepcopy(origin), epoch, host.estop, host.st, device, key, until, wall)
+        return cls(roster, send, source, copy.deepcopy(origin), epoch, host.estop, host.st, device, key, until, wall, binding=binding)
 
     def live(self):
         self.expired |= time.monotonic() >= self.until or time.time() >= self.wall
@@ -64,6 +69,7 @@ class Launch:
         from .same_owner import live_forward
         from .approval_material import feedback_pairing_live
         from .hook_service import owner_send
+        from .owner_channels import bound
         host = self.roster.agent.host
         return (self.roster.live() and host.st is self.state
                 and host.estop is self.estop and str(host.hist.epoch) == self.epoch
@@ -71,6 +77,7 @@ class Launch:
                 and self.source == provenance.normalize(self.send.source)
                 and self.send.approval_origin == self.origin
                 and (self.source.get('kind') != 'hook' or owner_send(host, self.send))
+                and (self.source.get('kind') not in provenance.BOUND_KINDS or self.binding == bound(host, self.source))
                 and (self.source.get('kind') != 'same_owner' or live_forward(host, self.send))
                 and (not self.device or (self.state.sign_key(self.device) == self.key
                                          and feedback_pairing_live(host, self.send))))
@@ -771,14 +778,6 @@ class Roster:
             return entry if entry.is_child or self.notice is entry.notice else UNKNOWN
         return None
 
-
-    def read_allowed(self, digest):
-        if self.send and self.send is self.opener and not self.notice:
-            for row in self.calls.values():
-                if (row.tool == 'Read' and row.proof and row.digest == digest and not row.conflicting
-                        and row.proof.live(self)):
-                    row.approved = True
-
     def _phone_root_send(self):
         send = self.send
         if (send is not None and self.agent.cur_send is send and self.notice is None and self.turn != 'native'
@@ -805,24 +804,6 @@ class Roster:
                     and self.calls.get(ident) is call and not call.conflicting)
 
         return live
-
-
-MERGED = ("这一轮由主人发起，但后台任务完成提示（{run}）在本轮中途到达，主机已无法确认后面的步骤来自主人。"
-          "请向主人说明原因。如需主人重新发起，在回复末尾放一个按钮：[继续](reply:继续)",
-          "The owner started this turn, but a background completion notice ({run}) arrived inside it, so the host can no "
-          "longer confirm the later steps come from the owner. Explain why. If the owner needs to start a new turn, "
-          "end your reply with one button: [Continue](reply:Continue)")
-
-
-def merged_note(host) -> str:
-    """st_EBCNrk: why a step in an owner-started turn was refused — text for the Agent only, never a decision input."""
-    agent = getattr(host, 'agent', None)
-    roster = getattr(agent, '__dict__', {}).get('claude_children') if agent is not None else None
-    run = getattr(roster, 'merged', None) if roster is not None and roster.process is getattr(agent, 'proc', None) else None
-    if not isinstance(run, str):
-        return ''
-    label = run[:24]
-    return '\n' + MERGED[0].format(run=label) + ' / ' + MERGED[1].format(run=label)
 
 
 @dataclass(frozen=True)

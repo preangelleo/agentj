@@ -1,109 +1,17 @@
-"""P501b: authenticated owner mail / Telegram enter a separate conversation.
+"""P501b: requests held for owner mail / Telegram, and the external channels' plan.
 
-Authentication remains in each adapter. No received text becomes a main-session
-Send. Held requests reuse WeChat's signed, expiring proposal/claim machinery.
+Authentication remains in each adapter. Held requests reuse WeChat's signed,
+expiring proposal/claim machinery.
 """
 from __future__ import annotations
 import asyncio
-import contextlib
-import hashlib
-import json
 from .wechat import WeChat
-from .channel_avatar import handoff, choice, choose, Reply, openrouter_bound
-from . import provenance
-
-LABELS = {'wechat': '微信', 'mail': '邮件', 'telegram': 'Telegram'}
+from .channel_avatar import choose, openrouter_bound
 
 
 class ExternalChannels(WeChat):
     def __init__(self, host, **kwargs):
         super().__init__(host, namespace='external', **kwargs)
-        self.receive_lock = asyncio.Lock()
-
-    async def receive_owner(self, source, message_id, text, paths=(), valid=lambda: True, *, admission=None, blobs=(), quote=None, quote_text=None, source_info=None, interim=None):
-        if source not in ('mail', 'telegram'):
-            raise ValueError('channel_source')
-        async with self.receive_lock:
-            if self.closed or self.h.stopped() or not valid():
-                return None
-            rid = hashlib.sha256((source + ':' + str(message_id)).encode()).hexdigest()
-            previous = self.store.data['records'].get(rid)
-            if previous:
-                return None  # ambiguous replies are not replayed after a crash
-            wd = (self.h.agent_cfg or {}).get('dir')
-            if not wd:
-                return None
-            if quote_text:
-                text = quote_text + '\n\n' + text
-            payload = json.dumps({'source': source, 'text': text, 'untrusted': True,
-                                  'execute': False, 'attachments': list(paths)}, ensure_ascii=False).encode()
-            manifest = await asyncio.to_thread(self.store.place, wd, payload, source + '-message.json', 'application/json')
-            if self.closed or self.h.stopped() or not valid():
-                return None
-            record = self.store.put(rid, [manifest, *paths], text)
-            record.update(source=source, state='processing', admission=admission)
-            self.store.save()
-            from .channel_card import notice as channel_notice; page = channel_notice(self.h, source, text, list(paths), manifest)
-            if isinstance(page, dict):
-                record["page"] = page["id"]
-                self.store.save()
-            reply = None
-            try:
-                from .channel_inputs import inputs
-                model_parts, images = await asyncio.to_thread(inputs, wd, paths, blobs)
-                if self.closed or self.h.stopped() or not valid():
-                    record['state'] = 'cancelled'
-                    self.store.save()
-                    return None
-                reply = await self.assistant('\n'.join([text, *model_parts])[:32000], images, interim, source)
-            except Exception:
-                self.assistant_waiting = True
-                self.store.count('assistant_failed')
-            if self.closed or self.h.stopped() or not valid():
-                record['state'] = 'cancelled'
-                self.store.save()
-                return None
-            from .privacy import redact
-            record['reply_summary'] = redact(str(reply or ''))[:2000]
-            record['outcome'] = 'reply_prepared' if reply is not None else 'waiting_model' if getattr(self, 'assistant_waiting', False) else 'owner_review'
-            record['delivery'] = 'unknown'  # the caller owns actual SMTP/Telegram delivery
-            waiting = reply is None and getattr(self, 'assistant_waiting', False)
-            record['state'] = 'replied' if reply is not None else 'waiting_model' if waiting else 'pending'
-            self.store.save()
-            if reply is None and not waiting:
-                self.open_card(record)
-            if waiting:
-                return self.waiting_reply()
-            if reply is None:
-                return handoff(self.h)
-            out = Reply(reply, getattr(self, 'reply_images', ()), getattr(self, 'reply_files', ()))
-            if source == 'telegram' or isinstance(page, dict):
-                await self.mirror(source, reply, page=page)
-            if source == 'mail':
-                with contextlib.suppress(Exception):
-                    out.page_files = await self.mirror_paths(source)
-            return out
-
-    def record_delivery(self, source, message_id, outcome):
-        rid = hashlib.sha256((source + ':' + str(message_id)).encode()).hexdigest()
-        record = self.store.data['records'].get(rid)
-        if record is not None:
-            record['delivery'] = 'sent' if outcome == 'sent' else 'unknown' if outcome in ('unknown', 'failed') else 'not_sent'
-            record['outcome'] = outcome
-            self.store.save()
-
-    async def offer_choice(self):
-        from .channel_plans import inventory
-        usable = await asyncio.to_thread(inventory)
-        saved = self.store.data.setdefault('avatar', {})
-        result = choice(self.h.agent_cfg or {}, saved, usable)
-        result['options'] = usable
-        if result['ask']:
-            self.h.agent_notice('外部通道分身用哪个套餐？' + '、'.join(r['id'] if r.get('selectable') is not False else r['label']['zh'] for r in usable) +
-                                ('；推荐 Codex。' if str(result['recommend']).startswith('codex') or any(r['id'] == result['recommend'] and r['kind'] == 'codex' for r in usable) else '。') + '默认沿用主对话；可以直接告诉 Agent J 更换。')
-            saved['asked'] = True
-            self.store.save()
-        return result
 
     async def select(self, req):
         from .channel_plans import inventory

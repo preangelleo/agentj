@@ -10,6 +10,7 @@ import { registerLayer } from './layers.js';
 import { t, onLang } from './t.js';
 import { copyable } from './copycode.js';
 import { el, mk as nativeMk, toast, noUndo } from './ui.js';
+import { guarded, integrity } from './release.js';
 // Exact factory for this schema/view; ordinary aj-action controls remain independent actors.
 function mk(tag, cls, text) {
   cls=cls?.replace(/\baj-btn(?=\b|--)/g,'aj-action');
@@ -46,7 +47,7 @@ const B = (id, key, fn) => { const b = mk('button', 'aj-btn', t(key)); b.type = 
 const text = (tag, key, cls = '') => mk(tag, cls, t(key));
 function ensure() {
   if (root) return;
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('../assist-terminal.css', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.integrity = integrity('assist-terminal.css'); css.href = new URL('../assist-terminal.css', import.meta.url).href; document.head.append(css);
   root = mk('section', 'ast'); root.id = 'assist-terminal-view'; root.hidden = true; root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true');
   root.setAttribute('aria-labelledby', 'ast-title');
   const head = mk('header', 'ast__head'); const title = text('h2', 'p468.viewerTitle'); title.id = 'ast-title';
@@ -83,7 +84,7 @@ async function mount() {
   if (terminal || !opened) return;
   const g = generation;
   try {
-    load ||= import('./assist-viewer.js');
+    load ||= guarded('js/assist-viewer.js').then(() => import('./assist-viewer.js')).catch((e) => { load = null; throw e; });
     const m = await load;
     if (g !== generation || terminal || !opened) return;
     terminal = m.mount(el('ast-screen'), grid);

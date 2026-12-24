@@ -440,16 +440,20 @@ class NativeSchedulerQuote(Base):                          # F12
         adapter.host = host
         card["review_adapter"] = adapter
         me = SimpleNamespace(host=host, _native_plan=lambda c: SimpleNamespace(live=lambda: True))
-        cases = (({"verified": True, "suspicious": False}, True),                                   # plain owner turn
-                 ({"verified": True, "suspicious": True, "root": {"verified": True}}, True),        # owner quoted material
-                 ({"verified": False, "suspicious": True, "root": {"verified": False}}, False),     # guest / forward
-                 ({"verified": False, "suspicious": True, "root": {"verified": True}}, False),
-                 ({"verified": True, "suspicious": True}, False),                                   # no owner root
-                 ({"verified": True, "suspicious": True, "root": "x"}, False))
-        for source, want in cases:
+        # vr-cloud-pickup-source-1224: the source is shown, never judged; the plan and the card itself decide
+        cases = ({"verified": True, "suspicious": False},                                   # plain owner turn
+                 {"verified": True, "suspicious": True, "root": {"verified": True}},        # owner quoted material
+                 {"verified": False, "suspicious": True, "root": {"verified": False}},      # guest / forward
+                 {"verified": False, "suspicious": True, "root": {"verified": True}},
+                 {"verified": True, "suspicious": True},                                    # no owner root
+                 {"verified": True, "suspicious": True, "root": "x"})
+        for source in cases:
             with self.subTest(source=source):
                 adapter.envelope = {"source": source}
-                self.assertIs(elevate.Elevator._source_allows(me, card), want)
+                self.assertIs(elevate.Elevator._source_allows(me, card), True)
+        for change in ({"terminal": True}, {"card": {}}, {"rid": "r2"}):                     # not this open card
+            with self.subTest(change=change), patch.multiple(adapter, **change):
+                self.assertIs(elevate.Elevator._source_allows(me, card), False)
         me = SimpleNamespace(host=host, _native_plan=lambda c: SimpleNamespace(live=lambda: False))
         adapter.envelope = {"source": {"verified": True, "suspicious": False}}
         self.assertFalse(elevate.Elevator._source_allows(me, card))                                # plan not live

@@ -31,15 +31,14 @@ class Nightly(unittest.TestCase):
     def test_default_on_and_explicit_off_survives(self):
         self.assertTrue(au.enabled(self.st))
         for initial,command in ((True,'off'),(False,'on')):
-            # Arrange opposite effective values; a no-op is not evidence of an authorized change.
+            # Arrange opposite effective values; a no-op is not evidence of a change.
             path=preferences.ensure()
             path.write_text(preferences.edit(path.read_text(),'updates.auto_install',initial))
             self.assertEqual(au.enabled(self.st),initial)
-            before=path.read_bytes()
             with patch('builtins.print'):
-                self.assertEqual(au.command([command]),3)
-            self.assertEqual(path.read_bytes(),before,'offline never changes a UV-bound key')
-            self.assertEqual(au.enabled(self.st),initial)
+                self.assertEqual(au.command([command]),0)
+            self.assertEqual(au.enabled(self.st),not initial)
+        path.write_text(preferences.edit(path.read_text(),'updates.auto_install',False))
         self.assertFalse(au.enabled(self.st));self.assertFalse(self.due())
         self.assertFalse(au.read(self.st).get('attempted',False))
     def test_window_random_persisted_and_at_most_once(self):
@@ -428,8 +427,8 @@ class DispatchRecovery(unittest.TestCase):
 if __name__=='__main__':unittest.main()
 
 
-class SignedAutoInstallConfig(unittest.IsolatedAsyncioTestCase):
-    """Auto off/on persists only after a real paired signature and fresh synthetic WebAuthn UV."""
+class AgentAutoInstallConfig(unittest.IsolatedAsyncioTestCase):
+    """Auto off/on from an Agent is an ordinary setting (1223), with a phone paired."""
     async def asyncSetUp(self):
         from _p541_device import Phone, _owner_host
         from test_l1 import _state, _ready
@@ -455,12 +454,6 @@ class SignedAutoInstallConfig(unittest.IsolatedAsyncioTestCase):
             if not ask.fut.done():ask.fut.set_result(('deny',None,None,None))
         await asyncio.gather(*list(getattr(self.host,'_ctl_bg',())),return_exceptions=True)
 
-    async def wait(self, predicate):
-        for _ in range(200):
-            if predicate():return
-            await asyncio.sleep(.005)
-        self.fail('auto-install approval did not reach its bounded fixture state')
-
     async def request(self,value):
         raw=preferences.edit(preferences.read()[0],'updates.auto_install',value)
         reader,writer=await asyncio.open_unix_connection(str(self.st.sock_path))
@@ -469,20 +462,13 @@ class SignedAutoInstallConfig(unittest.IsolatedAsyncioTestCase):
             result=json.loads(await reader.readline())
         finally:
             writer.close();await writer.wait_closed()
-        self.assertEqual(result.get('code'),'owner_approval',result)
-        await self.wait(lambda:bool(self.host.asks))
-        return next(iter(self.host.asks.values()))
+        return result
 
-    async def test_signed_without_uv_cannot_write_then_fresh_uv_off_on_persists(self):
+    async def test_agent_off_on_is_applied_at_once_without_a_card(self):
         for value in (False,True):
-            before=preferences.path().read_bytes();ask=await self.request(value)
-            self.assertTrue(ask.require_passkey)
-            no_uv=self.phone.answer(self.host._ask_msg(ask,self.session),True);no_uv.pop('fa')
-            await self.host._answer(self.session,no_uv)
-            self.assertFalse(ask.fut.done());self.assertFalse(ask.uv_ok)
-            self.assertEqual(preferences.path().read_bytes(),before)
-            await self.host._answer(self.session,self.phone.answer(self.host._ask_msg(ask,self.session),True))
-            await self.wait(lambda:preferences.get(preferences.read()[1],'updates.auto_install') is value)
+            result=await self.request(value)
+            self.assertTrue(result['ok'],result)
+            self.assertEqual(self.host.asks,{})
+            self.assertIs(preferences.get(preferences.read()[1],'updates.auto_install'),value)
             self.assertEqual(preferences.get(self.host.preferences,'updates.auto_install'),value)
             self.assertEqual(au.enabled(self.st),value)
-            await self.wait(lambda:not getattr(self.host,'_ctl_bg',()))

@@ -101,16 +101,18 @@ class Words(unittest.TestCase):
             self.assertEqual(reply_choices.choices(rb.outbound(fence(v), 'zh'))[1], [])
             self.assertNotIn('请在手机网页上点', rb.outbound(fence(v), 'zh'))
 
-    def test_a_broken_card_stays_as_written(self):
-        for src in ('{"component":"choose"', '{"component":"choose","title":"t","questions":[]}', '{"component":"steps","title":"t","items":[{"label":"x","status":"nope"}]}', '[]', 'null', '[' * 9000, '{"component":["steps"]}'):
-            s = '```agentj\n' + src + '\n```'
-            self.assertEqual(rb.outbound(s, 'zh'), s)
-        self.assertEqual(rb.outbound('```agentj\n{"component":"steps"', 'zh'), '```agentj\n{"component":"steps"')
+    def test_a_broken_card_is_words_never_code(self):
+        none = '这里本来是一张卡片，没有生成好。请让 AI 用文字再说一遍。'
+        for src, said in (('{"component":"choose"', none), ('{"component":"choose","title":"t","questions":[]}', 't'),
+                          ('{"component":"steps","title":"t","items":[{"label":"x","status":"nope"}]}', 't\nx'), ('[]', none), ('null', none),
+                          ('[' * 9000, none), ('{"component":["steps"]}', none)):
+            self.assertEqual(rb.outbound('```agentj\n' + src + '\n```', 'zh'), said)
+        self.assertEqual(rb.outbound('```agentj\n{"component":"steps"', 'zh'), none)
 
     def test_half_an_emoji_does_not_lose_the_reply(self):
         s = '```agentj\n' + json.dumps({'component': 'choose', 'title': 't', 'questions': [{'label': 'q', 'type': 'single', 'options': ['\ud83d', 'b']}]}) + '\n```'
-        self.assertEqual(rb.outbound(s, 'zh'), s)
-        self.assertEqual(rb.spoken(s, 'zh'), s)
+        self.assertEqual(rb.outbound(s, 'zh'), 't\nq：b')
+        self.assertEqual(rb.spoken(s, 'zh'), 't\nq：b')
 
     def test_a_long_line_of_broken_links_is_cheap(self):
         for s in ('[a](settings:' * 8000, '[a](settings:\\(' * 7000, '[' * 100000 + '](settings:', '`' * 40000 + 'a settings:', '[a](x' * 9000 + ')' * 9000 + 'settings:'):
@@ -127,7 +129,7 @@ class Words(unittest.TestCase):
             self.assertEqual(reply_choices.choices('选：\n' + hidden)[1], [], name)
         self.assertEqual(reply_choices.choices('[好](reply:%E5%8F%91%E5%B8%83)')[1], ['发布'])
 
-    def test_an_oversized_card_stays_source(self):
+    def test_an_oversized_card_is_words_without_links(self):
         big = 'a-1B' * 3000
         for v in ({'component': 'choose', 'title': 'T', 'questions': [{'label': 'Q', 'type': 'single', 'options': [big, 'b']}]},
                   {'component': 'choose', 'title': 'T', 'questions': [{'label': 'Q', 'type': 'single', 'options': [str(i) for i in range(13)]}]},
@@ -135,7 +137,10 @@ class Words(unittest.TestCase):
                   {'component': 'choose', 'title': 'T' * 201, 'questions': [{'label': 'Q', 'type': 'single', 'options': ['a', 'b']}]},
                   {'component': 'steps', 'title': 'T', 'items': [{'label': 'x' * 121, 'status': 'done'}]}):
             with mock.patch.object(reply_choices, '_open', side_effect=AssertionError('no masking work for it')):
-                self.assertEqual(rb.outbound(fence(v), 'zh'), fence(v))
+                said = rb.outbound(fence(v), 'zh')
+                self.assertTrue(said.startswith('T'), said[:80])
+                for code in ('agentj', '{', 'reply:'):
+                    self.assertNotIn(code, said)
 
     def test_a_guest_never_gets_an_encoded_reply_link(self):
         for line in ('选 [好](reply:password%3Dhunter2hunter2) 吧', '> [好](REPLY:password%3Dhunter2hunter2)', '[好](reply:a) [好](<reply:password%3Dhunter2hunter2>)'):

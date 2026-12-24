@@ -338,19 +338,6 @@ class ReadShapes(unittest.TestCase):
             for op in ('list', 'due'):
                 self.assertFalse(jcards_todo.change(Path(root), op)['ok'])   # change() refuses listing ops: no write path
 
-    def test_classifier_shapes(self):
-        cls = lambda c, turn='heartbeat': host_turns.classify(None, 'Bash', {'command': c}, '/', turn)
-        self.assertEqual('agentj_read', cls('agentj card todo due --json'))
-        self.assertEqual('agentj_read', cls('agentj uv list'))
-        self.assertIsNone(cls('agentj card todo done --entry x'))
-        self.assertIsNone(cls('agentj card todo due $(rm x)'))
-        self.assertIsNone(cls('env PATH=. agentj card todo due'))
-        self.assertIsNone(cls('bash -c "agentj card todo due"'))
-        for c in ('journalctl --user -u synthetic -n 50 --no-pager', 'journalctl --vacuum-time=1d', 'grep -r x /',
-                  'agentj card todo due | head -n 5'):
-            self.assertIsNone(cls(c), c)
-        self.assertIsNone(cls('cat /etc/passwd'))
-
 
 if __name__ == '__main__':
     unittest.main()

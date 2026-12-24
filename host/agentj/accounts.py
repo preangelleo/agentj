@@ -33,6 +33,7 @@ LOCK = "accounts.lock"
 TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
 TOKEN_RE = re.compile(rb"sk-ant-oat0[12]-[A-Za-z0-9_\-]{40,400}")
 ID_RE = re.compile(r"[0-9a-f]{8}")
+FPS_MAX = 8                      # fingerprints of a slot's replaced tokens: a session started before the renewal still matches
 RM_SECS = 30.0                   # one slot's removal; what is left then stays as `leftover`
 MAIN = {"zh": "主号", "en": "Main"}         # the account that was in use before the first new one was added
 FILE_MAX = 64 * 1024
@@ -153,6 +154,9 @@ def _clean_item(h: str, it) -> dict | None:
         out["minted"] = it["minted"]
     if isinstance(it.get("fp"), str) and re.fullmatch(r"[0-9a-f]{16}", it["fp"]):
         out["fp"] = it["fp"]
+    old = [x for x in it["fps"] if isinstance(x, str) and re.fullmatch(r"[0-9a-f]{16}", x)] if isinstance(it.get("fps"), list) else []
+    if old:
+        out["fps"] = old[-FPS_MAX:]
     return out
 
 
@@ -334,6 +338,9 @@ def _migrate(root, d: dict, h: str, lang: str) -> None:
                 item["minted"] = minted
         else:
             item["method"] = "login"
+            fp = login_fp(os.environ)
+            if fp:
+                item["fp"] = fp
         tok = b""
     else:
         cur = _codex_current(codex_home())
@@ -626,9 +633,15 @@ def on_rescue_token(root, tok) -> None:
             return
         fd = _open_dir(root, (DIR, "claude"))
         try:
+            with contextlib.suppress(OSError, AccountError):
+                old = _read_at(fd, it["id"] + ".token", 4096)
+                if old and it["method"] == "token" and old != bytes(tok):
+                    it["fps"] = [*(x for x in it.get("fps") or [] if x != token_fp(old)), token_fp(old)][-FPS_MAX:]
             _write_at(fd, it["id"] + ".token", tok)
         finally:
             os.close(fd)
+        if it["method"] == "login":
+            it.pop("fp", None)           # it was the stored /login's
         it["method"], it["minted"] = "token", time.strftime("%Y-%m-%d")
         _save(root, d)
 
@@ -674,7 +687,12 @@ def launched_as(root, env) -> str | None:
     if not items:
         return UNMANAGED if tok == (os.environ.get(TOKEN_ENV) or "").encode() else None
     if not tok:
-        hits = [it["id"] for it in items if it["method"] == "login"]
+        logins = [it for it in items if it["method"] == "login"]
+        now = login_fp(env)
+        if now and any(it.get("fp") for it in logins):   # another /login since then is not this account
+            hits = [it["id"] for it in logins if it.get("fp") == now]
+        else:                                            # not told apart yet: only this host's own Claude folder counts
+            hits = [it["id"] for it in logins] if _claude_dir(env) == _claude_dir(os.environ) else []
     else:
         hits = []
         try:
@@ -689,7 +707,77 @@ def launched_as(root, env) -> str | None:
                             hits.append(it["id"])
         finally:
             os.close(fd)
+        hits = hits or [it["id"] for it in items if token_fp(tok) in (it.get("fps") or ())]
     return hits[0] if len(hits) == 1 else None
+
+
+def token_fp(tok) -> str:
+    """16 hex, one-way: tells two sign-ins apart and says nothing about the token. Only ever in accounts.json (0600)."""
+    return hashlib.sha256(b"agentj-claude-token\0" + bytes(tok)).hexdigest()[:16]
+
+
+def _claude_dir(env) -> str:
+    if not env.get("CLAUDE_CONFIG_DIR") and not env.get("HOME"):
+        env = os.environ
+    return os.path.realpath(env.get("CLAUDE_CONFIG_DIR") or os.path.join(env.get("HOME") or os.path.expanduser("~"), ".claude"))
+
+
+_LOGIN_FP: dict = {}
+
+
+def login_fp(env) -> str | None:
+    """One-way fingerprint of the account a stored /login names in Claude Code's own settings file (its account id; no token
+    is read). None = not told."""
+    from .harness_setup import claude_global
+    p = claude_global(env if env.get("CLAUDE_CONFIG_DIR") or env.get("HOME") else os.environ)
+    try:
+        st = p.stat()
+        key = (st.st_ino, st.st_size, st.st_mtime_ns)
+        if _LOGIN_FP.get(str(p), (None,))[0] != key:
+            doc = json.loads(p.read_bytes()) if st.st_size <= 32 << 20 else {}
+            who = (doc.get("oauthAccount") or {}).get("accountUuid") if isinstance(doc, dict) else None
+            _LOGIN_FP[str(p)] = (key, hashlib.sha256(b"agentj-claude-login\0" + who.encode()).hexdigest()[:16]
+                                 if isinstance(who, str) and who else None)
+        return _LOGIN_FP[str(p)][1]
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+_BOUND: set = set()
+
+
+def bind_login(root) -> None:
+    """Once per process: the registered /login account remembers whose login it is, so a later /login of another account is
+    not counted as this one."""
+    if str(root) in _BOUND:
+        return
+    _BOUND.add(str(root))
+    todo = lambda d: [it for it in d["harness"]["claude"]["items"] if it["method"] == "login" and not it.get("fp")]
+    fp = login_fp(os.environ)
+    if not fp or len(todo(load(root))) != 1:
+        return
+    with _locked(root):
+        d = load(root)
+        if len(todo(d)) == 1:
+            todo(d)[0]["fp"] = fp
+            _save(root, d)
+
+
+def session_signed_in(root, sid, env) -> str | None:
+    """The registered account of the Claude Code session `sid` this process was started by (its status-line command): by that
+    process's own environment. None = cannot be told."""
+    from . import claude_live, shared_hook
+    reg = Path(_claude_dir(env)) / "sessions"
+    for pid in shared_hook.ancestors(os.getppid(), 8):
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            row = json.loads((reg / f"{pid}.json").read_bytes())
+            if row.get("sessionId") != sid:
+                continue
+            got = claude_live.process_env(pid)
+            if got is not None:
+                return launched_as(root, got)
+            break
+    return launched_as(root, env) if env.get(TOKEN_ENV) else None      # without the parent, only a token says who it is
 
 
 def snapshot(root, h: str, since: float | None = None) -> dict | None:
@@ -700,7 +788,7 @@ def snapshot(root, h: str, since: float | None = None) -> dict | None:
     except Exception:  # noqa: BLE001
         return None
     at = src.get("source_at")
-    if src.get("status") != "ok" or not isinstance(at, (int, float)) or (since and at < since and src.get("source") != quota.EVENT):
+    if src.get("status") != "ok" or not isinstance(at, (int, float)) or (since and at < since and src.get("source") not in quota.PROVEN):
         return None
     return {"pct": round(float(src["used_pct"]), 1), "window": "week", "at": int(at), "reset_at": src.get("reset_at")}
 
@@ -712,17 +800,37 @@ def public(it: dict, quota: dict | None = None) -> dict:
 _FAST_VIEW: contextvars.ContextVar[bool] = contextvars.ContextVar("_acct_fast_view", default=False)
 
 
-def view(root) -> dict:
-    """The phone's / CLI's list: no token, no path, no fingerprint."""
+def _kept(root, h: str, items: list, now: float) -> dict:
+    """{id: the newest reading kept for that account, as last read} — the weekly cache takes every account's, `last_quota` only
+    what a switch left."""
+    from . import quota
+    cache = quota._cache(root)
+    out = {}
+    for it in items:
+        q, c = it.get("last_quota"), cache.get(f"{h}:{it['id']}")
+        if isinstance(c, dict) and quota._num(c.get("used_pct")) and quota._num(c.get("source_at")) and c["source_at"] > (q or {}).get("at", -1):
+            q = {"pct": round(float(c["used_pct"]), 1), "window": "week", "at": int(c["source_at"]), "reset_at": c.get("reset_at")}
+        out[it["id"]] = quota.last_read(q, now)
+    return out
+
+
+def view(root, using: str | None = None) -> dict:
+    """The phone's / CLI's list: no token, no path, no fingerprint. `using` = quota.in_use(): when the main conversation runs on
+    another Claude account than new tasks do, `main` names it ("" = not told)."""
     d = load(root)
     out = {}
-    from . import codex_reset_credits
+    from . import codex_reset_credits, quota
     native = codex_reset_credits.read_accounts(root, d["harness"], cached_only=_FAST_VIEW.get())
     for h in HARNESSES:
         hd = d["harness"][h]
         rows = []
+        live = snapshot(root, h, hd.get("switched")) if hd["active"] else None      # it also books what other sessions read
+        kept = _kept(root, h, hd["items"], time.time())
         for it in hd["items"]:
-            q = snapshot(root, h, hd.get("switched")) if it["id"] == hd["active"] else it.get("last_quota")
+            q = live if it["id"] == hd["active"] and live else kept[it["id"]]
+            if h == "claude" and it["id"] == using and it["id"] != hd["active"] and isinstance(q, dict) and not q.get("passed"):
+                if quota.account_reading(root, using, time.time())["status"] == "ok":
+                    q = {k: v for k, v in q.items() if k != "old"}
             row = public(it, q)
             if h == "codex":
                 result = native.get(it["id"]) or {}
@@ -733,6 +841,11 @@ def view(root) -> dict:
                                     "reset_at": reading["reset_at"], "source": "app_server"}
             rows.append(row)
         out[h] = {"active": hd["active"], "items": rows}
+        if h == "claude" and using is not None and hd["active"] and using != hd["active"]:
+            out[h]["main"] = using if any(r["id"] == using for r in rows) else ""
+            for r in rows:
+                if r["id"] == hd["active"]:
+                    r["quota"] = quota.idle_read(r["quota"], time.time())
     from . import claude_auth, service
     out["conflict"] = []
     if service.launchd_claude_pending(root):
@@ -759,8 +872,8 @@ def phone_view(host) -> dict:
     status fields, never key tails, source paths, fingerprints or enrollment material.
     Blocking login probes belong in the caller's worker thread. No migration/write.
     """
-    from . import keys
-    out = view(host.st.root)
+    from . import keys, quota
+    out = view(host.st.root, quota.in_use(host))
     fields = ("type", "name", "set", "state", "use", "use_name", "use_src", "pending")
     out["primary"] = {row["name"]: {k: row[k] for k in fields if k in row}
                       for vendor in keys.scan(host).get("base", [])
@@ -773,7 +886,6 @@ def phone_view(host) -> dict:
 def switch_sync(root, h: str, ref, *, expected=None, owner=False, removed_launchd=None) -> dict:
     """→ {ok, why?, conflict?, same?, from?, to?, name?}. Claude: the target's token into the service env file + this
     process's env (login = the key removed). Codex: the live auth.json back into its own slot, the target's in."""
-    from . import auth_rescue
     with _locked(root):
         d = load(root)
         it = find(d, h, ref)
@@ -806,17 +918,20 @@ def switch_sync(root, h: str, ref, *, expected=None, owner=False, removed_launch
         if old is not None and snap:
             old["last_quota"] = snap
         hd["active"], hd["switched"] = it["id"], round(time.time(), 3)   # readings older than this belong to the old account
+        if h == "claude" and it["method"] == "login" and (owner or not it.get("fp")):
+            fp = login_fp(os.environ)            # the owner chose "the stored login": whoever that is now
+            if fp:
+                it["fp"] = fp
         _save(root, d)
         if h == "claude":
             with contextlib.suppress(Exception):
                 from .state import State
-                st = State(Path(root))
-                meta = auth_rescue.read_meta(st)
-                if it["method"] == "token" and it.get("minted"):
-                    meta["claude"] = {"minted": it["minted"], "route": "setup_token"}
-                else:
-                    meta.pop("claude", None)
-                auth_rescue.write_meta(st, meta)
+                def record(meta):
+                    if it["method"] == "token" and it.get("minted"):
+                        meta["claude"] = {"minted": it["minted"], "route": "setup_token"}
+                    else:
+                        meta.pop("claude", None)
+                claude_auth.switched(State(Path(root)), record)
     return {"ok": True, "from": old["id"] if old else None, "to": it["id"], "name": it["name"]}
 
 
@@ -1104,8 +1219,10 @@ WRITE_OPS = ("account_rename", "account_remove")  # refused in an untrusted turn
 async def handle(host, req: dict) -> dict:
     """heartbeat.sock ops (`agentj account …`)."""
     op, h = req.get("op"), req.get("harness")
+    from . import quota
+    seen = lambda: view(host.st.root, quota.in_use(host))
     if op == "account_list":
-        return {"ok": True, "view": await asyncio.to_thread(view, host.st.root)}
+        return {"ok": True, "view": await asyncio.to_thread(seen)}
     if h not in HARNESSES:
         return {"ok": False, "why": "unsupported"}
     if op == "account_use":                      # F5: from the socket at most once per harness per USE_GAP
@@ -1122,7 +1239,7 @@ async def handle(host, req: dict) -> dict:
         res = await remove(host, h, req.get("ref"), device="cli", confirm=lambda hh, n: confirm_card(host, hh, n))
     else:
         return {"ok": False, "why": "unknown_op"}
-    return {**res, "view": await asyncio.to_thread(view, host.st.root)}
+    return {**res, "view": await asyncio.to_thread(seen)}
 
 
 def _launchd_repair_live(host, session):
@@ -1419,13 +1536,15 @@ def render(v: dict, lang: str = "zh") -> str:
         for it in hd["items"]:
             cur = it["id"] == hd.get("active")
             q = it.get("quota")
+            main = "main" in hd and it["id"] == hd["main"]
             if q:
+                from .quota import old_text
                 when = time.strftime("%m-%d %H:%M", time.localtime(q["at"]))
-                qt = (f"{q['pct']:.0f}% used ({when})" if cur else f"last read {q['pct']:.0f}% ({when})") if en else \
-                     (f"已用 {q['pct']:.0f}%（{when}）" if cur else f"上次读到 {q['pct']:.0f}%（{when}）")
+                qt = old_text(q, en) if q.get("old") or not (cur or main) else f"{q['pct']:.0f}% used ({when})" if en else f"已用 {q['pct']:.0f}%（{when}）"
             else:
                 qt = "—"
-            tag = (" (in use)" if en else "（当前）") if cur else ""
+            tag = (" (main conversation)" if en else "（主会话在用）") if main else "" if not cur else \
+                (" (new tasks)" if en else "（新任务用）") if "main" in hd else " (in use)" if en else "（当前）"
             meth = {"token": "token", "login": "/login", "device": "ChatGPT"}[it["method"]]
             lines.append(f"  {'*' if cur else ' '} {it['name']}{tag} · {meth} · {qt} · id {it['id']}")
     if v.get("conflict"):

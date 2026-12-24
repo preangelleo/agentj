@@ -7,7 +7,7 @@
 // http: or mailto: only, open with rel="noopener noreferrer", and a link whose words are not its address shows the real
 // host after them (small, .lhost): a link whose words say bank.com but which goes to evil.example reads "bank.com (evil.example)".
 import { SVG } from './icons.js';   // 0.26.9 #432: the code block's copy glyph
-const MOD = { LABELS: { copy: "Copy", copyAria: "Copy code", copied: "Copied", image: "image", tapCopy: "Click to copy", details: "Details", choosePreparing: "Preparing options…" } };
+const MOD = { LABELS: { copy: "Copy", copyAria: "Copy code", copied: "Copied", image: "image", tapCopy: "Click to copy", details: "Details", choosePreparing: "Preparing options…", formPreparing: "Preparing the form…" } };
 // md.js — a small, safe Markdown subset for the agent's words (M1.5-pwa-md-ptt).
 //
 // The agent's text is untrusted input: it quotes web pages, files and tool
@@ -512,7 +512,7 @@ const MOD = { LABELS: { copy: "Copy", copyAria: "Copy code", copied: "Copied", i
       if (level === 1) {
         if (colon) {
           if (value[0] !== '"') return false;
-          try { return JSON.parse(value) === "choose"; } catch { return false; }
+          try { const x = JSON.parse(value); return x === "form" ? x : x === "choose"; } catch { return false; }
         }
         if (value === ":" && key) { colon = true; continue; }
         // A string is a key only if the next non-space byte is a colon.
@@ -554,7 +554,8 @@ const MOD = { LABELS: { copy: "Copy", copyAria: "Copy code", copied: "Copied", i
           i++;
         }
         const code = body.join("\n");
-        if (streaming && !closed && lang.toLowerCase() === "agentj" && mayBePendingChoose(code)) out.push({ tag: "choosePending" });
+        const pending = streaming && !closed && lang.toLowerCase() === "agentj" && mayBePendingChoose(code);
+        if (pending) out.push({ tag: "choosePending", form: pending === "form" });
         else out.push({ tag: "pre", lang, code });
         continue;
       }
@@ -901,7 +902,7 @@ const MOD = { LABELS: { copy: "Copy", copyAria: "Copy code", copied: "Copied", i
         p.className = "rc-choose-preparing";
         p.setAttribute("data-aj-owner", "aj-prose");
         p.setAttribute("role", "status");
-        p.textContent = LABELS.choosePreparing;
+        p.textContent = n.form ? LABELS.formPreparing : LABELS.choosePreparing;
         parent.appendChild(p);
         continue;
       }

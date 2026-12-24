@@ -35,12 +35,27 @@ class Downloads:
             self._prune()
 
     def _prune(self):
-        now = self.clock()
-        self.offers = {k: v for k, v in self.offers.items() if now < v['until'] and self.origin_live(v['origin'])
-                       and v['host_state'] is self.host.st and v['host_epoch'] == getattr(self.host, '_pairing_epoch', 0)
-                       and v['stop_epoch'] == self.stop_epoch()}
+        why = {k: self._stale(v) for k, v in self.offers.items()}
+        self.offers = {k: v for k, v in self.offers.items() if not why[k]}
+        for reason in filter(None, why.values()):
+            self._dropped(reason)
         self.transfers = {k: v for k, v in self.transfers.items() if v['id'] in self.offers}
         self.direct.prune()
+
+    def _stale(self, row):
+        if self.clock() >= row['until']:
+            return 'expired'
+        if row['host_state'] is not self.host.st:
+            return 'state_changed'
+        if row['host_epoch'] != getattr(self.host, '_pairing_epoch', 0):
+            return 'pairing_changed'
+        if row['stop_epoch'] != self.stop_epoch():
+            return 'stop_pressed'
+        return None if self.origin_live(row['origin']) else 'reply_changed'
+
+    def _dropped(self, reason):
+        if hasattr(self.host.st, 'log'):
+            self.host.st.log('private_file_dropped', reason=reason)
 
     def _page_digest(self, page):
         return hashlib.sha256(json.dumps({'src':page.get('src'), 'text':(page.get('reply') or {}).get('text'),
@@ -89,12 +104,19 @@ class Downloads:
         origin = self.origin(turn)
         if not origin:
             return None
-        root = scanner.current() or scanner.workdir
-        if not root or not ref.explicit or '..' in ref.path.split('/'):
+        if not ref.explicit or '..' in ref.path.split('/'):
             return None
-        raw = os.path.abspath(os.path.join(root, os.path.expanduser(ref.path)))
-        # No aliases, symlink components, outside scopes or generated-state paths.
-        if raw != os.path.realpath(raw) or os.path.commonpath([raw, os.path.abspath(root)]) != os.path.abspath(root):
+        # Same order as media.check: current folder, then working root.
+        path, here = os.path.expanduser(ref.path), scanner.current()
+        roots = [r for r in (here, scanner.workdir) if r]
+        if not os.path.isabs(path):
+            roots = roots[:1] if here and os.path.lexists(os.path.join(here, path)) else roots[-1:]
+        for root in roots:
+            raw = os.path.abspath(os.path.join(root, path))
+            # No aliases, symlink components, outside scopes or generated-state paths.
+            if raw == os.path.realpath(raw) and os.path.commonpath([raw, os.path.abspath(root)]) == os.path.abspath(root):
+                break
+        else:
             return None
         if archive is not None:
             if (not archive.get("archive") or archive.get("ref") != ref.text
@@ -122,11 +144,11 @@ class Downloads:
                     and row['session'] == self.host.st.agent_session(self.host.agent.kind)
                     and row['stop_epoch'] == self.stop_epoch() and row['host_epoch'] == getattr(self.host, '_pairing_epoch', 0)
                     and row['host_state'] is self.host.st and row['origin'] == origin
-                    and self.origin_live(origin)):
+                    and row['workdir'] == scanner.workdir and self.origin_live(origin)):
                 return self.card(fid, row)
         if not self.origin_live(origin) or len(self.offers) >= MAX_OFFERS:
             return None
-        return self._issue(rec, origin, root, direct)
+        return self._issue(rec, origin, scanner.workdir, direct)
 
     def pieces(self, scanner, recs, turn, current):
         """attachment_rescue only: records it just checked with the inline owner policy. All get an offer, or none does."""
@@ -136,18 +158,17 @@ class Downloads:
         with self.lock:
             self.prune()
             origin = self.origin(turn)
-            root = scanner.current() or scanner.workdir
-            if (not origin or not root or not current() or len(self.offers) + len(recs) > MAX_OFFERS
+            if (not origin or not scanner.workdir or not current() or len(self.offers) + len(recs) > MAX_OFFERS
                     or any(not 0 < rec['bytes'] <= private_cipher.MAX_BYTES for rec in recs)):
                 return None
-            return [self._issue(rec, origin, root, True) for rec in recs]
+            return [self._issue(rec, origin, scanner.workdir, True) for rec in recs]
 
-    def _issue(self, rec, origin, root, direct):
+    def _issue(self, rec, origin, workdir, direct):
         fid = secrets.token_hex(16)
         ttl = 86400 if direct else TTL
         row = {'rec': rec, 'direct': direct, 'until': self.clock() + ttl, 'expires': int(time.time()) + ttl,
                'host_state': self.host.st, 'host_epoch': getattr(self.host, '_pairing_epoch', 0),
-               'seat': self.host.channel, 'root': root, 'agent': self.host.agent, 'origin': origin,
+               'seat': self.host.channel, 'workdir': workdir, 'agent': self.host.agent, 'origin': origin,
                'session': self.host.st.agent_session(self.host.agent.kind), 'stop_epoch': self.stop_epoch()}
         self.offers[fid] = row
         return self.card(fid, row)
@@ -162,12 +183,24 @@ class Downloads:
         # State-less test transports have no stop file. A real Host always does.
         return controls.estop_state(self.host.st) if hasattr(self.host.st, 'estop_path') else None
 
+    def refusal(self, s, row):
+        """As in attachment_delivery.refusal."""
+        if not self.host._paired_live(s) or not self.host.st.sign_key(s.device):
+            return 'unpaired'
+        if self.host.stopped():
+            return 'stop_pressed'
+        if self.host.channel != row['seat']:
+            return 'seat_changed'
+        if self.host.media.workdir != row['workdir']:
+            return 'workdir_changed'
+        if self.host.agent is not row['agent']:
+            return 'agent_changed'
+        if self.host.st.agent_session(self.host.agent.kind) != row['session']:
+            return 'session_changed'
+        return self._stale(row)
+
     def live(self, s, row):
-        return (self.host._paired_live(s) and bool(self.host.st.sign_key(s.device)) and not self.host.stopped()
-                and self.clock() < row['until'] and self.host.channel == row['seat']
-                and (self.host.media.current() or self.host.media.workdir) == row['root'] and self.host.agent is row['agent']
-                and self.host.st.agent_session(self.host.agent.kind) == row['session']
-                and self.stop_epoch() == row['stop_epoch'] and self.origin_live(row['origin']))
+        return self.refusal(s, row) is None
 
     def read(self, row, offset):
         rec = row['rec']
@@ -200,7 +233,10 @@ class Downloads:
         if not why and isinstance(req, dict):
             fid = req.get('id')
             row = self.offers.get(fid) if isinstance(fid, str) else None
-            if row and req.get('seat') == row['seat'] and self.live(s, row):
+            refused = self.refusal(s, row) if row else None
+            if refused:
+                self._dropped(refused)
+            if row and req.get('seat') == row['seat'] and not refused:
                 if action == 'private_file_revoke':
                     self.offers.pop(fid, None)
                     self.prune()
@@ -242,8 +278,11 @@ class Downloads:
                                 if legacy_direct and result['last']:
                                     self.offers.pop(fid, None)  # one successful legacy recipient consumes the same offer
                                     self.prune()
+                            else:
+                                self._dropped(self.refusal(s, row) or 'claim_changed')
                         except (media.Gone, OSError):
                             self.offers.pop(fid, None)
+                            self._dropped('file_changed')
         message = {'t': 'private_file_res', 'r': obj.get('r'), **result}
         if result.get('ok') and 'key' in result:
             await self.direct.send_key(s, message, fid, row)

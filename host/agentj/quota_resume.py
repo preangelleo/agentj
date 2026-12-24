@@ -361,9 +361,10 @@ class Resumer:
                 and isinstance(rec.get("id"), str) and _num(rec.get("at")) and isinstance(rec.get("harness"), str))
 
     def _save(self) -> None:
+        from . import diskq
         from .state import _write_private
         try:
-            _write_private(self.path, json.dumps({"items": self.items}, ensure_ascii=False).encode())
+            diskq.save(self.path, json.dumps({"items": self.items}, ensure_ascii=False).encode(), write=_write_private)
         except OSError as e:
             self.host.st.log("quota_resume_save_failed", reason=type(e).__name__)
 

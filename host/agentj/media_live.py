@@ -9,13 +9,22 @@ def explicit(text):
     return '\n'.join(m.group(0) for m in media._MDLINK.finditer(media._strip_fences(text)))
 
 
+def unscanned(host, tid, reason, row={}):
+    page = host.hist.get(tid) or row.get('page') or {}
+    if ((row or page.get('end') != 'open') and media.refs((page.get('reply') or {}).get('text') or '')
+            or delivery.owed(row)):
+        delivery.dropped(host, tid, reason)
+
+
 def schedule(host, tid):
-    if tid is None or not host.media.workdir:
+    if tid is None:
         return
+    if not host.media.workdir:
+        return unscanned(host, tid, 'no_workdir')
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
-        return
+        return unscanned(host, tid, 'no_loop')
     pages = getattr(host, '_media_pages', None)
     if pages is None:
         pages = host._media_pages = {}
@@ -25,7 +34,9 @@ def schedule(host, tid):
         cwd = host.media.current()
         frozen.current = lambda: cwd
         row = pages[tid] = {'generation': 0, 'scanner': frozen, 'job': None, 'keys': set()}
-    if (host.hist.get(tid) or {}).get('end') != 'open':
+    row['page'] = page = host.hist.get(tid) or row.get('page') or {}
+    if page.get('end') != 'open' or not host.hist.get(tid):
+        delivery.settle_folder(host, row)
         delivery.capture(host, row, tid)
     row['generation'] += 1
     if row['job'] is not None and not row['job'].done():
@@ -47,7 +58,7 @@ async def scan(host, tid, row):
         generation = row['generation']
         page = host.hist.get(tid)
         if page is None:
-            return
+            return unscanned(host, tid, 'page_gone', row)
         ids = next((ids for ids in host.hist.parts.values() if tid in ids), [tid])
         text = '\n\n'.join(x['reply']['text'] for x in (host.hist.get(i) for i in ids) if x)
         text = re.sub(r':(?:codex-(?:file-)?citation|file-citation)\{[^}]*\}', '', text)
@@ -56,11 +67,21 @@ async def scan(host, tid, row):
         sender = row.get('sender')
         pack = (page.get('end') == 'done' and sender and sender.turn in ids and delivery.live(host, row)
                 and (host.hist.get(ids[0]) or {}).get('src', {}).get('k') == 'phone')
-        def current():
-            return (generation == row['generation'] and host.hist.get(tid) is page
-                    and (not sender or delivery.live(host, row)))
+        def refused():
+            if host.hist.get(tid) is not page:
+                return 'page_gone'
+            return delivery.refusal(host, row) if sender else None
 
-        if not current():
+        def current():
+            return generation == row['generation'] and not refused()
+
+        def given_up():
+            why = refused()
+            if why and (media.refs(text) or delivery.owed(row)):
+                delivery.dropped(host, tid, why)
+            return why
+
+        if given_up():
             return
         detail = {'pack': bool(pack), 'archives': {}}
         try:
@@ -72,7 +93,7 @@ async def scan(host, tid, row):
             skips = [{'name': privacy.owner_text(r.path.rsplit('/', 1)[-1])[:media.NAME_MAX], 'why': 'failed'} for r in media.refs(text) if r.explicit]
         if generation != row['generation']:
             continue
-        if not current():
+        if given_up():
             return
         if page.get('end') != 'open':
             # Only server-resolved explicit references become download offers; phone never sends a path.
@@ -105,7 +126,7 @@ async def scan(host, tid, row):
                     pass  # keep the honest existing too_big note
         if generation != row['generation']:
             continue
-        if not current():
+        if given_up():
             return
         if keys:
             from . import owner_route
@@ -115,8 +136,9 @@ async def scan(host, tid, row):
                 await owner_route.offer_files(host, fresh, getattr(host, 'lang', 'zh'))
         if generation != row['generation']:
             continue
-        if not current():
+        if given_up():
             return
+        items, skips = delivery.kept(row, page, items, skips)
         items, skips = delivery.merged(row, text, items, skips)     # a rescan keeps what the rescue already added
         if items or skips or page.get('media') or page.get('media_skip'):
             host.hist_update(tid, media=(items, skips))

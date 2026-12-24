@@ -906,10 +906,12 @@ def _rows(rows: list) -> list:
     return out
 
 
-def _safe_ids(ids: list) -> list:
-    """An id that privacy.redact would change is replaced by i<n> before anything uses it (display and button message)."""
+def _safe_ids(ids: list, todo: bool = False) -> list:
+    """An id that privacy.redact would change is replaced by i<n> before anything uses it (display and button message).
+    `todo`: the To-do card's numbers — one that looks like a phone number stays, or the button would name another item."""
     from . import privacy
-    return [x if privacy.redact(x) == x else f"i{n + 1}" for n, x in enumerate(ids)]
+    safe = privacy.identifier if todo else privacy.redact
+    return [x if safe(x) == x else f"i{n + 1}" for n, x in enumerate(ids)]
 
 
 def item_index(rows: list) -> dict:
@@ -1023,7 +1025,7 @@ def phone_get(root, cid, lang: str = "zh", agent_cfg=None, automation_page=0, *,
         if bad:
             res["problem"] = bad
         acts = d.get("itemActions", [])
-        safe = [{**it, "id": sid} for it, sid in zip(items, _safe_ids([it["id"] for it in items]))]
+        safe = [{**it, "id": sid} for it, sid in zip(items, _safe_ids([it["id"] for it in items], c["id"] == "todo" and c["official"]))]
         # redacted before anything uses it: the display AND the button message
         res["items"] = [{**it, "acts": [] if it.get("managed") else [_act(c, a, lang, root, it) for a in acts]} for it in safe]
         sids = [it["id"] for it in res["items"]]

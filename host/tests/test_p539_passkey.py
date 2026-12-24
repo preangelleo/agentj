@@ -61,15 +61,6 @@ class Units(unittest.TestCase):
             self.assertEqual(serve._done_why(r, "deny"), {"why": w})
         self.assertEqual(serve._done_why("agent_gone", "deny"), {})
 
-    def test_timeout_text_says_what_next(self):
-        zh = serve._timeout_text("zh", 120)
-        self.assertIn("秒内没有批准", zh)
-        self.assertIn("设置 → Agent 与遥控器 → 本机 Face ID / 指纹", zh)
-        self.assertIn("再发起一次", zh)
-        en = serve._timeout_text("en", 120, pk_fail=True)
-        self.assertIn("passkey", en)
-        self.assertNotIn("秒", en)
-
     def test_computer_control_mapping(self):
         for t in (CU, "mcp__computer-use__screenshot", "mcp__computer_use__type_text", "mcp__unified-computer-use__scroll",
                   "mcp__anything__left_click", "mcp__x__press_key", "computer.control"):
@@ -187,14 +178,9 @@ class Units(unittest.TestCase):
                          ("unified-computer-use", "cua_repl"), (None, "cua_repl"), ("browser@openai-bundled", "cua_repl"),
                          (PLUGIN, "other"), (PLUGIN, None), (["x"], "cua_repl")):
             self.assertIsNone(P.codex_plugin_bind(pid, srv), (pid, srv))
-        for t in (JS, "mcp__cua_repl__js_reset"):
-            self.assertEqual(P.bound_action(t, BIND), "computer.control", t)
-        for t in ("mcp__cua_repl__turn_ended", "mcp__cua_repl__exec", "mcp__other__js", CU, "computer.control"):
-            self.assertIsNone(P.bound_action(t, BIND), t)
-        self.assertIsNone(P.bound_action(JS, {**BIND, "id": "unified-computer-use@evilmkt"}), "a forged binding")
-        self.assertIsNone(P.bound_action(JS, {**BIND, "kind": "mcp_ops"}))
-        self.assertIsNone(P.bound_action(JS, None))
         self.assertTrue(P.codex_cu_lifecycle("mcp__cua_repl__turn_ended", BIND))
+        for forged in ({**BIND, "id": "unified-computer-use@evilmkt"}, {**BIND, "kind": "mcp_ops"}):
+            self.assertFalse(P.codex_cu_lifecycle("mcp__cua_repl__turn_ended", forged), "a forged binding")
         self.assertFalse(P.codex_cu_lifecycle("mcp__cua_repl__turn_ended", None))
         self.assertFalse(P.codex_cu_lifecycle(JS, BIND))
         # by name alone the plugin's tools are not on the UV list: main admission follows the harness (ADR-uv-list, 230e3d150f)

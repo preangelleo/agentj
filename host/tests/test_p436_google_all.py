@@ -686,7 +686,8 @@ class Wording(unittest.TestCase):
         for w in ("youtube upload", "search-console", "gmail send", "--client-file", "--account"):
             self.assertIn(w, skill)
         src = (AJ / "google.py").read_text() + (AJ / "google_connect.py").read_text()
-        for w in ("not_available_yet", "calendar_connectable", "only Calendar purposes"):
+        for w in ("not_available_yet", "calendar_connectable", "only Calendar purposes",
+                  "每封仍要批准", "each send still approved"):               # `agentj google status`: sending has no card since 0.33.0
             self.assertNotIn(w, src)
         self.assertEqual(set(gc.CONNECTABLE), set(google.PURPOSES))
 

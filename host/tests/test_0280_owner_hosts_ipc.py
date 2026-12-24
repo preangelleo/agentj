@@ -52,7 +52,6 @@ class SocketCommands(unittest.IsolatedAsyncioTestCase, SignedTable):
         self.assertTrue(answer['ok'])
         self.assertEqual(answer['rows'][0]['ssh'], owner_hosts.command(self.target['rows'][0]))
         self.assertEqual(before,[p.read_bytes()for p in self.desk._paths()])
-        self.assertIsNone(self.desk._receipt)
 
     async def test_ipc_unknown_alias_and_forged_fields(self):
         self.assertFalse((await self.request(alias='unknown'))['ok'])

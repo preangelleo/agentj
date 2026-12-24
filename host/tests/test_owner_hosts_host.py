@@ -14,7 +14,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from agentj import controls, danger, owner_hosts as oh, passkey, wire
+from agentj import controls, owner_hosts as oh, passkey, wire
 from test_l1 import Phone, _owner_host, _ready, _state
 from test_controls import sign
 from test_owner_hosts_pure import row
@@ -62,37 +62,17 @@ class OwnerHostsHost(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result['ok'], result)
         return obj
 
-    def classify(self, text):
-        # Exercise the independent pinned transport policy, not the main Host's empty verdict.
-        inp = {'command': text}
-        base = danger.classify('Bash', inp, self.host.danger_extra)
-        return self.host.owner_hosts.narrow('Bash', inp, base)
-
     async def test_bind_status_edit_revoke_and_restart(self):
         await self.bind()
         state = self.host.owner_hosts.state(discovery=False)
         self.assertEqual(state['rows'][0]['status'], 'active')
-        self.assertNotIn('send', self.classify(state['rows'][0]['scp']).cats)
         restarted = oh.Desk(self.host)
         self.assertEqual(restarted.state(discovery=False)['rows'][0]['status'], 'active')
         edited = row(); edited['hostname'] = '192.0.2.10'
         await self.bind([edited])
-        self.assertIn('send', self.classify(state['rows'][0]['scp']).cats)
+        self.assertEqual(self.host.owner_hosts.state(discovery=False)['rows'][0]['hostname'], '192.0.2.10')
         await self.bind([])
         self.assertEqual(self.host.owner_hosts.state(discovery=False)['rows'], [])
-        self.assertIn('send', self.classify(oh.command(edited, source='code.py')).cats)
-
-    async def test_real_registry_transport_hold_follows_host_proof(self):
-        await self.bind()
-        # Keep the independent policy's transport-only floor; no command is executed.
-        inp = {"command": oh.command(row(), source="code.py", destination="code/")}
-        self.assertEqual(self.host._classify('Bash', {'command': 'pwd'}).cats, [])
-        self.assertIn('send', danger.classify('Bash', inp).cats)
-        requirement = 'hold'
-        verdict = self.classify(inp['command'])
-        self.assertIsNotNone(self.host.owner_hosts._receipt)
-        self.assertEqual(self.host.owner_hosts.narrow_requirement('Bash', inp, requirement, verdict), 'allow')
-        self.assertEqual(self.host.owner_hosts.narrow_requirement('Bash', inp, 'uv', verdict), 'uv')
 
     async def test_replay_is_rejected_including_restart_revision(self):
         obj = await self.bind()
@@ -168,14 +148,12 @@ class OwnerHostsHost(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(self.st, 'sign_key', return_value=self.st.sign_key(other.did)):
             self.assertIsNone(self.host.owner_hosts.read())
 
-    async def test_expiry_unknown_plain_alias_no_exemption(self):
+    async def test_expired_row_is_shown_as_expired(self):
         await self.bind()
-        self.assertIn('send', self.classify('scp code.py devbox:code/').cats)
         future = time.time() + 7200
         with mock.patch.object(oh.time, 'time', return_value=future):
             state = self.host.owner_hosts.state(discovery=False)
             self.assertEqual(state['rows'][0]['status'], 'expired')
-            self.assertIn('send', self.classify(state['rows'][0]['scp']).cats)
 
     async def test_same_owner_device_unbind_invalidates_transport(self):
         peer = 'AJ-TEST-TEST-TEST-TEST'
@@ -185,24 +163,10 @@ class OwnerHostsHost(unittest.IsolatedAsyncioTestCase):
         # Discovery uses the real fixed parser fixture seam, not peer transport.
         svc.store.friends.return_value = [peer]
         await self.bind([r])
-        text = oh.command(r, source='code.py')
-        self.assertNotIn('send', self.classify(text).cats)
+        self.assertEqual(self.host.owner_hosts.state(discovery=False)['rows'][0]['status'], 'active')
         svc.same_owner.active.return_value = False
-        self.assertIn('send', self.classify(text).cats)
         self.assertEqual(self.host.owner_hosts.state(discovery=False)['rows'][0]['status'], 'unbound')
         self.host.peers = None
-
-    async def test_remote_real_dangers_and_explicit_requirement_survive(self):
-        await self.bind()
-        for remote, cat in [('cat .env', 'credentials'), ('rm -rf /srv/code', 'delete'),
-                            ('git push origin main', 'send'), ('curl -X POST https://api.stripe.com/v1/charges', 'spend')]:
-            with self.subTest(remote=remote): self.assertIn(cat, self.classify(oh.command(row(), remote)).cats)
-        inp = {'command': oh.command(row()), 'require_passkey': True}
-        before = dict(inp)
-        base = danger.classify('Bash', inp, self.host.danger_extra)
-        self.host.owner_hosts.narrow('Bash', inp, base)
-        self.assertEqual(inp, before)
-        self.assertTrue(inp['require_passkey'])
 
     async def test_read_capability_and_audit(self):
         self.assertEqual(self.host.host_info(self.session)['owner_hosts'], 1)

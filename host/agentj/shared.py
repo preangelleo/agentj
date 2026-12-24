@@ -105,10 +105,40 @@ def versioned(m: dict) -> dict:
     return m
 
 
-def fresher_quota(root, m: dict) -> dict:
+def _on_another_account(root, m: dict, using: str, names: dict, new: str) -> dict:
+    """The main conversation runs on `using`, new tasks on another account: its own windows, or a newer reading kept for that
+    same account (a background task's), each named."""
+    from . import quota
+    now, out = time.time(), dict(m)
+    q = quota.account_reading(root, using, now)
+    for k, r in (("week", q if q.get("status") in ("ok", "stale") else None), ("h5", q.get("h5"))):
+        w = m.get(k) if isinstance(m.get(k), dict) else None
+        if w and w.get("account") not in (None, names[using]):
+            w = None                                     # another account's number shown until now
+        at = w.get("at") if w and quota._num(w.get("at")) else None
+        if r and quota._num(r.get("reset_at")) and r["reset_at"] > now and (w is None or at is not None and r["source_at"] > at):
+            w = {"pct": round(float(r["used_pct"]), 1), "reset": int(r["reset_at"]), "at": r["source_at"],
+                 **({"stale": True} if r.get("status") == "stale" else {})}
+        out[k] = w
+    if out.get("week"):
+        out["week"] = {**out["week"], "account": names[using], "session": names[using], "tasks": new}
+    return out
+
+
+def fresher_quota(root, m: dict, using: str | None = None) -> dict:
     """usage-card-1206: the phone's weekly / 5-hour numbers are `agentj quota`'s reading (the account in use, the most
     recently measured session) whenever that is newer than this session's own window — an idle desktop session repeats the
-    numbers of its last reply, hours old. Each window keeps its own reset; nothing is combined across readings."""
+    numbers of its last reply, hours old. Each window keeps its own reset; nothing is combined across readings.
+    `using` (quota.in_use): the account the main conversation really runs on. `week` then says whose number it is (`account`),
+    what the conversation runs on (`session`, "" = not told) and what new tasks get (`tasks`)."""
+    out = _fresher_quota(root, m, using)
+    w = out.get("week") if isinstance(out, dict) else None
+    if isinstance(w, dict) and isinstance(w.get("reset"), (int, float)) and w["reset"] <= time.time():
+        out = {**out, "week": {**w, "stale": True, "passed": True}}      # its week is over: last read, no current number
+    return out
+
+
+def _fresher_quota(root, m, using):
     if not isinstance(m, dict):
         return m
     from . import quota
@@ -120,19 +150,25 @@ def fresher_quota(root, m: dict) -> dict:
         return w.get("at") if isinstance(w, dict) and isinstance(w.get("at"), (int, float)) else None
     out, w = dict(m), m.get("week")
     acc = quota._accounts(root)
-    of = quota.owner(root, w["reset"], time.time(), acc) if isinstance(w, dict) and quota._num(w.get("reset")) else None
-    f = of is not None
+    names = {i["id"]: i["name"] for i in (acc.get("claude") or {}).get("items") or []}
+    active = (acc.get("claude") or {}).get("active")
+    mine = names.get(active)
+    of = using
+    if of is None and isinstance(w, dict) and quota._num(w.get("reset")):
+        of = quota.owner(root, w["reset"], time.time(), acc)
+    of = None if of == active else of
+    if of in names and mine:
+        return _on_another_account(root, m, of, names, mine)
+    f = of is not None or isinstance(w, dict) and ("tasks" in w or w.get("account") not in (None, mine))   # said of another state
     if f:
         out["week"] = out["h5"] = None
-    names = {i["id"]: i["name"] for i in (acc.get("claude") or {}).get("items") or []}
-    mine = names.get((acc.get("claude") or {}).get("active"))
     event = mine is not None and q.get("source") == quota.EVENT
     if q.get("status") in ("ok", "stale") and quota._num(q.get("used_pct")) and quota._num(q.get("source_at")) \
             and quota._num(q.get("reset_at")) and (f or own_at(m.get("week")) is not None and q["source_at"] > own_at(m["week"]) or event and not isinstance(w, dict)):
         out["week"] = {"pct": round(float(q["used_pct"]), 1), "reset": int(q["reset_at"]), "at": q["source_at"],
                        **({"stale": True} if q.get("status") == "stale" else {})}
-        if q.get("why") == "last_weekly_reading" and mine:
-            out["week"].update(account=mine, **({"session": names.get(of) or ""} if f else {}))
+        if mine and (of is not None or q.get("why") == "last_weekly_reading"):
+            out["week"].update(account=mine, **({"session": "", "tasks": mine} if of is not None else {}))
     h = q.get("h5")
     if isinstance(h, dict) and all(quota._num(h.get(k)) for k in ("used_pct", "reset_at", "source_at")) \
             and (own_at(m.get("h5")) is not None and h["source_at"] > own_at(m["h5"])
@@ -308,7 +344,7 @@ def claude_send(session: dict, text: str, source: dict | None = None) -> None:
     if not isinstance(token, str) or not token:
         raise ConnectionError("Claude peer authentication unavailable")
     att = session.get("_agentj_transcript_attestation") if isinstance(session, dict) else None
-    content = provenance.envelope(addr, text, source)
+    content = provenance.envelope(addr, text, source, getattr(att, "tag", ""))
     meta = {}
     if att is not None:
         meta = {"sessionId": att.session_id, "requestId": att.request_id,
@@ -319,6 +355,8 @@ def claude_send(session: dict, text: str, source: dict | None = None) -> None:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.settimeout(5)
         s.connect(addr)
+        if att is not None:
+            att.wrote = True
         for frame in frames:
             s.sendall((json.dumps(frame, ensure_ascii=False) + "\n").encode())
         # Same drain interval as relay; no retransmission after an uncertain write.
@@ -352,6 +390,9 @@ class RecentIds:
 
     def __len__(self) -> int:
         return len(self._ids)
+
+    def discard(self, ident) -> None:
+        self._ids.pop(ident, None)
 
     def add(self, ident) -> None:
         ids = self._ids
@@ -406,6 +447,8 @@ class _ClaudePreflight(NativeContext):
 
 class SharedClaudeAgent(Agent):
     kind = "claude"
+    steers, steer_n = True, 0          # claude_steer: the owner's messages go into the running turn
+    _taken_back = asyncio.Event()      # never set; turn() makes its own
     _drain_timer = _hangup_at = _hangup_last = _readopt_at = None    # the managed terminal's reader (_drain_terminal)
     _hangups = 0
     _terminal_done = _terminal_waiting = False
@@ -1359,8 +1402,14 @@ class SharedClaudeAgent(Agent):
             if not self._accept_stop(event):
                 return {}
             self.stop_event_context = (id(event), self._stop_context())
+        from . import claude_steer
+        ours = await claude_steer.prompt_hook(self, event) if name == "UserPromptSubmit" else None
+        if ours:
+            return ours                     # read in the running turn, which goes on as it was, or refused (everything stopped)
         from . import main_thread
         main_thread.of(self).observe(event)
+        if name in ('PreToolUse', 'Stop') and not aid:
+            self._opened = None
         if name == 'PreToolUse':
             dispatch = main_thread.of(self).check(event.get('tool_name','?'), event.get('tool_input') or {}, event)
             output = dispatch.get('hookSpecificOutput',{})
@@ -1564,7 +1613,7 @@ class SharedClaudeAgent(Agent):
             elif self.untrusted_state == "running" and not tn:
                 self.untrusted_state = None
             o, u = shared_turn_origin, shared_turn_origin.unwrap(p)
-            if u != self._pending_envelope and (named or self.phone_turn and not tn):   # 0318: outside input
+            if u != self._pending_envelope and ours is None and (named or self.phone_turn and not tn):   # 0318: outside input
                 self.peer_low = True
                 self.host.st.log("shared_prompt_foreign", reason="named" if named else "host_turn", pending=self._pending_envelope is not None,
                                  wrap="full" if u != p else "partial" if p.startswith(o.NATIVE_PEER_PREFIX) or p.endswith(o.NATIVE_PEER_SUFFIX) else "none")
@@ -1580,6 +1629,7 @@ class SharedClaudeAgent(Agent):
                     self.last_phone_prompt = None
             if self.phone_turn and self.pending_text == str(event.get("prompt", "")):
                 self.last_phone_prompt = getattr(self, "cur_send", None)
+                claude_steer.asked(self)
                 if not event.get("agent_id") and getattr(self.cur_send, "await_background_readback", False):
                     readback = getattr(self.host, "background_done_readback", None)
                     if readback:
@@ -1594,6 +1644,7 @@ class SharedClaudeAgent(Agent):
                     and str(event.get("prompt", "")) == self._pending_envelope):
                 # 0313-open: Claude's prompt for the host's own cross-session envelope (exact string). Context only — the
                 # transcript record stays the delivery proof (db0c4e9556): no input_seen / phone_seen / last_phone_prompt.
+                self._opened = self.native_request          # claude_steer: what follows before any work opens the same turn
                 prov = provenance.hook_context(provenance.delivery_source(self.cur_send, self.pending_source))
                 tail = "\n\n" + reminder if reminder else ""
                 ctx = prov + self.identity_context(sid, "phone", reserve=len(prov) + len(tail)) + tail
@@ -2416,7 +2467,11 @@ class SharedClaudeAgent(Agent):
         except (AttributeError, OSError):
             act = None
         m = claude_statusline.read(self.host.st.root, (self.session or {}).get("sessionId"), self.compacted_at, act)
-        return versioned(fresher_quota(self.host.st.root, m))
+        using = None
+        with contextlib.suppress(Exception):
+            from .quota import session_account
+            using = session_account(self.host.st.root, self.session)
+        return versioned(fresher_quota(self.host.st.root, m, using))
 
     def _native(self):
 
@@ -3389,6 +3444,7 @@ class SharedClaudeAgent(Agent):
         return result
 
     async def observe(self):
+        from . import claude_steer
         while True:
             try:
                 # First, and with no session attached too: a switch cut off by a restart must not leave its model as the default.
@@ -3413,6 +3469,7 @@ class SharedClaudeAgent(Agent):
                 session_stuck.tick(self)        # 0311: Stop / the reply card disc become 「恢复会话连接」 while stuck
                 self.read_statusline()
                 self.sync_compacting()
+                claude_steer.tick(self)
                 self._model_retry()
                 if self._observe_errors:
                     self._observe_errors = 0
@@ -3530,8 +3587,9 @@ class SharedClaudeAgent(Agent):
         self._native_reading = bg.spawn(run(), "statusline_read", bg.host_log(self.host))
 
     def read_transcript(self):
-        from . import continuation, queued_notice
+        from . import claude_steer, continuation, queued_notice
         import time
+        steers = claude_steer.watching(self)
         with self.transcript.open("rb") as f:
             if f.seek(0, 2) < self.offset:
                 continuation.invalidate(self)
@@ -3540,6 +3598,7 @@ class SharedClaudeAgent(Agent):
             f.seek(self.offset)
             # Bounded per tick; never read tool results or child transcripts.
             for _ in range(100):
+                start = self.offset
                 line = f.readline(1024 * 1024 + 1)
                 if not line:
                     break
@@ -3582,12 +3641,16 @@ class SharedClaudeAgent(Agent):
                     continue
                 if role in ("user", "queue-operation"):
                     self._native_done(item)
+                if steers and role == "queue-operation":
+                    claude_steer.enqueued(self, item)
                 if role == "system" and item.get("subtype") == "turn_duration":
                     self._turn_recorded_end()
                     continue
                 if role == "attachment":
                     prompt = (item.get("attachment") or {}).get("prompt") if isinstance(item.get("attachment"), dict) else None
                     shared_turn_origin.received_queued(self, item)     # vr-stale-queue-1216: mid-turn queued_command
+                    if steers:
+                        claude_steer.absorbed(self, item)
                     self._held_seen(prompt)
                     self._phone_anchor(prompt)
                     continue
@@ -3602,6 +3665,7 @@ class SharedClaudeAgent(Agent):
                 if role in ("user", "assistant"):
                     self.main_seen_at = time.monotonic()
                 if role == "assistant":
+                    self._intake = self._opened = None
                     from .heartbeat_check import sample
                     u = msg.get('usage') or {}
                     inp, out = u.get('input_tokens'), u.get('output_tokens')
@@ -3630,6 +3694,12 @@ class SharedClaudeAgent(Agent):
                         queued_notice.ambiguous(self)
                     continue
                 if role == "user":
+                    if steers and (mine := claude_steer.record(self, item, text)):
+                        if mine == "hold":
+                            self.offset = start
+                            self.seen.discard(ident)
+                            break
+                        continue
                     receipt = shared_turn_origin.received(self, item, text)
                     delivery_echo = shared_turn_origin.delivered(self, item, text)
                     if receipt or delivery_echo:
@@ -3638,6 +3708,7 @@ class SharedClaudeAgent(Agent):
                         self.stop_since_end = False
                         self._turn_begins(item.get("promptId"))  # pre-delivery prose cannot answer this Send
                         self.receipt_gen = self.turn_gen
+                        self._intake = self.native_request
                         if delivery_echo:
                             self.phone_anchored = True   # a2d12ce175: anchoring is granted only by delivered()
                     from .transcript_input import human_input, proactive_origin
@@ -4294,7 +4365,26 @@ class SharedClaudeAgent(Agent):
             text._switch_epoch = getattr(self, "_switch_epoch", 0)
         if isinstance(text, HelloSend):
             self._hello_pending, self._hello_failed = True, False
+        from . import claude_steer
+        if claude_steer.on(self) or self.steer_n:       # one is still on its way in: whatever follows waits for it
+            return claude_steer.submit(self, text, super().submit)
         super().submit(text)
+
+    def steer_queued(self):
+        from . import claude_steer
+        claude_steer.queued(self)
+
+    def handed_over(self):
+        from . import claude_steer
+        return bool(claude_steer.unread(self))
+
+    async def settle_inserts(self):
+        from . import claude_steer
+        await claude_steer.settle(self)
+
+    def _steer_bg(self, coro):
+        from . import bg
+        return bg.spawn(coro, "claude_steer", bg.host_log(self.host))
 
     def hello_deferred(self):
         return bool(getattr(self, "_hello_pending", False) or getattr(self, "_hello_waiting", False))
@@ -4326,8 +4416,12 @@ class SharedClaudeAgent(Agent):
         if self.session is None and not await self.attach():
             self._hello_dropped()
             return
-        await self._model_first()
-        if not await self.menu_desk.wait_clear():
+        from . import claude_steer
+        since, self._taken_back = getattr(self, "_switch_epoch", 0), asyncio.Event()     # set = "stop everything" took it back
+        insert = claude_steer.adopted(self)          # already in Claude Code: this turn is its own, nothing is written again
+        if insert is None:
+            await self._model_first()
+        if insert is None and not await self.menu_desk.wait_clear():
             self._hello_dropped()
             return
         if not await self._switch_idle():
@@ -4347,6 +4441,8 @@ class SharedClaudeAgent(Agent):
         if provenance.is_owner(source):
             self._model_old()                   # nothing else ran since the lock was free: still the model that answers
         shared_turn_origin.prepare(self, source)
+        if insert is not None:
+            text = insert.text
         self.pending_source = self.native_source = source
         self.pending_text = provenance.body(text, source)   # what the transcript / prompt will show
         # 0313-open: the exact envelope claude_send writes — the prompt hook may add its context for it (never a latch)
@@ -4354,8 +4450,11 @@ class SharedClaudeAgent(Agent):
         sender = provenance.delivery_source(self.cur_send, source)
         # Keep the job's original escaping and authority even when the sender is Host.
         wire_text = self.pending_text if sender != source else text
-        self._pending_envelope = provenance.envelope(addr, wire_text, sender) if isinstance(addr, str) else None
-        self.native_request = shared_turn_origin.mint(self, self.cur_send, self.pending_text)
+        self.native_request = shared_turn_origin.mint(self, self.cur_send, self.pending_text) if insert is None else insert.att
+        if insert is None:
+            claude_steer.stamp(self, self.native_request)
+        self._pending_envelope = (provenance.envelope(addr, wire_text, sender, getattr(self.native_request, "tag", ""))
+                                  if isinstance(addr, str) else None)
         if getattr(self.cur_send, "background_done_ids", None):
             self.cur_send.await_background_readback = True
         if not provenance.is_owner(source):
@@ -4365,22 +4464,27 @@ class SharedClaudeAgent(Agent):
             if isinstance(self.cur_send, HelloSend):
                 self._hello_at = time.time()
                 self._hello_pending = False
-            if isinstance(self.session, dict):
-                self.session["_agentj_transcript_attestation"] = self.native_request
-            try:
-                await self.deliver(lambda: asyncio.to_thread(claude_send, self.session, wire_text, sender))
-            finally:
+            if insert is None:
+                row = claude_steer.hand(self, wire_text, sender, since)
                 if isinstance(self.session, dict):
-                    self.session.pop("_agentj_transcript_attestation", None)
+                    self.session["_agentj_transcript_attestation"] = self.native_request
+                try:
+                    await self.deliver(lambda: asyncio.to_thread(claude_send, self.session, wire_text, sender))
+                finally:
+                    if isinstance(self.session, dict):
+                        self.session.pop("_agentj_transcript_attestation", None)
+                    claude_steer.written(self, row)
+            elif not await claude_steer.taken(self, insert):
+                return
             try:
-                await asyncio.wait_for(self.input_seen.wait(), CLAUDE_INPUT_WAIT)
+                await asyncio.wait_for(self._input_or_stop(), CLAUDE_INPUT_WAIT)
             except asyncio.TimeoutError:
                 from . import claude_inbound
                 # Display consumption keeps this Send alive through its native final;
                 # it never sets the strict input/owner-attestation latches.
                 accepted = (self.input_seen.is_set() or shared_turn_origin.display_received(self)
                             or await self._wait_busy_input(claude_inbound))
-                if not accepted:
+                if not accepted and not self._taken_back.is_set():
                     lang = self.cfg.get("language", "zh")
                     self.host.st.log("shared_input_unaccepted", agent="claude", waited=CLAUDE_INPUT_WAIT)
                     # Timeout is queue bookkeeping, not a native refusal. The existing
@@ -4392,6 +4496,8 @@ class SharedClaudeAgent(Agent):
                     # 0378: not taken by a native that is neither busy nor holding by the owner's setting = stuck
                     native_advisory.unaccepted(self, tid, self.native_busy() or claude_inbound.hold_reason(self.cfg.get("dir")))
                     return
+            if self._taken_back.is_set():
+                return                              # everything was stopped before Claude Code read it: refused there (claude_steer)
             native_advisory.recovered(self)
             unanswered.note(self.host, self.cur_send, (self.session or {}).get("sessionId"))
             await self._await_turn_end()
@@ -4424,6 +4530,14 @@ class SharedClaudeAgent(Agent):
             note = getattr(self.host, "turn_wait_note", None)
             if note:
                 note(None)
+
+    async def _input_or_stop(self):
+        waits = [asyncio.ensure_future(e.wait()) for e in (self.input_seen, self._taken_back)]
+        try:
+            await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for w in waits:
+                w.cancel()
 
     async def _idle_reply(self) -> bool:
 
@@ -4508,7 +4622,7 @@ class SharedClaudeAgent(Agent):
         self.host.turn_queued_note(True)
         deadline = asyncio.get_running_loop().time() + DESKTOP_IDLE_WAIT
         try:
-            while not (self.input_seen.is_set() or self.done.is_set() or getattr(self.native_request, "received", False)):
+            while not (self.input_seen.is_set() or self.done.is_set() or self._taken_back.is_set() or getattr(self.native_request, "received", False)):
                 left = deadline - asyncio.get_running_loop().time()
                 if left <= 0:
                     return False
@@ -4537,8 +4651,12 @@ class SharedClaudeAgent(Agent):
                        or getattr(send, "goal_plan_request", None)
                        for send in (getattr(self, "cur_send", None), nxt))):
             return
+        from . import claude_steer
+        if (claude_steer.on(self) or claude_steer.unread(self)) and claude_steer.own_page(self, nxt):
+            return                      # it goes in on its own (claude_steer), one page each
         if getattr(nxt, "sid", None) is None or self.halting or not self.session:
             return
+        since = getattr(self, "_switch_epoch", 0)
         self.q.get_nowait()
         if not await nxt.wait_ready() or nxt.state == "cancelled":
             return
@@ -4562,11 +4680,13 @@ class SharedClaudeAgent(Agent):
         self.pending_source, self.pending_text = source, provenance.body(text, source)
         self.native_source = source
         self.native_request = shared_turn_origin.mint(self, nxt, self.pending_text)
+        claude_steer.stamp(self, self.native_request)
         if self.native_request is not None and source == provenance.phone():
             self.phone_seen = False   # the preceding input's receipt cannot attest this newly merged Send
         if not provenance.is_owner(source):
             self._mark_untrusted("pending")
         self.host.turn_queued_note(True)
+        row = claude_steer.hand(self, text, source, since)
         if isinstance(self.session, dict):
             self.session["_agentj_transcript_attestation"] = self.native_request
         try:
@@ -4574,6 +4694,20 @@ class SharedClaudeAgent(Agent):
         finally:
             if isinstance(self.session, dict):
                 self.session.pop("_agentj_transcript_attestation", None)
+            claude_steer.written(self, row)
+
+    def _esc_sent(self):
+        self._stop_esc_at = time.monotonic()
+        self._stop_esc_turn = (self._stop_esc_at, getattr(self, "turn_gen", None), getattr(self, "cur_send", None))
+
+    def _new_turn_since_esc(self) -> bool:
+        """The next message opened its own turn after that Esc: this Stop is for that one. (Off with claude_steer: as before it.)"""
+        from . import claude_steer
+        if not claude_steer.on(self):
+            return False
+        at, gen, send = getattr(self, "_stop_esc_turn", (None, None, None))
+        return (at is not None and at == self._stop_esc_at and gen != getattr(self, "turn_gen", None)
+                and send is not getattr(self, "cur_send", None) and getattr(getattr(self, "native_request", None), "received", False) is True)
 
     async def halt(self, clear_queue=True, expected_target=None):
         from . import continuation
@@ -4600,6 +4734,8 @@ class SharedClaudeAgent(Agent):
                 item = self.q.get_nowait()
                 if getattr(self.host, "queue_dropped", None):
                     self.host.queue_dropped(item)
+            from . import claude_steer
+            claude_steer.cancel(self)            # what Claude Code holds and has not read is taken back too
         # Esc must never answer a native approval dialog — while one of ours is open for it. With none, in Agent J's own
         # background terminal, nobody else can: Stop is the owner's word, and Esc there cancels the tool and ends the turn.
         orphan = (self.state.status == "waiting" and native_advisory.owned(self)
@@ -4619,14 +4755,15 @@ class SharedClaudeAgent(Agent):
             return False
         if not (busy or orphan) or not self.session:
             return busy
-        if getattr(self, "_stop_esc_pending", False) or time.monotonic() - getattr(self, "_stop_esc_at", float("-inf")) < 2.0:
-            return busy
+        if getattr(self, "_stop_esc_pending", False) or (time.monotonic() - getattr(self, "_stop_esc_at", float("-inf")) < 2.0
+                                                         and not self._new_turn_since_esc()):
+            return busy                 # a second tap on the same turn: two Esc in a row open Claude Code's rewind menu
         if self.native and self.native.pid == self.session["pid"] and self.master is not None:
             os.write(self.master, b"\x1b")
             if orphan:
                 self.state.end_without_stop()      # a cancelled dialog sends no Stop hook
                 self.native_turn = False
-            self._stop_esc_at = time.monotonic()
+            self._esc_sent()
             self.done.set()
             return True
         # Relay's validated Herdr route, bound to an exact session id.
@@ -4637,7 +4774,7 @@ class SharedClaudeAgent(Agent):
         finally:
             self._stop_esc_pending = False
         if result == "sent":
-            self._stop_esc_at = time.monotonic()
+            self._esc_sent()
             self.done.set()
         elif result != "idle":
             self.cannot_halt(pick(getattr(self.host, "lang", "zh"),
@@ -4650,6 +4787,8 @@ class SharedClaudeAgent(Agent):
         from . import continuation
         continuation.process_gone(self)
         self._clear_texts()
+        from . import claude_steer
+        claude_steer.abandon(self)
         if self._ready_watch is not None:
             self._ready_watch.cancel()
             with contextlib.suppress(asyncio.CancelledError):

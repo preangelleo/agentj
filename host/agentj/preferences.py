@@ -4,7 +4,10 @@ before a CLI reports an applied change. No credentials in this layer. Local TTS 
 """
 from __future__ import annotations
 import argparse
+import contextlib
+import errno
 import fcntl
+import hashlib
 import json
 import math
 import os
@@ -422,22 +425,71 @@ def set_language(st, lang, at):
     Returns the transact() result, or None when nothing had to change."""
     if lang not in ('zh','en'):
         raise ConfigError('appearance.language','allowed: zh, en')
-    st.root.mkdir(parents=True,exist_ok=True,mode=0o700)
-    fd = os.open(st.root/'preferences.lock',os.O_RDWR|os.O_CREAT,0o600)
-    try:
-        fcntl.flock(fd,fcntl.LOCK_EX)
-        ensure(); raw,doc = read()
+    with write_lock(st) as held:
+        if held: ensure()
+        raw,doc = read()
         if get(validate(doc),'appearance.language') == lang:
             note_language(st,{'appearance':{'language':lang}},at)
             return None
-        result = transact(st, edit(raw,'appearance.language',lang))
-    finally:
-        os.close(fd)
+        result = transact(st, edit(raw,'appearance.language',lang), base=None if held else raw)
+    if not result.get('ok', True):      # nothing was written: the account's value is taken at the next report
+        return None
     note_language(st,{'appearance':{'language':lang}},at)
     return result
 
 
-def transact(st,newraw, *, _working_root_record=False, _isolation_key=False):
+LOCK_DENIED = (errno.EPERM, errno.EACCES, errno.EROFS)   # Seatbelt · file modes / Landlock · a read-only bind
+
+
+def digest(raw):
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def lock_refusal(why):
+    """What a command that may not open preferences.lock tells its caller: the step, the outcome, the next action."""
+    cause = {
+        'offline': ("主机没在运行，没法代为写入。请先在主机终端运行 agentj service start，再重试这条命令。",
+                    "The host is not running, so it cannot write for you. Run agentj service start in the host's terminal, then retry."),
+        'hidden': ("当前隔离环境也看不到主机的控制通道（control.sock）。请在主机终端运行这条命令。",
+                   "This isolated environment cannot see the host's control channel (control.sock) either. "
+                   "Run this command in the host's terminal."),
+        'blocked': ("沙箱也不让它连接主机的控制通道（control.sock）。请在主机终端运行这条命令。",
+                    "The sandbox also blocks the host's control channel (control.sock). Run this command in the host's terminal."),
+        'direct': ("这条命令需要直接写入主机状态，不能由主机代办。请在主机终端运行。",
+                   "This command writes host state directly and cannot go through the host. Run it in the host's terminal."),
+    }[why]
+    return ConfigError('/', '没有写入：当前命令无权打开配置锁 preferences.lock。' + cause[0]
+                       + ' / Nothing was written: this command may not open preferences.lock. ' + cause[1], code=3)
+
+
+@contextlib.contextmanager
+def write_lock(st, *, via_host=True, dry_run=False):
+    """Serialize one read-edit-write. Yields True with preferences.lock held. A harness sandbox may keep the state folder
+    read-only: then False, and transact(..., base=<the text read>) lets the running host lock, compare, validate and write.
+    via_host=False: the caller writes other host state too, so it is refused before anything changes.
+    dry_run: only reads and validates, so it neither takes the lock nor needs the host."""
+    if dry_run:
+        yield False
+        return
+    try:
+        st.root.mkdir(parents=True,exist_ok=True,mode=0o700)
+        fd = os.open(st.root/'preferences.lock',os.O_RDWR|os.O_CREAT,0o600)
+    except OSError as e:
+        if e.errno not in LOCK_DENIED: raise
+        if not via_host: raise lock_refusal('direct') from None
+        fd = None
+    if fd is None:
+        yield False
+        return
+    try:
+        fcntl.flock(fd,fcntl.LOCK_EX)
+        yield True
+    finally:
+        os.close(fd)
+
+
+def transact(st,newraw, *, base=None, _working_root_record=False, _isolation_key=False):
+    """base: the text this edit started from, when the caller could not take preferences.lock (write_lock gave False)."""
     # Consume even a rejected attempt; no string/JSON flag can mint this receipt.
     from .working_root import _consume_initial_setup
     from . import isolation
@@ -459,12 +511,13 @@ def transact(st,newraw, *, _working_root_record=False, _isolation_key=False):
     from .names import ctl_call, ServeBusy
     try:
         # 0311 (S-2): `config set agent.isolation <the value it has>` still asks for the running state
-        result=ctl_call(st,{'cmd':'config_apply','raw':newraw,**({'isolation':True} if _isolation_key else {})},10) if st.exists() else None
-    except ServeBusy:
+        result=ctl_call(st,{'cmd':'config_apply','raw':newraw,**({'isolation':True} if _isolation_key else {}),
+                            **({'base':digest(base)} if base is not None else {})},10) if st.exists() else None
+    except ServeBusy as busy:
+        if base is not None and str(busy) == 'PermissionError': raise lock_refusal('blocked') from None
         # Lost ACK is not a rollback. Query the running host, never overwrite a committed revision.
         try:result=ctl_call(st,{'cmd':'config_revision'},10)
         except ServeBusy:raise ConfigError('/','host acknowledgement unavailable; inspect config diff and doctor before retrying',code=3) from None
-        import hashlib
         wanted=hashlib.sha256(json.dumps(candidate,sort_keys=True).encode()).hexdigest()
         if not result or result.get('revision')!=wanted:
             raise ConfigError('/','host did not confirm candidate; configuration remains unchanged or pending; inspect doctor',code=3)
@@ -483,17 +536,14 @@ def transact(st,newraw, *, _working_root_record=False, _isolation_key=False):
             except ServeBusy as e:result['reloaded']=e.response()
             if (result['reloaded'] or {}).get('ok'):result['needs']=[n for n in result.get('needs',[]) if n!='reload']
         return result
+    if base is not None:
+        from . import fence
+        raise lock_refusal('hidden' if fence.inside() else 'offline')
     if result is None:
         from . import ctl_auth, uv_list
         current = effective(st)
         security = uv_list.config_keys(ctl_auth.security_changes(current, candidate))
-        # Initial root bookkeeping, called only by working_root.record. It
-        # cannot edit approval.* or reopen a host with pairing history.
-        bootstrap_root = (_working_root_record and set(security) == {'agent.working_root'}
-            and not get(current,'agent.working_root','') and not st.paired_ever()
-            and get(candidate,'agent.working_root','') in ((st.config().get('agent') or {}).get('dir'),
-                getattr(st,'_pending_agent_dir',None) or object()))   # set_agent_config records the root before it writes the entry
-        if security and not (bootstrap_root or initial_setup):
+        if security:
             raise ConfigError(security[0], 'security settings require a running host and fresh paired-device UV; no offline change was written', code=3)
     # The running host owns provider/channel dependencies in its service environment.
     # Only an offline write is validated against this CLI process's environment.
@@ -577,10 +627,8 @@ def command(args):
             from .config_migrations import run
             result=run(st,pending=a.pending or a.dry_run)
         else:
-            st.root.mkdir(parents=True,exist_ok=True,mode=0o700)
-            fd=os.open(st.root/'preferences.lock',os.O_RDWR|os.O_CREAT,0o600)
-            try:
-                fcntl.flock(fd,fcntl.LOCK_EX); raw,doc=read(); key=a.key
+            with write_lock(st, dry_run=a.dry_run) as held:
+                raw,doc=read(); key=a.key
                 if a.action in ('set','unset') or (a.action=='reset' and key in SCHEMA):
                     m=SCHEMA.get(key)
                     if not m: raise ConfigError(key,'unknown key; use agentj config keys')
@@ -615,22 +663,40 @@ def command(args):
                 else: newraw=raw
                 candidate=parse(newraw)
                 if key=='agent.shared_session_id' and a.action in ('set','unset') and not a.dry_run:
+                    if not held: raise lock_refusal('direct')   # the pins below are host state, written here
                     from . import shared_pin
                     shared_pin.forget_owner(st) if a.action=='set' else shared_pin.unpin(st)
                 from . import isolation
                 before = effective(st) if key == isolation.KEY else validate(doc)
                 after = isolation.proposed(candidate, before)
-                result={'ok':True,'applied':False,'verify':{'ok':True,'detail':'dry run'},'effective':after} if a.dry_run else transact(st,newraw,_isolation_key=key==isolation.KEY)
+                result={'ok':True,'applied':False,'verify':{'ok':True,'detail':'dry run'},'effective':after} if a.dry_run else transact(st,newraw,base=None if held else raw,_isolation_key=key==isolation.KEY)
                 if key in SCHEMA:
                     new = (result.get("isolation") or {}).get("target", get(after, key)) if key == isolation.KEY else get(after, key)
                     result.update(key=key,old=get(before,key),new=new,needs=result.get('needs',[]))
                 if key=='agent.session_mode' and result['old']!=result['new']:
                     from . import session_choice
                     result['notice']=session_choice.explain(result['new'],result['old'],get(validate(candidate),'appearance.language','zh'))
-            finally: os.close(fd)
         print(json.dumps(result,ensure_ascii=False)); return 0
     except ConfigError as e: print(json.dumps(e.result(),ensure_ascii=False)); return e.code
-    except (OSError,KeyError) as e: print(json.dumps({'ok':False,'error':type(e).__name__})); return 1
+    except (OSError,KeyError) as e:
+        print(json.dumps({'ok':False,'error':type(e).__name__,'detail':failure_detail(st,e)},ensure_ascii=False)); return 1
+
+
+def failure_detail(st, e):
+    """The step a config command stopped at and the next action; a file's name only, never the owner's folders."""
+    if isinstance(e, KeyError):
+        return "没有这个配置项。运行 agentj config keys 查看可用的配置项。 / Unknown key. Run agentj config keys to list them."
+    name = Path(os.fsdecode(e.filename)).name if isinstance(e.filename, (str, bytes, os.PathLike)) else ''
+    if isinstance(e, FileNotFoundError):
+        return (f"找不到文件 {name}。请核对路径后重试。 / File {name} was not found. Check the path, then retry.")
+    where_zh, where_en = f"（{name}）" if name else "", f" ({name})" if name else ""
+    if e.errno in LOCK_DENIED:
+        return (f"没有权限读写配置所需的文件{where_zh}，操作没有完成。请在主机终端运行这条命令。 / "
+                f"No permission for a file the configuration needs{where_en}; the command did not finish. "
+                "Run it in the host's terminal.")
+    return (f"读写配置所需的文件时出错{where_zh}，操作没有完成。请检查磁盘空间和文件权限后重试。 / "
+            f"A file the configuration needs could not be read or written{where_en}; the command did not finish. "
+            "Check free disk space and file permissions, then retry.")
 
 
 def account_is_newer(st, account, effective_doc=None):

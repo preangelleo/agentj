@@ -696,7 +696,7 @@ class UndoOnlyNarrows(unittest.TestCase):
 
 
 class RootException(unittest.TestCase):
-    """Round 2: the working-root bootstrap exception (preferences.transact) asks State.paired_ever() too."""
+    """1223: the work root is an ordinary setting, so a stopped host takes it whatever its pairing history says."""
     def setUp(self):
         t = tempfile.TemporaryDirectory(prefix="u0372-root-", dir=TEST_TMP)
         self.addCleanup(t.cleanup)
@@ -710,18 +710,21 @@ class RootException(unittest.TestCase):
         self.work = self.d / "work"
         self.work.mkdir()
 
-    def test_paired_host_with_an_unreadable_revocation_journal_takes_no_offline_root(self):
+    def test_paired_host_with_an_unreadable_revocation_journal_takes_the_root_and_nothing_else(self):
         self.st.add_device(os.urandom(32), "phone")
-        for damage in (b"{not json", b" " * 130000):
+        for n, damage in enumerate((b"{not json", b" " * 130000)):
             (self.st.root / "credential_revocations.json").write_bytes(damage)
             st = State(self.d / "state")
             self.assertEqual(st.devices(), {})
-            before = st.config_path.read_bytes()
-            with self.assertRaises(preferences.ConfigError):
-                st.set_agent_config("claude", str(self.work))
-            self.assertEqual(st.config_path.read_bytes(), before)
-            self.assertFalse(preferences.get(preferences.effective(st), "agent.working_root", ""))
+            work = self.d / f"work{n}"
+            work.mkdir()
+            st.set_agent_config("claude", str(work))
+            self.assertEqual(preferences.get(preferences.effective(st), "agent.working_root"), os.path.realpath(work))
             self.assertTrue(st.paired_ever())
+            raw = preferences.read()[0]
+            with self.assertRaises(preferences.ConfigError):
+                preferences.transact(st, preferences.edit(raw, "agent.allow_docker", True))
+            self.assertEqual(preferences.read()[0], raw)
 
     def test_never_paired_host_still_takes_its_first_folder(self):
         self.assertFalse(self.st.paired_ever())

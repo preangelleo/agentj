@@ -22,9 +22,12 @@ import { isReady, sendApp } from './session.js';
 import { lang } from './t.js';
 import { longPress } from './longpress.js';
 import { orderCard, orderedBusy, orderId } from './order-cards.js';
+import { renderComponent } from './components.js';
+import { sanitize as sanitizeMedia } from './mediawire.js';
 let orderMain = null, orderStopped = () => false;
 import { SVG } from './icons.js';   // 0.26.9 #430: the @ glyph
 import { sanitizeToday, todayText, useShort, useOf as useOfDetail } from './use.js';   // P204 (§29): today's spend on the load card, a run's on its robot
+import { asset } from './release.js';
 
 export const MAX_DOTS = 6;
 // Legacy viewport/cap limit retained for consumers of rowLimit()/limit(). #557's
@@ -47,7 +50,7 @@ export const LABEL_MAX = 120;                 // P154: the host sends the whole 
 // P154 追加 10: the robot sheets — 13 frames (12 dance steps + the bow) across, one row per colour 0..8.
 export const ROBOT_FRAMES = 12, ROBOT_BOW = 12, ROBOT_STEP_MS = 200;    // 2.4 s a dance, the old breath
 export const ROBOT_BYE_MS = 1000, ROBOT_CLOSE_MS = 280;
-const SHEETS = { 18: 'assets/robots-18.png', 24: 'assets/robots-12.png' };
+const SHEETS = { 18: asset('assets/robots-18.png'), 24: asset('assets/robots-12.png') };
 const COLORS = 9;
 export const ROBOT_N = ROBOTS.length;            // the factory library; a theme's own robots: robotN()
 const robotN = () => busyLook().n || ROBOT_N;
@@ -55,6 +58,8 @@ const sheet = (h) => (busyLook().sheets || SHEETS)[h];
 const dotsMode = () => busyLook().style === 'dots';
 const settle = (el) => settleRobots(el, !!busyLook().sheets);   // P302: a theme's own robots keep their colours
 let tasks = [];
+let past = [];                // vr-cloud-progress-card-1223: ended jobs with a progress card (the computer keeps ≤ 10, 24 h)
+let openFile = null;          // media.js openFile (injected by app.js)
 let liveProcesses = null;
 let taskCount = null;
 let unknownCount = null;
@@ -70,6 +75,65 @@ let one = null;               // the key of the task whose card is open, or null
 let oneData = null, oneTimer = 0, oneSeq = 0;
 const $ = (id) => document.getElementById(id);
 
+const STEP = ['pending', 'active', 'done', 'waiting', 'failed', 'unknown'];
+/** §22.2 a job's progress card → bounded plain data; null when absent / garbage (the row then looks as it always did). */
+export function sanitizeCard(c) {
+  const str = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, n) : '');
+  if (!c || typeof c !== 'object' || !str(c.task, 64) || !Array.isArray(c.steps) || !STEP.includes(c.state)) return null;
+  const steps = c.steps.slice(0, 12).filter((s) => s && STEP.includes(s.status) && str(s.label, 120)).map((s) => ({
+    label: str(s.label, 120), status: s.status, note: str(s.note, 120), old: s.old === true,
+    file: s.file && str(s.file.name, 128) ? { name: str(s.file.name, 128), item: sanitizeMedia({ media: [s.file.item] }).media[0] || null } : null,
+  }));
+  if (!steps.length) return null;
+  return { task: str(c.task, 64), at: Number.isInteger(c.at) && c.at > 0 ? c.at : 0, state: c.state, over: c.over === true, steps,
+    quiet: Number.isInteger(c.quiet) && c.quiet > 0 && c.quiet <= 1440 ? c.quiet : 0 };
+}
+/** What this phone can still vouch for: with the computer out of reach, a step that is not finished is unconfirmed. */
+function seen(c) {
+  if (c.over || document.body.dataset.conn !== 'off') return c;
+  return { ...c, state: 'unknown', quiet: 0, steps: c.steps.map((s) => (s.status === 'done' || s.status === 'failed' ? s : { ...s, status: 'unknown', old: true })) };
+}
+const stepWord = (s) => t(s === 'unknown' ? 'busy.card.unknown' : 'components.' + s);
+const stepNote = (s) => (s.note && s.old ? t('busy.card.last', { x: s.note }) : s.note);
+const hm = (ms) => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+/** The row's few words: the step it is at. 「剪辑 12 / 30 段」 · 「剪辑 等你」 · 「已完成」. */
+export function cardLine(card) {
+  const c = seen(card);
+  if (c.state === 'done') return stepWord('done');
+  const s = c.steps.find((x) => x.status === c.state) || c.steps.filter((x) => x.status !== 'pending').at(-1);
+  const words = s ? s.label + ' ' + (s.status === 'active' && s.note ? s.note : stepWord(s.status)) : stepWord(c.over ? c.state : 'pending');
+  return words + (c.quiet ? ' · ' + t('busy.card.quiet', { n: c.quiet }) : '');
+}
+/** The card itself: the reply's step component, plus what only a job has — unconfirmed, the time, a finished file. */
+function drawCard(x) {
+  const c = seen(x.card), own = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; n.textContent = text; n.setAttribute('data-aj-owner', 'aj-inline-component'); return n; };
+  const box = renderComponent({ component: 'steps', title: what(x) || who(x), items: c.steps.map((s) => ({
+    label: s.label, status: s.status === 'unknown' ? 'pending' : s.status, note: stepNote(s) })) }, document);
+  box.dataset.task = c.task;
+  c.steps.forEach((s, i) => {
+    const li = box.querySelectorAll('.rc-step')[i];
+    if (s.status === 'unknown') { li.dataset.status = 'unknown'; li.querySelector('small').textContent = stepWord('unknown'); }
+    if (!s.file) return;
+    const line = own('div', 'rc-step-note', s.file.item ? '' : s.file.name);
+    if (s.file.item) {
+      const a = own('a', '', s.file.name); a.href = '#';
+      a.addEventListener('click', async (e) => {
+        e.preventDefault(); e.stopPropagation();
+        if (!openFile || a.getAttribute('aria-busy')) return;
+        a.setAttribute('aria-busy', 'true'); a.textContent = s.file.name + ' · ' + t('media.loading');
+        await openFile(s.file.item, () => { const on = a.isConnected && !$('busyDlg').hidden; if (on) close(); return on; });
+        a.removeAttribute('aria-busy'); a.textContent = s.file.name;
+      });
+      line.append(a);
+    }
+    li.append(line);
+  });
+  const said = (c.state === 'failed' || c.state === 'unknown') && !c.steps.some((s) => s.status === c.state);
+  const notes = [said ? stepWord(c.state) : '', c.quiet ? t('busy.card.quiet', { n: c.quiet }) : '', c.at ? t('busy.card.at', { t: hm(c.at) }) : ''].filter(Boolean);
+  if (notes.length) box.querySelector('h3').append(' ', own('small', '', notes.join(' · ')));
+  return box;
+}
+
 /** The wire message → the list (bounded, plain strings, a valid colour each; garbage is dropped). */
 export function sanitize(m) {
   const list = Array.isArray(m && m.tasks) ? m.tasks : [];
@@ -77,7 +141,9 @@ export function sanitize(m) {
   for (const x of list.slice(0, 32)) {
     if (!x || typeof x !== 'object') continue;
     const str = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, n) : '');
+    const card = sanitizeCard(x.card);
     out.push({
+      ...(card ? { card } : {}),
       id: str(x.id, 64), who: str(x.who, 24) || null, kind: x.kind === 'ceo' ? 'ceo' : 'temp', label: str(x.label, LABEL_MAX),
       robot: Number.isInteger(x.robot)&&x.robot>=0&&x.robot<16?x.robot:null,
       detected: x.detected && typeof x.detected === 'object' ? Object.fromEntries(['harness','model','effort','account','subscription'].map(k=>[k,str(x.detected[k],100)])) : null,
@@ -160,7 +226,7 @@ function atButton(x) {
     const path = document.createElementNS(NS, 'path'); path.setAttribute('d', d); svg.append(path);
   }
   b.append(svg);
-  b.addEventListener('click', (e) => { e.stopPropagation();const id=e.currentTarget.dataset.taskId;const rows=tasks.filter(t=>t.id===id&&t.who===x.who&&t.label===x.label);if(rows.length===1)mentionTask(rows[0]); });
+  b.addEventListener('click', (e) => { e.stopPropagation();const id=e.currentTarget.dataset.taskId;const rows=[...tasks,...past].filter(t=>t.id===id&&t.who===x.who&&t.label===x.label);if(rows.length===1)mentionTask(rows[0]); });
   b.addEventListener('keydown', (e) => e.stopPropagation());   // Enter / Space press this button, not the row under it
   return b;
 }
@@ -212,7 +278,9 @@ function dot(x, k, cls) {
   i.style.animationDelay = (-k * 0.8) + 's';      // a gentle wave, not a synchronised blink
   return i;
 }
-const keyed = (list) => assign(list.map((x, k) => ({ ...x, key: x.id || `${x.who || ''}|${x.label}|${k}` })));
+const keyOf = (x, k) => x.card?.task || x.id || `${x.who || ''}|${x.label}|${k}`;   // a job done again keeps its card, so its key
+const keyed = (list) => assign(list.map((x, k) => ({ ...x, key: keyOf(x, k) })));
+const everyone = () => keyed([...tasks, ...past]);      // running first; robots are given out over both
 /** The header row: keep the robots that are still working (they keep dancing), pop in the new ones, bow the finished ones
     out (then their slot closes). Reduced motion: no pop, no bow — a finished robot just goes. */
 function fillRow(box, now, h) {     // `now`: already keyed + assigned (over the whole list, so a hidden one keeps its robot)
@@ -222,10 +290,10 @@ function fillRow(box, now, h) {     // `now`: already keyed + assigned (over the
   let prev = null;
   now.forEach((x, k) => {
     let i = have.get(x.key);
-    if (!i || i.dataset.r !== String(x.r)) {
+    if (!i || i.dataset.r !== String(x.r) || i.classList.contains('still') !== !!x.over) {
       if (i) i.remove();
-      i = robot(x, k, h);
-      if (!still() && heard) popIn(i);
+      i = robot(x, k, h, !x.over);
+      if (!still() && heard && !x.over) popIn(i);
     }
     const at = prev ? prev.nextElementSibling : box.firstElementChild;
     if (at !== i) box.insertBefore(i, at);
@@ -248,7 +316,7 @@ export function sweep(box = $('busyDots')) {
   for (const i of box.querySelectorAll('i.rb.in')) i.classList.remove('in');
   const now = Date.now();
   for (const i of box.querySelectorAll('i.rb.bye')) if (now - (+i.dataset.bye || now) > ROBOT_BYE_MS + ROBOT_CLOSE_MS + 500) i.remove();
-  if (!box.querySelector('i.rb') && !tasks.length) box.hidden = true;
+  if (!box.querySelector('i.rb') && !some()) box.hidden = true;
 }
 function leave(i, box) {
   if (still()) { i.remove(); return; }
@@ -256,12 +324,13 @@ function leave(i, box) {
   i.style.backgroundPositionX = -ROBOT_BOW * (i.classList.contains('rb24') ? 24 : 18) + 'px';   // the bow frame
   setTimeout(() => {
     i.classList.add('gone');
-    setTimeout(() => { i.remove(); if (!box.querySelector('i.rb') && !tasks.length) box.hidden = true; }, ROBOT_CLOSE_MS);
+    setTimeout(() => { i.remove(); if (!box.querySelector('i.rb') && !some()) box.hidden = true; }, ROBOT_CLOSE_MS);
   }, ROBOT_BYE_MS);
 }
 
 // Current hosts own all counts. Pre-P508 hosts supplied only running rows.
 const runningCount = () => taskCount ?? tasks.length;
+const some = () => tasks.length + past.length;
 export const currentCounts = () => ({task_count: runningCount(), unknown_count: unknownCount, live_process_count: liveProcesses});
 const wide = () => typeof matchMedia === 'function' && !matchMedia('(max-width: 600px)').matches;
 export const limit = () => rowLimit(cap, wide());
@@ -269,7 +338,9 @@ function paintDots() {
   const b = $('busyDots');
   if (!b) return;
   b.classList.toggle('dots', dotsMode());
-  b.hidden = !tasks.length && !b.querySelector('i.rb');
+  // Nothing runs, but an ended job is still kept: one robot at rest is the way in.
+  const row = everyone().slice(0, tasks.length || 1);
+  b.hidden = !some() && !b.querySelector('i.rb');
   // #557: the name/time have already claimed their flex space. Measure this remainder,
   // including the actual +K font width, rather than guessing from the viewport.
   const style = getComputedStyle(b), gap = parseFloat(style.columnGap) || 0;
@@ -283,31 +354,31 @@ function paintDots() {
   b.append(figure);
   const unit = figure.getBoundingClientRect().width;
   figure.remove();
-  const count = tasks.length;
+  const count = row.length;
   let n = count;
   for (; n >= 0; n--) {
-    const extra = tasks.length - n;
+    const extra = count - n;
     probe.textContent = extra ? '+' + extra : '';
     const needed = n * unit + Math.max(0, n - 1) * gap + (extra ? probe.getBoundingClientRect().width + (n ? gap : 0) : 0);
     if (needed <= width) break;
   }
   probe.remove();
-  const shown = keyed(tasks).slice(0, Math.max(0, n));
+  const shown = row.slice(0, Math.max(0, n));
   b.classList.toggle('dots', dotsMode());
-  if (dotsMode()) b.replaceChildren(...shown.map((x, k) => dot(x, k)));
+  if (dotsMode()) b.replaceChildren(...shown.map((x, k) => dot(x, k, x.over ? 'still' : '')));
   else {
     for (const d of b.querySelectorAll('i.bd')) d.remove();
     fillRow(b, shown, 18);
     // A hidden/finished robot may bow only when its slot fits. Resizing must free
     // obsolete slots immediately; otherwise the bow itself could cover the time.
     const activeWidth = shown.length * unit + Math.max(0, shown.length - 1) * gap;
-    if (shown.length < tasks.length || b.scrollWidth > b.parentElement.clientWidth || activeWidth >= width)
+    if (shown.length < count || b.scrollWidth > b.parentElement.clientWidth || activeWidth >= width)
       for (const i of b.querySelectorAll('i.bye')) i.remove();
     settle(b);
   }
-  b.hidden = !tasks.length && !b.querySelector('i.rb');
-  if (shown.length < tasks.length) { const more = document.createElement('b'); more.textContent = '+' + (tasks.length - shown.length); b.append(more); }
-  const label = t('busy.aria', { n: runningCount() });
+  b.hidden = !some() && !b.querySelector('i.rb');
+  if (shown.length < count) { const more = document.createElement('b'); more.textContent = '+' + (count - shown.length); b.append(more); }
+  const label = !tasks.length && past.length ? t('busy.card.aria', { n: past.length }) : t('busy.aria', { n: runningCount() });
   b.setAttribute('aria-label', label); b.title = label;
   b.dataset.n = String(runningCount());
 }
@@ -315,20 +386,22 @@ function paintDots() {
 function paintDialog() {
   const d = $('busyDlg');
   if (!d || d.hidden) return;
-  if (!tasks.length && !one) { close(); return; }
-  $('busyTitle').textContent = runningCount() === 1 ? t('busy.title1') : t('busy.title', { n: runningCount() });
-  $('busySub').textContent = t('busy.sub', { a: agentName() }) + (liveProcesses === null ? '' : ' · '+t('p508.processes',{n:liveProcesses}));
-  const big = keyed(tasks).slice(0, MAX_WIDE);
-  const fig = (x, k, cls) => (dotsMode() ? dot(x, k, cls) : robot(x, k, 24));
+  if (!some() && !one) { close(); return; }
+  const kept = !tasks.length && past.length;
+  $('busyTitle').textContent = kept ? t('busy.card.idle') : runningCount() === 1 ? t('busy.title1') : t('busy.title', { n: runningCount() });
+  $('busySub').textContent = kept ? t('busy.card.kept') : t('busy.sub', { a: agentName() }) + (liveProcesses === null ? '' : ' · '+t('p508.processes',{n:liveProcesses}));
+  const all = everyone(), big = all.slice(0, Math.min(tasks.length || 1, MAX_WIDE));
+  const fig = (x, k, cls = '') => (dotsMode() ? dot(x, k, x.over ? cls + ' still' : cls) : robot(x, k, 24, !x.over));
   $('busyBig').replaceChildren(...big.map((x, k) => fig(x, k)));
-  $('busyList').replaceChildren(...orderedBusy(keyed(tasks)).map((x, k) => {
+  $('busyList').replaceChildren(...[...orderedBusy(all.slice(0, tasks.length)), ...all.slice(tasks.length)].map((x, k) => {
     const li = document.createElement('li');li.dataset.taskId=x.id||'';
     const oid = orderId(x); if (oid) li.dataset.order = oid;
     const b = document.createElement('b'); b.textContent = who(x);
     const s = document.createElement('span'); s.textContent = what(x); s.title = what(x);
     const identity = document.createElement('div'); identity.className = 'busy-identity';
     const summary = document.createElement('small'); summary.setAttribute('data-aj-owner','aj-busy');
-    summary.textContent = [identityText(x), x.since ? t(x.status === 'queued' ? 'p0318.busy.queuedFor' : 'p515.running', {d: dur(nowS()-x.since)}) : '', x.progress].filter(Boolean).join(' · ');
+    if (x.over) summary.textContent = cardLine(x.card) + (x.card.at ? ' · ' + t('busy.card.at', { t: hm(x.card.at) }) : '');
+    else summary.textContent = [x.card ? cardLine(x.card) : '', identityText(x), x.since ? t(x.status === 'queued' ? 'p0318.busy.queuedFor' : 'p515.running', {d: dur(nowS()-x.since)}) : '', x.progress].filter(Boolean).join(' · ');
     identity.append(summary);
     if (x.conflict && x.reported && (x.reported.harness || x.reported.model)) {
       const claim = document.createElement('small'); claim.setAttribute('data-aj-owner','aj-busy'); claim.className = 'error';
@@ -346,7 +419,7 @@ function paintDialog() {
   }));
   paintWorkflow();
   paintOne();
-  d.querySelector('.sq').dataset.n = String(Math.min(tasks.length, 9));
+  d.querySelector('.sq').dataset.n = String(Math.min(some(), 9));
   d.querySelector('.sq').dataset.big = String(big.length);
   settle(d);
 }
@@ -382,7 +455,7 @@ function vendorMark(value, isModel=false) {
   const vendor=v.includes('deepseek')?'deepseek':!isModel&&v==='opencode'?'opencode':null;
   if(vendor){const img=document.createElement('img');img.alt=vendor==='deepseek'?'DeepSeek':'OpenCode';
     // The working dialog always uses the dark Noir surface, in both page themes.
-    img.src='assets/vendors/'+(vendor==='deepseek'?'deepseek.svg':'opencode-dark.svg');
+    img.src=asset('assets/vendors/'+(vendor==='deepseek'?'deepseek.svg':'opencode-dark.svg'));
     const fallback=document.createElement('span');fallback.className='busy-vendor-fallback';fallback.textContent=img.alt;
     wrap.append(img,fallback);paletteVendor(img.src).then(svg=>{wrap.append(svg);wrap.dataset.palette='ready';}).catch(e=>{wrap.dataset.palette='error';wrap.dataset.paletteError=e.name+': '+e.message;});}
   else if(isModel){wrap.textContent=v.includes('claude')?'Anthropic':v.includes('gemini')?'Google':/gpt|o[134]-/.test(v)?'OpenAI':'';}
@@ -428,7 +501,7 @@ function paintWorkflow() {
   $('busyList').hidden = view !== 'tasks'; $('busyWorkflow').hidden = view !== 'workflow';
   const box = $('busyWorkflow'); box.replaceChildren();
   const groups = new Map();
-  for (const x of keyed(tasks)) {
+  for (const x of everyone().slice(0, tasks.length)) {
     const key = x.workflow || '';
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(x);
@@ -485,14 +558,24 @@ function paintOne() {
   sq.dataset.view = 'one';
   if ($('busyWorkflow')) $('busyWorkflow').hidden = true;
   box.hidden = false; $('busyBack').hidden = false;
-  const all = keyed(tasks);
+  const all = everyone();
   const k = all.findIndex((x) => x.key === one);
   const x = k >= 0 ? all[k] : null;
   const info = oneData && oneData.key === one ? oneData.d : null;
   const kids = [];
   if (x) {
-    $('busyBig').replaceChildren(robot(x, k, 24));     // its robot above the name, like the list's big row (P154 24 px)
+    $('busyBig').replaceChildren(robot(x, k, 24, !x.over));     // its robot above the name, like the list's big row (P154 24 px)
     $('busyTitle').textContent = who(x);
+  }
+  if (x?.card) {
+    // The card says it all; the same drawing stays in place while nothing changed (a tap or the focus on its link survives a poll).
+    if (info?.order && orderMain) kids.push(orderCard(info.order, { t, toMain: orderMain, input: async label => window.prompt(label), stopped: orderStopped() }));
+    const key = JSON.stringify([seen(x.card), what(x) || who(x), lang()]);
+    const had = box.querySelector('.reply-component[data-task]');
+    const card = had?._key === key ? had : drawCard(x);
+    card._key = key; kids.push(card);
+    if (card === had && !info?.order) { settle($('busyDlg')); return; }
+  } else if (x) {
     const w = document.createElement('div'); w.className = 'bo-what'; w.textContent = what(x); kids.push(w);
     const provenance = document.createElement('div'); provenance.className='busy-provenance'; provenance.textContent=identityText(x); if(provenance.textContent) kids.push(provenance);
     const since = (info && info.since) || x.since;
@@ -524,7 +607,7 @@ function paintOne() {
 async function askOne() {
   clearTimeout(oneTimer);
   const key = one, seq = ++oneSeq;
-  const x = key && tasks.find((v) => v.id === key);
+  const x = key && tasks.find((v, k) => keyOf(v, k) === key && v.id);
   if (!x || !fetchDetail) { if (key && !fetchDetail) { oneData = 'old'; paintOne(); } return; }
   let r = null;
   try { r = await fetchDetail(x.id); } catch { r = null; }
@@ -544,13 +627,13 @@ export function openOne(key) {
 /** 返回: back to the list (or closed, when nothing runs any more). */
 export function backToList() {
   one = null; oneData = null; oneSeq++; clearTimeout(oneTimer);
-  if (!tasks.length) { close(); return; }
+  if (!some()) { close(); return; }
   paintOne(); paintDialog();
   $('busyClose').focus({ preventScroll: true });
 }
 
 export function open() {
-  if (!tasks.length) return;
+  if (!some()) return;
   closeLoad();
   view = 'tasks';
   $('busyDlg').hidden = false;
@@ -695,7 +778,10 @@ export function sanitizeCap(m) {
 }
 
 /** `{"t":"busy","tasks":[…],"by":…,"load"?:0..1,"cap"?:n}` from the computer. */
-export function setBusy(m) { taskCount = Number.isInteger(m?.task_count)&&m.task_count>=0?m.task_count:null; unknownCount = Number.isInteger(m?.unknown_count)&&m.unknown_count>=0?m.unknown_count:null; liveProcesses = Number.isInteger(m?.live_process_count)&&m.live_process_count>=0?m.live_process_count:null; tasks = sanitize(m); load = sanitizeLoad(m); cap = sanitizeCap(m); paintDots(); heard = true; paintDialog(); paintLoad(); if ($('loadDlg') && !$('loadDlg').hidden) paintLoadNow(); }
+export function setBusy(m) { taskCount = Number.isInteger(m?.task_count)&&m.task_count>=0?m.task_count:null; unknownCount = Number.isInteger(m?.unknown_count)&&m.unknown_count>=0?m.unknown_count:null; liveProcesses = Number.isInteger(m?.live_process_count)&&m.live_process_count>=0?m.live_process_count:null; tasks = sanitize(m);
+  const on = new Set(tasks.map(keyOf));
+  past = sanitize({ tasks: m?.ended }).filter((x) => x.card && !on.has(x.card.task)).slice(0, 10).map((x) => ({ ...x, over: true }));
+  load = sanitizeLoad(m); cap = sanitizeCap(m); paintDots(); heard = true; paintDialog(); paintLoad(); if ($('loadDlg') && !$('loadDlg').hidden) paintLoadNow(); }
 export const current = () => tasks.slice();
 
 export function init(fns = {}) {
@@ -704,6 +790,9 @@ export function init(fns = {}) {
   if (fns.name) agentName = fns.name;
   if (typeof fns.detail === 'function') fetchDetail = fns.detail;
   if (typeof fns.mention === 'function') mentionHook = fns.mention;
+  if (typeof fns.file === 'function') openFile = fns.file;
+  // The computer went out of reach or came back: an open card says so at once.
+  new MutationObserver(paintDialog).observe(document.body, { attributes: true, attributeFilter: ['data-conn'] });
   if ($('busyBack')) $('busyBack').addEventListener('click', (e) => { e.stopPropagation(); backToList(); });
   const trigger = $('busyDots');
   const inside = (e) => trigger.contains(document.elementFromPoint(e.clientX, e.clientY));

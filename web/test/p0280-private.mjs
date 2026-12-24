@@ -29,8 +29,8 @@ try{for(const width of [390,1440])for(const theme of ['light','dark'])for(const 
   const unsupported=await evaluate(p,`document.querySelector('[data-private-file]').textContent`);assert.match(unsupported,lang==='zh'?/不支持流式保存/:/cannot stream/);assert.equal(requests.length,0);
   writeFileSync(out+`${width}-${theme}-${lang}-unsupported.png`,await shoot(p));
   await p.send('Page.addScriptToEvaluateOnNewDocument',{source:`window.__sink={bytes:0,closed:0};window.showSaveFilePicker=async()=>({createWritable:async()=>({write:async bytes=>{window.__sink.bytes+=bytes.length},close:async()=>window.__sink.closed++,abort:async()=>{}})})`});
-  await navigate(p,web.url+'?lang='+lang);await waitState(p,'ready');await waitFor(p,`document.querySelector('[data-private-file] a,[data-private-file] button:last-child')?.textContent===${JSON.stringify(lang==='zh'?'私有下载':'Private download')}`);
-  await evaluate(p,`document.querySelector('[data-private-file]').lastElementChild.click()`);await waitFor(p,`window.__sink.closed===1`);
+  await navigate(p,web.url+'?lang='+lang);await waitState(p,'ready');await waitFor(p,`document.querySelector('[data-private-file] .mact.dl:not([hidden])')?.getAttribute('aria-label')===${JSON.stringify(lang==='zh'?'私有下载':'Private download')}`);
+  await evaluate(p,`document.querySelector('[data-private-file] .mact.dl').click()`);await waitFor(p,`window.__sink.closed===1`);
   assert.equal(await evaluate(p,`window.__sink.bytes`),data.length);assert.equal(requests.filter(x=>!x.request.info).length,2);for(const m of requests)assert.ok(m.sig&&m.n&&m.ts,'real client signs every request');
   writeFileSync(out+`${width}-${theme}-${lang}-saved.png`,await shoot(p));
   await evaluate(p,`location.hash='file=${card.id}'`);await waitFor(p,`!!document.getElementById('private-file-locator')&&!document.getElementById('private-file-locator').hidden`);await sleep(150);

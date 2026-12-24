@@ -123,7 +123,7 @@ def _safe_parent(root: Path, rel: str) -> Path:
         if cur.is_symlink():
             raise WizardError(f"refused: {cur.relative_to(root)} is a symlink")
         if not cur.exists():
-            cur.mkdir()
+            cur.mkdir(0o755)        # explicit: under umask 002 a skill folder would be group-writable and could not be recorded
         elif not cur.is_dir():
             raise WizardError(f"refused: {cur.relative_to(root)} is not a folder")
     return cur
@@ -176,7 +176,7 @@ def _locked(root: Path):
     st = root / STATE_REL
     if st.is_symlink():
         raise WizardError(f"refused: {STATE_REL} is a symlink")
-    st.mkdir(exist_ok=True)
+    st.mkdir(0o755, exist_ok=True)
     fd = os.open(root / LOCK_REL, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)

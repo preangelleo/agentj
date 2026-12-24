@@ -17,7 +17,11 @@ const OLD={
 const MIX={current:[],'old-css':['app.css'],'old-js':['js/relay.js'],'old-both':['app.css','js/relay.js']};
 const sample=`document.querySelector('#words').className='words';document.querySelector('#words').textContent='Same short reply';document.querySelector('.omtxt').textContent='Same input';`;
 const sizes=`({fz:getComputedStyle(document.documentElement).getPropertyValue('--fz'),rs:document.documentElement.style.getPropertyValue('--rs'),input:parseFloat(getComputedStyle(document.querySelector('.omtxt')).fontSize),reply:parseFloat(getComputedStyle(document.querySelector('#words')).fontSize)})`;
-test('#538c saved scales own desktop/TV thresholds, including mixed old CSS and JS', {timeout:120000},async()=>{
+// The page registers its service worker at boot, and the worker claims the page at once. Import modules only after this page's own
+// worker (each seat path has one) is active and in control, so that the takeover cannot fall into the middle of an import.
+const taken=`(async()=>{const r=await navigator.serviceWorker.getRegistration();return !!r&&r.scope===new URL('./',location.href).href&&!r.installing&&!r.waiting&&r.active?.state==='activated'&&navigator.serviceWorker.controller===r.active;})()`;
+const open=async(page,url)=>{await navigate(page,url);await waitFor(page,taken,20000);};
+test('#538c saved scales own desktop/TV thresholds, including mixed old CSS and JS', {timeout:60000},async()=>{
  const b=await launch();const dir=mkdtempSync(join(tmpdir(),'aj-538c-'));
  try{
   for(const mix of Object.keys(MIX)){
@@ -28,7 +32,7 @@ test('#538c saved scales own desktop/TV thresholds, including mixed old CSS and 
     const p=await newPage(b,1680,960,'dark',{allow:[s.url]});
     try{
      await p.send('Page.addScriptToEvaluateOnNewDocument',{source:`localStorage.setItem('aj.pageFz','${pageFz}');localStorage.setItem('aj.fontScale','1.25');`});
-     await navigate(p,s.url);
+     await open(p,s.url);
      // Call the same production initializer as app.js; this isolates typography from pairing readiness.
      await evaluate(p,`(async()=>{${sample} (await import('./js/tvremote.js')).initRemote({});})()`);
      for(const width of [1680,1599,1800,1440]){
@@ -50,7 +54,7 @@ test('#538c message scale applies equally; seat inheritance happens once and tab
   p=await newPage(b,1440,960,'light',{allow:[s.url]});
   await navigate(p,s.url);
   await evaluate(p,`localStorage.setItem('aj.fontScale','1.4');localStorage.setItem('aj.pageFz','l');`);
-  await navigate(p,s.url+'abcdefgh/');
+  await open(p,s.url+'abcdefgh/');
   assert.deepEqual(await evaluate(p,`[localStorage.getItem('aj.fontScale'),localStorage.getItem('aj.pageFz')]`),['1.4','l']);
   await evaluate(p,`(async()=>{${sample} (await import('./js/settings.js')).setFontStep(2);})()`);
   const base=await evaluate(p,sizes);
@@ -59,7 +63,7 @@ test('#538c message scale applies equally; seat inheritance happens once and tab
   assert.ok(Math.abs(large.input/base.input-1.25)<.0001);assert.ok(Math.abs(large.reply/base.reply-1.25)<.0001);
   const {targetId}=await b.browser.send('Target.createTarget',{url:'about:blank',browserContextId:p.ctx});
   q=cdp(`ws://127.0.0.1:${b.port}/devtools/page/${targetId}`);await q.ready;await q.send('Page.enable');await q.send('Runtime.enable');
-  await navigate(q,s.url+'abcdefgh/');
+  await open(q,s.url+'abcdefgh/');
   await evaluate(q,`(async()=>{(await import('./js/settings.js')).setFontStep(1);})()`);
   await waitFor(p,`document.documentElement.style.getPropertyValue('--rs')==='0.9'`);
   await evaluate(p,`(async()=>{const m=await import('./js/settings.js');m.setFontStep(m.FONT_STEPS.indexOf(m.fontScale())+1);})()`);

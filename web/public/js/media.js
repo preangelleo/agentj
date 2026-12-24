@@ -1,5 +1,5 @@
 import {previewDocument} from './preview-document.js';
-import { downloadFile, revokeFile, downloadError, forgetDownloads } from './private-files.js';
+import { downloadFile, downloadParts, revokeFile, revokeParts, downloadError, forgetDownloads, offerEnd, onOffers } from './private-files.js';
 import { fileDoubleTap, DOUBLE_MS } from './file-gestures.js';
 import { registerLayer } from './layers.js';
 // Media out (PROTOCOL §13, F21, 0.15.2): files, pictures, audio, video, PDFs and generated HTML that the Agent's reply
@@ -29,7 +29,7 @@ import { glyph } from './icons.js';
 import { renderTextPreview } from './fullscreen-reader.js';
 import { unb64u } from '../proto/wire.js';
 
-import { CHUNK, WINDOW, EAGER, LRU_MAX, MAX_ITEMS, CAPS, WHYS, HTML_CSP, sanitize, sandboxAttrs, FRAME_NOBAR, normRef, internalMediaRef, matchSlot, placeSlots, blobType, autoLoad, previewKind, codeLang, PREVIEW, fileNameParts } from './mediawire.js';
+import { CHUNK, WINDOW, EAGER, LRU_MAX, MAX_ITEMS, CAPS, WHYS, HTML_CSP, sanitize, sandboxAttrs, FRAME_NOBAR, normRef, internalMediaRef, matchSlot, placeSlots, blobType, autoLoad, previewKind, codeLang, PREVIEW, fileNameParts, joinParts, onlySeparator, PIECE_BYTES } from './mediawire.js';
 export { CHUNK, WINDOW, EAGER, LRU_MAX, MAX_ITEMS, CAPS, WHYS, HTML_CSP, sanitize, sandboxAttrs, normRef, matchSlot, placeSlots, blobType };
 const STALL_MS = 20000;
 const PARALLEL = 2;                          // fetches at once (the computer allows 3 per session)
@@ -172,29 +172,142 @@ export function orphanPunct(note, next) {
 }
 
 const privateLabels = new WeakMap();
-onLang(() => { if(typeof document!=='undefined')for(const box of document.querySelectorAll('[data-private-file]'))privateLabels.get(box)?.(); });
+const paintPrivate = () => { if(typeof document!=='undefined')for(const box of document.querySelectorAll('[data-private-file],[data-private-note]'))privateLabels.get(box)?.(); };
+onLang(paintPrivate); onOffers(paintPrivate);
+const byPiece = new Set();                    // files this browser cannot hold whole (first piece's id): each piece is saved on its own
+const offersOf = (s) => (s.parts || [s]).map((x) => x.download).filter(Boolean);
+/** Can this file still be downloaded? A file in pieces needs every one of them, unless they are saved one by one. */
+const onOffer = (s) => { const offers = offersOf(s); return byPiece.has(offers[0]?.id) ? offers.some((d) => !offerEnd(d)) : offers.length > 0 && offers.every((d) => !offerEnd(d)); };
+const privateHost = () => !!(peer.privatefiles1 || peer.privatefiles2);
+// The private download limits are decimal (100 MB), so these rows count the same way.
+const rowSize = (n) => (n < 1_000_000 ? human(n) : Number((n / 1_000_000).toFixed(1)) + ' MB');
+/** A file that did not come with the page → its one row, or the refusal in one sentence when nothing can be downloaded. */
 function skipCard(s) {
-  if (!s.download || (!peer.privatefiles1&&!peer.privatefiles2)) return mk('div', 'mskip', skipText(s));
-  const box = mk('div', 'mskip');
-  box.dataset.privateFile='1';
-  const label=mk('span'),revoke=mk('button','aj-action aj-action--quiet',undefined,'aj-action','dialog'),button=mk(s.download.locator?'a':'button','aj-action aj-action--quiet',undefined,'aj-action','dialog'),limitation=mk('span');
-  const supported=s.download.transport==='https1'&&peer.privatefiles2||typeof globalThis.showSaveFilePicker==='function';let revoked=false,progress=null;
-  const paint=()=>{label.textContent=(s.scope==='page'?skipText(s)+' ':s.name+' · ')+t(revoked?'p0280.file.revoked':s.download.transport==='https1'?'p578.file.card':'p0280.file.card');revoke.textContent=t('p0280.file.revoke');button.textContent=progress===null?t('p0280.file.save'):t('p578.file.preparing',{n:progress});limitation.textContent=' '+t('p0280.file.unsupported');};
-  revoke.type='button';revoke.onclick=async()=>{
-    revoke.disabled=true;
-    try{await revokeFile(s.download);revoked=true;revoke.hidden=true;button.hidden=true;limitation.hidden=true;paint();}
-    catch(error){toast(downloadError(error),6000);revoke.disabled=false;}
+  const stored = !!s.parts?.[0].mid;
+  return stored || ((s.download || s.parts) && privateHost()) ? fileRow(s, stored) : mk('div', 'mskip', skipText(s));
+}
+/** One file, one row: icon · name · size · 下载. The file card's own parts (.mcard / .mmeta / .mact), nothing new. Pressing
+ *  the name opens the second level: why it did not come inline, and 撤销. A file that came in numbered pieces is one row too;
+ *  its pieces are listed only when this browser cannot hold the whole file. */
+function fileRow(s, stored = false) {
+  const n = s.parts?.length || 0, offers = stored ? [] : (s.parts || [s]).map((x) => x.download);
+  const supported = stored || (offers[0].transport === 'https1' && peer.privatefiles2) || typeof globalThis.showSaveFilePicker === 'function';
+  let revoked = false, revoking = false, busy = false, listed = n > 0 && byPiece.has(offers[0]?.id), status = null;
+  const box = mk('div', 'mcard inline', undefined, 'aj-file');
+  box.dataset.privateFile = '1'; box.dataset.kind = 'file'; box.dataset.pv = 'none'; box.dataset.state = 'idle';
+  box.setAttribute('role', 'group'); box.setAttribute('aria-label', s.name);
+  const foot = mk('div', 'mfoot'), meta = fileMeta(s.name, ''), size = meta.lastChild, count = mk('span');
+  if (n) size.before(count);
+  const acts = mk('div', 'macts', undefined, 'aj-file');
+  const get = iconBtn('dl', 'download', '', offers.length === 1 ? offers[0].locator : undefined);
+  const note = mk('div', 'mskip'); note.setAttribute('role', 'status');
+  const more = mk('div', 'mstrip'); more.hidden = true;
+  const reason = mk('div', 'mskip'), pieces = mk('div', 'mstrip'), last = mk('div', 'mbody');
+  const revoke = mk('button', 'mtap', undefined, 'aj-file'); revoke.type = 'button';
+  const paint = () => {
+    const ends = offers.map(offerEnd);                              // the same file may stand in the page and in the reader
+    if (ends.length && ends.every(Boolean) && ends.includes('revoked')) revoked = true;
+    const over = listed ? '' : ends.includes('claimed') ? t('p578.file.claimed') : ends.includes('expired') ? t('p0280.file.expired') : '';
+    if (revoked) { more.hidden = true; meta.setAttribute('aria-expanded', 'false'); }
+    size.textContent = rowSize(s.bytes); count.textContent = n ? t('media.parts.count', { n }) : '';
+    const label = t(stored ? 'media.act.download' : 'p0280.file.save');
+    get.title = label; get.setAttribute('aria-label', label);
+    get.hidden = !supported || revoked || listed;
+    note.textContent = revoked ? t('p0280.file.revoked') : status ? status() : over || (supported ? '' : t('p0280.file.unsupported'));
+    note.hidden = !note.textContent;
+    reason.textContent = listed ? '' : n ? t('media.parts.note', { n, limit: rowSize(stored ? PIECE_BYTES.inline : PIECE_BYTES.private) }) : s.scope ? skipText(s) : '';
+    reason.hidden = !reason.textContent;
+    revoke.textContent = t('p0280.file.revoke');
   };
-  box.append(label,revoke);privateLabels.set(box,paint);paint();
-  if(!supported){box.append(limitation);return box;}
-  if(s.download.locator)button.href=s.download.locator;else button.type='button';
-  button.onclick=async event=>{
-    event.preventDefault();if(button.disabled)return;button.disabled=true;button.setAttribute('aria-disabled','true');
-    try{await downloadFile(s.download,s.name,(n,total)=>{progress=Math.floor(100*n/total);paint();});}
-    catch(error){toast(downloadError(error),6000);}
-    finally{button.disabled=false;button.removeAttribute('aria-disabled');progress=null;paint();}
+  const open = (on) => {
+    if (on && revoked) return;
+    last.replaceChildren(...(offers.length ? [revoke] : []));
+    if (listed && !pieces.childElementCount) pieces.append(...s.parts.map((x) => fileRow(x)));
+    pieces.hidden = !listed;
+    more.replaceChildren(...(on ? [reason, pieces, last] : [])); more.hidden = !on;
+    meta.setAttribute('aria-expanded', String(on));
   };
-  box.append(button);return box;
+  // A notice would cover the words: it is only for what the row does not say, or when the row is no longer on screen.
+  const tell = (text) => { if (note.textContent !== text || !note.getClientRects().length) toast(text, 6000); };
+  meta.setAttribute('role', 'button'); meta.setAttribute('data-aj-owner', 'aj-file'); meta.tabIndex = 0;
+  meta.addEventListener('click', (e) => { e.stopPropagation(); open(more.hidden); });
+  meta.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || (e.key !== ' ' && e.key !== 'Enter')) return;
+    e.preventDefault(); e.stopPropagation(); open(more.hidden);
+  });
+  revoke.addEventListener('click', async (e) => {
+    e.stopPropagation(); revoke.disabled = true; revoking = true;
+    try { await (n ? revokeParts(offers) : revokeFile(offers[0])); revoked = true; open(false); paint(); }
+    catch (error) { revoke.disabled = false; paint(); tell(downloadError(error)); }
+    finally { revoking = false; }
+  });
+  const kept = [];                                                  // stored pieces already here (private ones: private-files.js)
+  const fetchStored = async (progress) => {
+    for (let part = 0, got = 0; part < n; got += s.parts[part++].bytes) {
+      progress(got, s.bytes, part);
+      try { kept[part] ||= await fetchMedia(s.parts[part]); }
+      catch (error) { throw Object.assign(error, { part, kept: kept.filter(Boolean).length }); }
+    }
+    download({ name: s.name, kind: 'file', mime: 'application/octet-stream' }, null, new Blob(kept));
+  };
+  get.addEventListener('click', async (e) => {   // @ix file.download
+    e.preventDefault(); e.stopPropagation();
+    if (busy) return;
+    busy = true; get.dataset.state = 'sending'; get.setAttribute('aria-disabled', 'true');
+    const progress = (got, total, part) => {
+      const p = Math.floor(100 * got / total);
+      status = () => (n ? t('media.parts.progress', { i: part + 1, n, p }) : t('p578.file.preparing', { n: p })); paint();
+    };
+    if (!n) progress(0, s.bytes);                                   // the computer prepares the file first: say so at once
+    try {
+      await (stored ? fetchStored(progress) : n ? downloadParts(offers, s.name, progress) : downloadFile(offers[0], s.name, progress));
+      status = null;
+    } catch (error) {
+      if (n && error.code === 'memory') { listed = true; byPiece.add(offers[0].id); status = () => t('media.parts.memory'); paintPrivate(); open(true); }
+      else if (revoked || revoking) status = null;
+      else {
+        const why = () => (stored ? t(error.why === 'gone' ? 'media.expired' : error.why === 'sha' ? 'media.shaBad' : 'media.dlFailed') : downloadError(error));
+        status = () => (n && error.part !== undefined ? t('media.parts.failed', { i: error.part + 1, n, why: why() })
+          + (error.kept ? t('media.parts.kept', { n: error.kept }) : '') : why());
+        paint(); tell(status());
+      }
+    } finally { busy = false; get.dataset.state = 'idle'; get.removeAttribute('aria-disabled'); paint(); }
+  });
+  acts.append(get); foot.append(meta, acts); box.append(foot, note, more);
+  open(false); privateLabels.set(box, paint); paint();
+  return box;
+}
+/** The claim terms, once per reply, under its files, while one of them can still be downloaded. → null when nothing here can. */
+function claimNote(skips) {
+  const live = () => (privateHost() ? skips.filter(onOffer) : []);
+  if (!live().length) return null;
+  const note = mk('div', 'mskip'); note.dataset.privateNote = '1';
+  let timer = 0;
+  const paint = () => {
+    clearTimeout(timer);
+    const offers = live().flatMap(offersOf), box = note.parentElement;
+    if (!offers.length) { note.remove(); if (box && !box.childElementCount) box.hidden = true; return; }
+    note.textContent = t(offers.some((d) => d.transport === 'https1') ? 'p578.file.card' : 'p0280.file.card') + t('media.file.more');
+    // the next one to run out of time takes the terms with it, on a page nobody touches too
+    const next = Math.min(...offers.filter((d) => !offerEnd(d)).map((d) => d.expires * 1000)) - Date.now();
+    timer = setTimeout(() => { if (note.isConnected) paint(); }, Math.min(Math.max(next, 0) + 1000, 0x7fffffff));
+  };
+  privateLabels.set(note, paint); paint();
+  return note;
+}
+/** Files stand on their own lines, so a separator typed between two of them would be a line holding one dot. Only the
+ *  words between two neighbouring files of one paragraph are looked at, and only when they are nothing but a separator. */
+function hideSeparators(slots) {
+  slots.forEach((slot, i) => {
+    const next = slots[i + 1], block = slot.closest('p,li,td,th,blockquote,h1,h2,h3,h4,h5,h6,div');
+    if (!next || !block?.contains(next) || next.closest('p,li,td,th,blockquote,h1,h2,h3,h4,h5,h6,div') !== block) return;
+    const between = document.createRange(); between.setStartAfter(slot); between.setEndBefore(next);
+    const walk = document.createTreeWalker(block, NodeFilter.SHOW_TEXT), texts = [];
+    while (walk.nextNode()) if (between.intersectsNode(walk.currentNode) && !slot.contains(walk.currentNode) && !next.contains(walk.currentNode)) texts.push(walk.currentNode);
+    if (!onlySeparator(texts.map((x) => x.nodeValue).join('')) || between.cloneContents().querySelector('img,button,input,.katex,svg')) return;
+    for (const x of texts) x.nodeValue = '';
+    for (const br of block.querySelectorAll('br')) if (between.intersectsNode(br)) br.remove();
+  });
 }
 
 function strip(words) {
@@ -205,8 +318,8 @@ function strip(words) {
 }
 const pageKey = (p, items, skips) => (p && p.id !== null && (items.length || skips.length)
   ? JSON.stringify([p.id, p.end, items.map((m) => m.mid),
-      skips.map(({name, why, bytes, line, hint, download, ref, scope, used_bytes, max_bytes}) =>
-        [name, why, bytes, line, hint, download?.id, download?.expires, ref, scope, used_bytes, max_bytes])]) : null);
+      skips.map(({name, why, bytes, line, hint, download, ref, scope, used_bytes, max_bytes, parts}) =>
+        [name, why, bytes, line, hint, download?.id, download?.expires, ref, scope, used_bytes, max_bytes, parts?.map((x) => x.mid || x.download.id)])]) : null);
 
 const plainRefs = new WeakMap();
 const refName = (ref) => normRef(ref).split(/[/\\]/).filter(Boolean).pop() || '';
@@ -229,7 +342,8 @@ function presentMedia(words, p) {
     if (skip.why === 'private' && unnamed > 0) { unnamed--; return false; }
     return !internal.has(skip.name) || visible.has(skip.name);
   });
-  return {items, skips, slots};
+  hideSeparators(slots);
+  return {...joinParts(items, skips), slots};
 }
 
 /** Fill a words element's slots: the item's card (image inline, audio / video players, pdf / html / file cards), a
@@ -240,17 +354,19 @@ function fillSlots(slots, items, skips, sc, p) {
     const a = at[i];
     if (!a) return;
     const label = s.dataset.link === '1' ? (s.dataset.label || '').trim() : '';
+    // the link's own words stand above the file, unless they are its name
+    const put = (name, node) => s.replaceChildren(...(label && label !== name ? [mk('span', 'mlabel', label)] : []), node);
     if (a.mid) {
       const m = items.find((x) => x.mid === a.mid);
       s.dataset.mid = m.mid;
-      const c = card(m, true, sc);
-      if (label && label !== m.name) s.replaceChildren(mk('span', 'mlabel', label), c); else s.replaceChildren(c);
+      put(m.name, card(m, true, sc));
     } else {
       s.dataset.skip = '1';
-      const skipped = skips[a.skip];
-      s.replaceChildren(skipCard(skipped));
+      const skipped = skips[a.skip], shownAs = skipCard(skipped);
+      if (shownAs.dataset.privateFile || skipped.why === 'too_big') put(skipped.name, shownAs); else s.replaceChildren(shownAs);
       const next = s.nextSibling;
-      const cut = next?.nodeType === 3 ? orphanPunct(skipText(skipped), next.nodeValue) : 0;
+      // Only a refusal ends with its own full stop; a file row does not, so the sentence keeps its punctuation.
+      const cut = next?.nodeType === 3 && !shownAs.dataset.privateFile ? orphanPunct(skipText(skipped), next.nodeValue) : 0;
       if (cut) next.nodeValue = next.nodeValue.slice(cut);
     }
   });
@@ -307,6 +423,8 @@ export function renderPage(words, p) {
   const { rest, restSkips } = fillSlots(slots, items, skips, shown, p);
   for (const m of rest) box.appendChild(card(m, false, shown));
   for (const sk of restSkips) box.appendChild(skipCard(sk));
+  const note = claimNote(skips);
+  if (note) box.appendChild(note);
   box.hidden = !box.childElementCount;
 }
 
@@ -325,10 +443,12 @@ export function renderReader(words, p) {
   // P273 (long reading): what the reply did not place follows its words here too, in the reader's own strip (never #mstrip)
   reading.cards = () => [...words.querySelectorAll('.mcard')];   // the slots + .rdstrip: every file of this reply, once
   const { rest, restSkips } = fillSlots(slots, items, skips, reading, p);
-  if (!rest.length && !restSkips.length) return;
+  const note = claimNote(skips);
+  if (!rest.length && !restSkips.length && !note) return;
   const box = mk('div', 'mstrip rdstrip');
   for (const m of rest) box.appendChild(card(m, false, reading));
   for (const sk of restSkips) box.appendChild(skipCard(sk));
+  if (note) box.appendChild(note);
   words.appendChild(box);
 }
 
@@ -339,8 +459,17 @@ export function renderReader(words, p) {
 // themselves when the card scrolls into view — never on data saver or a cellular link; bigger ones on a tap. Every icon
 // that needs the bytes loads them first. The card itself is focusable: Space (or Enter) = 预览, like Quick Look.
 const CHANNEL = 'Telegram';                // a channel's name is data (like logincard's {channel}), never dictionary text
-function iconBtn(cls, name, label) {
-  const b = mk('button', 'mact ' + cls, undefined, 'aj-file'); b.type = 'button';
+/** icon · name (the ending always shows) · size */
+function fileMeta(name, size) {
+  const meta = mk('div', 'mmeta'), words = mk('span', 'mname'), [stem, suffix] = fileNameParts(name);
+  words.append(mk('span', 'mname-stem', stem));
+  if (suffix) words.append(mk('span', 'mname-suffix', suffix));
+  meta.append(glyph('file', 'mico'), words, mk('span', 'msize', size));
+  return meta;
+}
+function iconBtn(cls, name, label, href) {
+  const b = mk(href ? 'a' : 'button', 'mact ' + cls, undefined, 'aj-file');
+  if (href) b.href = href; else b.type = 'button';
   b.setAttribute('aria-label', label); b.title = label; b.dataset.state = 'idle';
   b.append(glyph(name), glyph('ok', 'g gok'), mk('i', 'bang', '!'));
   b.lastChild.setAttribute('aria-hidden', 'true');
@@ -366,13 +495,7 @@ function card(m, inline, sc) {
   status.type = 'button';
   body.appendChild(status);
   const foot = mk('div', 'mfoot');
-  const meta = mk('div', 'mmeta');
-  const icon = glyph('file', 'mico');
-  const [stem, suffix] = fileNameParts(m.name);
-  const name = mk('span', 'mname');
-  name.append(mk('span', 'mname-stem', stem));
-  if (suffix) name.append(mk('span', 'mname-suffix', suffix));
-  meta.append(icon, name, mk('span', 'msize', human(m.bytes)));
+  const meta = fileMeta(m.name, human(m.bytes));
   const acts = mk('div', 'macts', undefined, 'aj-file'); acts.setAttribute('role', 'toolbar'); acts.setAttribute('aria-label', m.name);
   const bPv = iconBtn('pv', 'preview', t(m.kind === 'audio' ? 'media.act.preview' : 'media.act.fullscreen'));
   // 0.26.9 #453: icon only (the chairman: 「那个icon就已经画的很明显了」) — the words stay its aria-label / title
@@ -444,6 +567,18 @@ function card(m, inline, sc) {
   }
   return c;
 }
+
+/** A file outside a reply (a progress card's finished file): the same preview / reader / download as its card. `still` = the
+    caller still wants it once the bytes are here. → true when it opened; a failure says why, as the card does. */
+export async function openFile(m, still = () => true) {
+  try { await fetchMedia(m); }
+  catch (e) { toast(t(e.why === 'gone' ? 'media.expired' : e.why === 'sha' ? 'media.shaBad' : 'media.retry'), 4000); return false; }
+  if (!still()) return false;
+  clearScope(solo); solo = scope();
+  await card(m, false, solo)._preview();
+  return true;
+}
+let solo = scope();
 
 // Status belongs to the media id, shared by the card and reader, and survives page turns.
 const tgStates = new Map();
@@ -517,7 +652,7 @@ function dlTap(m, c, load, b) {
     if(b.dataset.state==='sending')return;b.dataset.state='sending';
     const status=c.querySelector('.mtap');
     downloadFile(m.download,m.name,(n,total)=>{if(status)status.textContent=t('p578.file.preparing',{n:Math.floor(n/total*100)});})
-      .catch(error=>{if(status)status.textContent=downloadError(error);toast(downloadError(error),6000);})
+      .catch(error=>{const why=downloadError(error);if(status)status.textContent=why;if(!status?.getClientRects().length)toast(why,6000);})
       .finally(()=>{b.dataset.state='idle';});return;
   }
   if (c._blob) { download(m, c, c._blob); return; }

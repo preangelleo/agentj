@@ -832,13 +832,13 @@ LATE_CHECKS = frozenset(("service", "serve"))     # = auto_update.TRANSIENT_CHEC
 
 def recover_late(st, service_row) -> dict | None:
     """R-0045 (ARCHITECTURE): the last attempt for this very version failed only on a service / serve row that had
-    not settled, and `service_row()` is ok now → last-upgrade.json becomes ok / upgraded, `recovered: self_check_late`.
+    not settled, or on its restart, and `service_row()` is ok now → last-upgrade.json becomes ok / upgraded, `recovered: self_check_late`.
     Local only, nothing is sent. → the new record, or None."""
     rec = read(st)
-    if not rec or rec.get("result") != "failed" or rec.get("reason") != "doctor_failed" or rec.get("to") != __version__:
+    if not rec or rec.get("result") != "failed" or not rec.get("from") != rec.get("to") == __version__:
         return None
-    checks = rec.get("failed_checks")
-    if not isinstance(checks, list) or not checks or not set(checks) <= LATE_CHECKS:
+    checks = rec.get("failed_checks") or []
+    if not (rec.get("step") == "service" or checks and rec["reason"] == "doctor_failed") or not set(checks) <= LATE_CHECKS:
         return None
     try:
         row = service_row()

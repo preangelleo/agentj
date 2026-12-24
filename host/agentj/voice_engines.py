@@ -29,7 +29,6 @@ sums this month. Nothing leaves this computer.
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import os
 import pathlib
@@ -445,11 +444,9 @@ def changes_for(a, prefs) -> tuple[dict, list]:
 
 def write(st, put: dict, drop: list, dry_run=False) -> dict:
     """All changes in one transactional write (the same path as `agentj config set`)."""
-    st.root.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fd = os.open(st.root / "preferences.lock", os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        p.ensure()
+    with p.write_lock(st, dry_run=dry_run) as held:
+        if held:
+            p.ensure()
         raw, doc = p.read()
         new = raw
         for k in drop:
@@ -461,10 +458,9 @@ def write(st, put: dict, drop: list, dry_run=False) -> dict:
         candidate = p.validate(p.parse(new))
         if dry_run:
             return {"ok": True, "applied": False, "dry_run": True, "effective_tts": p.get(candidate, "voice.tts")}
-        res = p.transact(st, new) if new != raw else {"ok": True, "applied": True, "verify": {"ok": True, "detail": "unchanged"}}
+        res = (p.transact(st, new, base=None if held else raw) if new != raw else
+               {"ok": True, "applied": True, "verify": {"ok": True, "detail": "unchanged"}})
         return {**res, "changed": sorted(set(put) | set(drop))}
-    finally:
-        os.close(fd)
 
 
 def reset(st) -> dict:

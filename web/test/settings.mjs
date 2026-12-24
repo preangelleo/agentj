@@ -163,6 +163,23 @@ try {
     } finally { await p.dispose(); }
   });
 
+  await C('settings-language-pick-kept', async () => {   // a settings message from before the tap, arriving while the new words load, must not undo the pick
+    const p = await paired({ before: (st) => { st.prefs = structuredClone(PREFS); st.version = '0.15.0a1'; } });
+    try {
+      await click(p, '#setBtn');
+      const before = fake.prefsMsg(structuredClone(fake.st.prefs));
+      await p.send('Network.enable');
+      await p.send('Network.emulateNetworkConditions', { offline: false, latency: 600, downloadThroughput: -1, uploadThroughput: -1 });
+      await click(p, '[data-set-lang="en"]');
+      await fake.send(before);
+      await waitFor(p, `document.documentElement.lang === 'en' && document.getElementById('set-title').textContent === 'Settings'`);
+      for (let t = 0; t < 8000 && !fake.st.prefSets.length; t += 50) await sleep(50);
+      assert.deepEqual(fake.st.prefSets.map((m) => [m.key, m.value]), [['appearance.language', 'en']], 'and it is saved on the host');
+      assert.equal(await ev(p, 'document.documentElement.lang'), 'en');
+      noProblems(p);
+    } finally { await p.dispose(); }
+  });
+
   await C('settings-pref-old-host', async () => {
     const p = await paired({ before: (st) => { st.prefSet = false; } });   // no preferences at all: the request times out
     try {
@@ -384,7 +401,7 @@ try {
       await click(p, '#set-hb');
       await waitFor(p, `document.getElementById('set-hb').getAttribute('aria-checked') === 'false'`);
       assert.deepEqual([fake.st.prefSets.at(-1).key, fake.st.prefSets.at(-1).value], ['heartbeat.enabled', false]);
-      assert.equal(await ev(p, `document.getElementById('set-hb-every').disabled`), true, 'off: no interval to pick');
+      await waitFor(p, `document.getElementById('set-hb-every').disabled === true`);   // off: no interval to pick (the switch flips at the tap, the rest with the host's answer)
       const r = await ev(p, `JSON.stringify(document.getElementById('set-hb').getBoundingClientRect())`);
       assert.ok(JSON.parse(r).height >= 24, 'the switch is visible');
       noProblems(p);
@@ -528,7 +545,9 @@ try {
       assert.equal(await isOpen(p), false);
       await click(p, '#confirm-no');
       assert.equal(await ev(p, `window.__ajState`), 'ready', 'cancelled: still paired');
-      await click(p, '#setBtn'); await click(p, '#unpair'); await click(p, '#confirm-yes');
+      await click(p, '#setBtn'); await click(p, '#unpair');
+      await waitFor(p, `!document.getElementById('confirm').hidden`);   // it looks for an unsent recording first; before that there is nothing to confirm
+      await click(p, '#confirm-yes');
       await waitFor(p, `document.body.dataset.view === 'pair'`);
       noProblems(p);
     } finally { await p.dispose(); }

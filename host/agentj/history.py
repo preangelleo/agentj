@@ -20,12 +20,17 @@ leaves the Agent J host only inside §3 transport messages.
 """
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
 import contextlib
+import errno
+import itertools
 import json
 import os
+import threading
 import time
 
-from . import wire
+from . import diskq, wire
 
 KEEP = 500
 COMPACT_AT = 600
@@ -69,6 +74,9 @@ def _cut_units(s: str, n: int) -> int:
     return len(s)
 
 
+_TOGETHER = ("line", "meta", "sync")
+
+
 class History:
     def __init__(self, st, on: bool | None = None):
         self.st = st
@@ -84,6 +92,16 @@ class History:
         self.size: dict[int, int] = {}       # id → bytes of its newest JSON line (memory bound, P33-C06)
         self.mem = 0                         # sum(self.size.values())
         self.fbytes = 0                      # bytes in current.jsonl
+        self._lk = threading.Lock()
+        self._ops: list[tuple] = []          # not on the disk yet, in order (see _put)
+        self._failing = False
+        self._linked = False                 # current.jsonl's directory entry is known to be on the disk
+        self._kept: tuple | None = None      # (epoch, undo) of the newest meta.json
+        self._landed: tuple | None = None    # … of the one on the disk
+        self._mlk = threading.Lock()         # meta.json has two lanes
+        self._lane = f"history:{self.dir}"
+        if not diskq.on_loop():              # an earlier store of this process may still be writing (on the loop: await durable())
+            diskq.later(self._lane, lambda: None)
         if self.on:
             self._load()
         else:
@@ -120,6 +138,7 @@ class History:
                 self.epoch = int(m.get("epoch") or 0)
                 self.next_id = max(1, int(m.get("next_id") or 1))
                 self.undo = m.get("undo") if isinstance(m.get("undo"), str) else None
+                self._kept = self._landed = (self.epoch, self.undo)
         except (OSError, ValueError, TypeError):
             pass
         self.turns, self.lines = self._read(self.cur_path)
@@ -135,29 +154,159 @@ class History:
 
     @staticmethod
     def _read(path) -> tuple[dict, int]:
-        turns, n = {}, 0
         try:
             with open(path, encoding="utf-8") as f:
-                for line in f:
-                    n += 1
-                    try:
-                        t = json.loads(line)
-                    except ValueError:
-                        continue
-                    if isinstance(t, dict) and type(t.get("id")) is int and isinstance(t.get("src"), dict) \
-                            and isinstance(t.get("reply"), dict):
-                        turns.pop(t["id"], None)
-                        turns[t["id"]] = t
+                return History._turns(f)
         except (OSError, UnicodeDecodeError):
             return {}, 0
+
+    @staticmethod
+    def _turns(lines) -> tuple[dict, int]:
+        turns, n = {}, 0
+        for line in lines:
+            n += 1
+            try:
+                t = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(t, dict) and type(t.get("id")) is int and isinstance(t.get("src"), dict) \
+                    and isinstance(t.get("reply"), dict):
+                turns.pop(t["id"], None)
+                turns[t["id"]] = t
         return dict(sorted(turns.items())), n
 
-    def _save_meta(self) -> None:
+    # vr-cloud-send-fast-1224: memory is the truth and every change is one op, written in order on this store's own disk lane
+    # (diskq.later) — never on serve's loop. An op leaves the queue once it is on the disk: a failed one is tried again, in
+    # order, with the next change.
+    def _put(self, *ops) -> bool:
+        """Queue ops and start writing → False when a write is known to have failed (a busy disk is not a failure)."""
+        with self._lk:
+            self._ops.extend(ops)
+        try:
+            diskq.later(self._lane, self._drain)
+        except OSError:
+            pass                                     # logged by _drain
+        return not self._failing
+
+    def _drain(self) -> None:
+        while True:
+            with self._lk:
+                if not self._ops:
+                    self._failing = False
+                    return
+                batch = [self._ops[0]]
+                if batch[0][0] in _TOGETHER:          # what waited together is one append and one fsync
+                    batch = list(itertools.takewhile(lambda op: op[0] in _TOGETHER, self._ops))
+            try:
+                self._write(batch)
+            except BaseException as e:
+                with self._lk:
+                    self._failing = True
+                    waiting = [op for op in self._ops if op[0] == "sync"]
+                    self._ops = [op for op in self._ops if op[0] != "sync"]
+                for op in waiting:
+                    op[1].set_exception(e)
+                self.st.log("history_write_fail")
+                raise
+            done = {id(op) for op in batch}
+            with self._lk:
+                self._ops = [op for op in self._ops if id(op) not in done]
+
+    def _write(self, batch: list) -> None:
+        kind, *arg = batch[0]
+        if kind == "cur":
+            self._linked = False
+            self._mkdir(self.dir)
+            self.st.write_private(self.cur_path, arg[0])
+        elif kind == "archive":
+            self._mkdir(self.arch_dir)
+            self.st.write_private(self.arch_dir / arg[0], arg[1])
+            olds = sorted(self.arch_dir.glob("*.jsonl"), key=lambda p: (p.stat().st_mtime, p.name))
+            for p in olds[:-ARCHIVE_KEEP]:
+                if p.name != arg[0]:
+                    with contextlib.suppress(OSError):
+                        p.unlink()
+        elif kind == "unlink":
+            for p in arg[0]:
+                with contextlib.suppress(OSError):
+                    p.unlink()
+        else:
+            self._mkdir(self.dir)
+            meta = next((op for op in reversed(batch) if op[0] == "meta"), None)
+            if meta is not None:
+                with self._mlk:
+                    # pages may have been added since it was queued: the newest next_id, unless a newer reset is on its way
+                    self.st.write_private(self.meta_path, self._meta_text(meta[2]) if meta[2] == self._kept else meta[1])
+                    self._landed = meta[2]
+            lines = [op[1] for op in batch if op[0] == "line"]
+            waiting = [op[1] for op in batch if op[0] == "sync"]
+            if lines:
+                try:
+                    size = self.cur_path.stat().st_size
+                except FileNotFoundError:
+                    size, self._linked = 0, False
+                try:
+                    self.st.append_private(self.cur_path, "\n".join(lines))
+                except OSError:
+                    with contextlib.suppress(OSError):
+                        os.truncate(self.cur_path, size)     # the lines come again: no torn one before them
+                    raise
+                with self._lk:                       # they are in the file: a failed fsync below never appends them twice
+                    done = {id(op) for op in batch if op[0] != "sync"}
+                    self._ops = [op for op in self._ops if id(op) not in done]
+            if waiting:
+                if not diskq.on_disk(self.cur_path, folder=not self._linked):
+                    raise OSError(errno.EIO, "fsync")
+                self._linked = True                  # the name needs it once per file, not once per message
+                for fut in waiting:
+                    fut.set_result(True)
+
+    async def durable(self) -> bool:
+        """Every change made so far is on the disk (True), or could not be put there. Memory-only history: at once."""
+        if not self.on:
+            return True
+        fut: concurrent.futures.Future = concurrent.futures.Future()
+        fut.set_running_or_notify_cancel()          # a waiter that goes away never cancels it
+        with self._lk:
+            self._ops.append(("sync", fut))
+        diskq.later(self._lane, self._drain, wait=False)
+        try:
+            return await asyncio.wrap_future(fut)
+        except Exception:  # noqa: BLE001 — logged by _drain
+            return False
+
+    def discard(self, tid: int) -> None:
+        """A page nobody was told about (its message could not be recorded) goes, from the disk too."""
+        if self.turns.pop(tid, None) is None:
+            return
+        self.mem -= self.size.pop(tid, 0)
+        if self.on:
+            self._compact()
+
+    def _meta(self, undo) -> tuple:
+        return "meta", self._meta_text((self.epoch, undo)), (self.epoch, undo)
+
+    def _meta_text(self, kept: tuple) -> bytes:
+        return json.dumps({"epoch": kept[0], "next_id": self.next_id, "undo": kept[1]}).encode()
+
+    def _save_meta(self, moved: bool = False) -> None:
+        """`moved`: only next_id did. It goes to the disk on a lane of its own, so a new page never waits for a second file."""
         if not self.on:
             return
-        self._mkdir(self.dir)
-        self.st.write_private(self.meta_path, json.dumps({"epoch": self.epoch, "next_id": self.next_id,
-                                                          "undo": self.undo}).encode())
+        now = (self.epoch, self.undo)
+        if not moved or self._kept != now:
+            self._kept = now
+            self._put(self._meta(self.undo))
+            return
+
+        def write():
+            with self._mlk:
+                if self._kept == now == self._landed:        # else a newer whole one is there, or on its way
+                    self.st.write_private(self.meta_path, self._meta_text(now))
+        try:
+            diskq.later(self._lane + ":meta", write)
+        except OSError:
+            self.st.log("history_write_fail")
 
     def _resize(self) -> None:
         self.size = {i: len(json.dumps(t, ensure_ascii=False).encode()) + 1 for i, t in self.turns.items()}
@@ -183,24 +332,21 @@ class History:
         if not self.on:
             self._trim(MEM_KEEP)
             return
-        try:
-            self._mkdir(self.dir)
-            self.st.append_private(self.cur_path, line)
-            self.last_write_ok = True
-            self.lines += 1
-            self.fbytes += n
-            # P33-C06: every change appends the whole turn, so a long reply streamed in many pieces grows the file fast —
-            # compact on bytes as well as lines; the file stays ≤ FILE_MAX (+ one line), memory ≤ the file
-            if self.lines > COMPACT_AT or self.fbytes > FILE_MAX:
-                self._compact()
-        except OSError:
-            self.st.log("history_write_fail")
+        self.last_write_ok = self._put(("line", line))
+        self.lines += 1
+        self.fbytes += n
+        # P33-C06: every change appends the whole turn, so a long reply streamed in many pieces grows the file fast —
+        # compact on bytes as well as lines; the file stays ≤ FILE_MAX (+ one line), memory ≤ the file
+        if self.lines > COMPACT_AT or self.fbytes > FILE_MAX:
+            self._compact()
 
     def _compact(self) -> None:
         self._trim(KEEP)
         data = "".join(json.dumps(t, ensure_ascii=False) + "\n" for t in self.turns.values()).encode()
-        self._mkdir(self.dir)
-        self.st.write_private(self.cur_path, data)
+        with self._lk:                               # the whole file: what waited for it is in it (bounds the queue too)
+            waiting = [op for op in self._ops if op[0] == "sync"]
+            self._ops = [op for op in self._ops if op[0] not in ("line", "cur", "sync")]
+        self._put(("cur", data), *waiting)
         self.lines = len(self.turns)
         self.fbytes = len(data)
 
@@ -220,7 +366,7 @@ class History:
             t["login"] = login
         self.next_id += 1
         self.turns[t["id"]] = t
-        self._save_meta()
+        self._save_meta(moved=True)
         self._append(t)
         self._notify()
         return t
@@ -231,7 +377,7 @@ class History:
     def update(self, tid: int, *, append: str | None = None, end: str | None = None, card: dict | None = None,
                text: str | None = None, media: tuple | None = None, pre: str | None = None,
                att_asr: dict | None = None, login: dict | None = None, use: dict | None = None,
-               form: dict | None = None) -> list[dict]:
+               form: dict | None = None, cards: list | None = None) -> list[dict]:
         """Change one turn; returns every turn that changed (an append past PART_MAX adds a continuation page and renumbers
         the parts), the last one being where the next append goes. [] when the id is gone. text = replace the reply (a
         command's interim line → its result). pre (P351) = the process notes a silent turn folds away ("" drops them)."""
@@ -299,6 +445,8 @@ class History:
             first["form"] = form
             if first not in changed:
                 changed.insert(0, first)
+        if cards is not None:                  # vr-cloud-form-submit-1224: what was submitted from this reply's forms (reply_cards.record)
+            t["cards"] = cards
         if login is not None:                  # 0269-login: {agent, why} — the page draws 「重新登录」 under this reply
             t["login"] = login
         if media is not None:                  # F21 (§13): (media, media_skip) of a finished page — set as a whole
@@ -308,7 +456,7 @@ class History:
                 else:
                     t.pop(k, None)
         if self.next_id != next_id:
-            self._save_meta()        # (it used to be rewritten — tmp, rename, fsync — for every streamed chunk)
+            self._save_meta(moved=True)        # (it used to be rewritten — tmp, rename, fsync — for every streamed chunk)
         for x in changed:
             self._append(x)
         self._notify()
@@ -344,12 +492,18 @@ class History:
         return out, more
 
     # ------------------------------------------------------------ reset (/clear) and undo
+    def _new_epoch(self) -> None:
+        """Work the owner queued in the conversation that ends here ends with it, also when no serve is running and when
+        history is off (then no epoch on disk would tell the next serve; vr-cloud-telegram-owner-1222)."""
+        self.epoch += 1
+        with contextlib.suppress(OSError):
+            (self.st.root / "busy" / "orders.json").unlink(missing_ok=True)
+
     def _archive(self, why: str) -> str | None:
         if not self.turns:
             return None
         if not self.on:
             return "memory"
-        self._mkdir(self.arch_dir)
         stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
         name = f"{self.epoch}-{stamp}.jsonl"
         n = 1
@@ -357,13 +511,17 @@ class History:
             n += 1
             name = f"{self.epoch}-{stamp}-{n}.jsonl"
         data = "".join(json.dumps(t, ensure_ascii=False) + "\n" for t in self.turns.values()).encode()
-        self.st.write_private(self.arch_dir / name, data)
-        olds = sorted(self.arch_dir.glob("*.jsonl"), key=lambda p: (p.stat().st_mtime, p.name))
-        for p in olds[:-ARCHIVE_KEEP]:
-            if p.name != name:
-                with contextlib.suppress(OSError):
-                    p.unlink()
+        op = ("archive", name, data)
+        if not self._put(op):                        # known to have failed: nothing changes, the caller says so
+            with self._lk:
+                self._ops = [x for x in self._ops if x is not op]
+            raise OSError(errno.EIO, "archive")
         return name
+
+    def _archived(self, name: str) -> dict:
+        with self._lk:                               # not on the disk yet: from what waits to be written
+            data = next((op[2] for op in self._ops if op[0] == "archive" and op[1] == name), None)
+        return self._read(self.arch_dir / name)[0] if data is None else self._turns(data.decode().splitlines())[0]
 
     def reset(self, why: str = "clear") -> str | None:
         """A new conversation: archive what is there, start from zero (epoch + 1, ids keep growing). Returns the archive name
@@ -377,10 +535,10 @@ class History:
             return None
         self._mem_undo = dict(self.turns) if not self.on else None
         self.turns, self.parts, self.lines, self.size, self.mem, self.fbytes = {}, {}, 0, {}, 0, 0
-        self.epoch += 1
+        self._new_epoch()
         self.undo = name
         if self.on:
-            self.st.write_private(self.cur_path, b"")
+            self._compact()                          # empty now
         self._save_meta()
         self._notify()
         return name
@@ -394,11 +552,10 @@ class History:
             back = getattr(self, "_mem_undo", None) or {}
             self.turns, self.parts = dict(back), {}
             self._resize()
-            self.epoch += 1
+            self._new_epoch()
             self._notify()
             return True
-        path = self.arch_dir / name
-        turns, _ = self._read(path)
+        turns = self._archived(name)
         if not turns:
             self._save_meta()
             return False
@@ -407,10 +564,9 @@ class History:
         self.turns, self.parts = turns, {}
         self._resize()
         self.next_id = max(self.next_id, max(turns) + 1)
-        self.epoch += 1
-        with contextlib.suppress(OSError):
-            path.unlink()
-        self._compact()
+        self._new_epoch()
+        self._compact()                              # current first: a crash in between leaves the archive, never neither
+        self._put(("unlink", [self.arch_dir / name]))
         self._save_meta()
         self._notify()
         return True
@@ -429,19 +585,27 @@ class History:
     def purge(self) -> int:
         """`agentj history clear --all` (P33-C07): delete current.jsonl and every archive — not undoable; the pages in memory
         go too and the epoch moves on (a phone starts from an empty history). Returns how many files were deleted."""
-        n = 0
-        for p in [self.cur_path, *(self.arch_dir.glob("*.jsonl") if self.arch_dir.is_dir() else [])]:
-            with contextlib.suppress(OSError):
-                p.unlink()
-                n += 1
+        gone = []
+
+        def delete():
+            for p in [self.cur_path, *(self.arch_dir.glob("*.jsonl") if self.arch_dir.is_dir() else [])]:
+                with contextlib.suppress(OSError):
+                    p.unlink()
+                    gone.append(p)
+        with self._lk:                               # nothing that waited is written after this
+            waiting, self._ops = self._ops, []
+        for op in waiting:
+            if op[0] == "sync":
+                op[1].set_result(False)
+        n = None if diskq.later(self._lane, delete).done() else self.on_disk()[0]
+        n = len(gone) if n is None else n            # a busy disk: they go in a moment; how many are there now
         self.turns, self.parts, self.lines, self.size, self.mem, self.fbytes = {}, {}, 0, {}, 0, 0
         self._mem_undo = None
         self.undo = None
-        self.epoch += 1
+        self._new_epoch()
         if self.dir.is_dir():                      # meta (epoch / next id / undo) even when history is off now
-            with contextlib.suppress(OSError):
-                self.st.write_private(self.meta_path, json.dumps({"epoch": self.epoch, "next_id": self.next_id,
-                                                                  "undo": None}).encode())
+            self._kept = (self.epoch, None)
+            self._put(self._meta(None))
         self._notify()
         return n
 

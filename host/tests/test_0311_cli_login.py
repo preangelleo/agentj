@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import io
 import json
+import math
 import os
 from pathlib import Path
 import socket
@@ -349,20 +350,37 @@ class CardTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.login.result(result)["result"], "cancelled")
 
     async def test_expiry_timer_and_replacement(self):
-        original = envelope(seconds=0.8)
-        sent = await self.ask(original)
-        self.assertEqual(sent["result"], "sent")
-        self.assertLess(self.login.cards[sent["id"]]["deadline"] - time.monotonic(), 0.8)
-        self.assertEqual(await self.ask(), {"result": "failed", "reason": "busy"})
-        await asyncio.sleep(0.85)
-        self.assertEqual(self.login.result(sent)["result"], "expired")
-        for raw in (original, envelope()):
-            self.assertEqual(await self.ask(raw), {"result": "failed", "reason": "challenge_reused"})
-        fresh_url = url(INNER.replace(CODE, "f" * 32))
-        after = await self.ask(envelope(verification_url=fresh_url))
-        self.assertEqual(after["result"], "sent")
-        self.assertNotEqual(after["id"], sent["id"])
-        self.assertLessEqual(after["ttl"], browser_login.TTL_MAX)
+        # The host's clocks and the loop that runs the card's timer read the time from here: it only moves when told to,
+        # so a slow machine cannot end the card early or late.
+        now, wall = float(math.ceil(time.monotonic())), datetime(2026, 12, 4, 10, tzinfo=timezone.utc)
+
+        def code_for(seconds, **data):
+            return envelope(expires_at=(wall + timedelta(seconds=seconds)).isoformat(), **data)
+        with (patch.object(asyncio.get_running_loop(), "time", lambda: now),
+              patch.object(browser_login, "time", SimpleNamespace(monotonic=lambda: now, time=lambda: wall.timestamp())),
+              patch.object(browser_login, "_dt", SimpleNamespace(datetime=SimpleNamespace(now=lambda tz=None: wall),
+                                                                 timezone=timezone))):
+            original = code_for(0.8)
+            sent = await self.ask(original)
+            self.assertEqual(sent["result"], "sent")
+            card = self.login.cards[sent["id"]]
+            self.assertEqual(card["deadline"], now + 0.8)       # the code's own end, not TTL_MAX
+            self.assertEqual(await self.ask(), {"result": "failed", "reason": "busy"})
+            now, wall = now + 0.75, wall + timedelta(seconds=0.75)
+            for _ in range(3):                                  # loop turns, not time: a due timer runs within them
+                await asyncio.sleep(0)
+            self.assertEqual(self.login.result(sent)["result"], "pending")
+            now, wall = now + 0.1, wall + timedelta(seconds=0.1)
+            for _ in range(3):
+                await asyncio.sleep(0)
+            self.assertEqual(self.login.result(sent)["result"], "expired")
+            for raw in (original, code_for(600)):
+                self.assertEqual(await self.ask(raw), {"result": "failed", "reason": "challenge_reused"})
+            fresh_url = url(INNER.replace(CODE, "f" * 32))
+            after = await self.ask(code_for(600, verification_url=fresh_url))
+            self.assertEqual(after["result"], "sent")
+            self.assertNotEqual(after["id"], sent["id"])
+            self.assertLessEqual(after["ttl"], browser_login.TTL_MAX)
 
     async def test_terminal_and_task_refused_and_owner_phone_can_open_card(self):
         with patch.object(login_cli, "parse_envelope", wraps=login_cli.parse_envelope) as parse:
@@ -488,7 +506,9 @@ class CardTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(list(self.login.cli_requests.history), [DIGEST])
 
     async def test_busy_and_rate_limit_skip_parsing_and_refusal_logs(self):
-        now = time.monotonic()
+        # A whole second at or after the real clock (the card's end is scheduled on the loop): with uptime's fraction,
+        # now + 599 + 1 can round to less than now + 600.
+        now = float(math.ceil(time.monotonic()))
         clock = SimpleNamespace(monotonic=lambda: now, time=time.time)
         with patch.object(browser_login, "time", clock):
             self.assertEqual((await self.ask())["result"], "sent")

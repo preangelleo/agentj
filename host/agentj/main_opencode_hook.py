@@ -26,6 +26,12 @@ function request(event){
     child.stdin.end(JSON.stringify(event));
   });
 }
+// A shell call inside a Code Mode script has no events of its own; only this hook names it. Just `agentj …` commands
+// need that (the host registers them for the current owner turn), so nothing else is marked.
+function scripted(event){
+  if(event.codemode!==true||event.tool!=='shell'||!/\bagentj\b/.test(String(event.input?.command||'')))return null;
+  return {message:event.messageID,id:event.id};
+}
 export default {
  id:'agentj.dispatch-budget',
  async setup(ctx){
@@ -45,15 +51,25 @@ export default {
   await ctx.tool.hook('execute.before',async event=>{
     const names={shell:'Bash',bash:'Bash',read:'Read',write:'Write',edit:'Edit',glob:'Glob',grep:'Grep',webfetch:'WebFetch',task:'Task',subagent:'Task'};
     const raw=typeof event.tool==='string'?event.tool:event.tool?.id;
+    // Code Mode: this hook also runs for every call inside the script; the `execute` wrapper is not work of its own.
+    if(raw==='execute'&&typeof event.input?.code==='string')return;
     const input={...(event.input||{})};if(input.filePath)input.file_path=input.filePath;
     const result=await request({hook_event_name:'PreToolUse',session_id:event.sessionID,cwd:directory,
-      tool_name:names[raw]||raw||'?',tool_input:input});
+      tool_name:names[raw]||raw||'?',tool_input:input,...(scripted(event)?{code_call:scripted(event)}:{})});
     const output=result.hookSpecificOutput||{};
     if(output.additionalContext){
       if(entry)await entry.put({sessionID:event.sessionID,key:'agentj.dispatch-budget',value:output.additionalContext});
       else reminders.set(event.sessionID,output.additionalContext);
     }
     if(output.permissionDecision==='deny'||output.permissionDecision==='ask')throw new Error(output.permissionDecisionReason||'Agent J dispatch budget refused this main-thread work');
+  });
+  await ctx.tool.hook('execute.after',async event=>{
+    const call=scripted(event);if(!call)return;
+    const done=event.status==='completed'?event.result:undefined;
+    const text=(Array.isArray(done?.content)?done.content:[]).filter(c=>c?.type==='text').map(c=>String(c.text).slice(0,65536));
+    // Only a report: the command has already run, so a failure here must not change its result.
+    try{await request({hook_event_name:'PostToolUse',session_id:event.sessionID,cwd:directory,tool_name:'Bash',
+      code_call:{...call,exit:done?.metadata?.exit,text:text.slice(0,4)}});}catch{}
   });
   await request({hook_event_name:'SharedGuardReady',cwd:directory});
  }

@@ -370,13 +370,17 @@ class Manager(Base, unittest.IsolatedAsyncioTestCase):
             with mock.patch.object(claude_auth, "select_subscription", side_effect=OSError("fixture")):
                 outcome = {}
                 res = await asyncio.to_thread(self.r._store_token, bytearray(GOOD.encode()), outcome)
-            self.assertEqual(res, {"result": "failed", "why": "io"})
-            self.assertEqual(outcome, {"why": "io"})
+            self.assertEqual((res["result"], res["receipt"]["verify"]), ("saved", "ok"))    # the login itself succeeded
+            self.assertEqual(outcome, {"ok": True})
+            self.assertTrue(claude_auth.subscription_selected(self.st.root), "the choice holds until the marker is written")
             self.assertTrue(GOOD in self.env_text(), "service credential committed")
             self.assertTrue(os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") == GOOD, "live process synchronized")
             self.assertTrue(ar.read_meta(self.st)["health"]["claude"]["ok"])
             self.assertEqual(ar.read_meta(self.st)["claude"]["minted"], date.today().isoformat())
             self.assertFalse((self.st.root / claude_auth.SUBSCRIPTION).exists())
+            self.assertFalse(self.r._settle_subscription(), "written later without a new login")
+            self.assertTrue((self.st.root / claude_auth.SUBSCRIPTION).is_file())
+            (self.st.root / claude_auth.SUBSCRIPTION).unlink()
 
             res = await asyncio.to_thread(self.r._store_token, bytearray(GOOD.encode()), {})
             self.assertEqual(res["result"], "saved")

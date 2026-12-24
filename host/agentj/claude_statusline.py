@@ -4,6 +4,7 @@ Only whitelisted meter fields are stored (0600); the original stdin/output and e
 status belong to the owner's original command. No raw status-line JSON is logged.
 """
 from __future__ import annotations
+import contextlib
 import json
 import math
 import os
@@ -515,6 +516,24 @@ def cost(state_root, session_id):
     except (OSError, ValueError, AttributeError, TypeError): return None
 
 
+def whose(state_root, p, data):
+    """vr-cloud-quota-owner-1224: `account` = the registered account (its id only) this session is signed in with. Looked up when
+    the numbers change; a redraw of the same numbers keeps the account they were read on."""
+    old = {}
+    with contextlib.suppress(OSError, ValueError):
+        if not p.is_symlink() and p.stat().st_size <= 16384:
+            old = json.loads(p.read_text())
+    if not isinstance(old, dict): old = {}
+    account = old.get('account')
+    if not account or any(old.get(k) != data[k] for k in ('h5', 'week')):
+        account = None
+        if data['h5'] or data['week']:
+            with contextlib.suppress(Exception):
+                from . import accounts
+                account = accounts.session_signed_in(state_root, data['session_id'], os.environ)
+    return {**data, 'account': account} if isinstance(account, str) and re.fullmatch(r'[0-9a-f]{8}', account) else data
+
+
 def tap(meta_file):
     raw = sys.stdin.buffer.read()
     meta = {}
@@ -523,7 +542,8 @@ def tap(meta_file):
         if len(raw) <= 1048576:
             data = measured(json.loads(raw))
             if data and meta.get('enabled'):
-                private_write(Path(meta['state_root']) / 'claude-statusline' / (data['session_id'] + '.json'), data)
+                p = Path(meta['state_root']) / 'claude-statusline' / (data['session_id'] + '.json')
+                private_write(p, whose(meta['state_root'], p, data))
     except (OSError, ValueError, KeyError, TypeError, AttributeError): pass
     original = meta.get('original')
     if isinstance(original, dict) and isinstance(original.get('command'), str):

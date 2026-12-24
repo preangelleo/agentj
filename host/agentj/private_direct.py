@@ -70,13 +70,26 @@ class Direct:
                     and message.get('key') == wire.b64u(key)
                     and message.get('nonce_prefix') == wire.b64u(prefix)
                     and self.valid(fid, row, claim))
-        if not live():
-            return False
-        try:
-            await asyncio.to_thread(source, rec)
-        except (OSError, media.Gone):
-            return False
-        return live()  # no await between this check and the caller's encryption
+        return await self.check(fid, row, claim, live)
+
+    async def check(self, fid, row, claim, live):
+        why = 'claim_changed'
+        if live():
+            try:
+                await asyncio.to_thread(source, row['rec'])
+                if live():
+                    return True  # no await between this check and the caller's encryption
+            except (OSError, media.Gone):
+                why = 'file_changed'
+        if claim.get('why') != why:  # parallel chunks: one line
+            claim['why'] = why
+            self.dropped(fid, row, claim['session'], why)
+        return False
+
+    def dropped(self, fid, row, session, why=None):
+        if self.downloads.offers.get(fid) is row:  # a removed offer has its own line
+            self.downloads._dropped(self.downloads.refusal(session, row)
+                                    or (why if self.authority(row) else 'host_inactive'))
 
     def prune(self):
         for fid in list(self.claims):
@@ -102,6 +115,7 @@ class Direct:
     def legacy_claim(self, session, fid, row, transfer):
         """Old signed offset clients reserve the same one-device offer, never an HTTPS bypass."""
         if not self.authority(row):
+            self.dropped(fid, row, session)
             return 'gone'
         if not isinstance(transfer, str) or not _ID.fullmatch(transfer):
             return 'shape'
@@ -124,6 +138,7 @@ class Direct:
 
     async def claim(self, session, fid, row, req):
         if not self.authority(row):
+            self.dropped(fid, row, session)
             return {'ok': False, 'why': 'gone'}
         transfer = req.get('transfer')
         if not isinstance(transfer, str) or not _ID.fullmatch(transfer):
@@ -187,6 +202,12 @@ class Direct:
             # A fixed result, never exception text: URLs/signatures/cipher keys cannot enter logs.
             claim['failed'] = True
             claim['ready'] = False
+            why = 'upload_failed'
+            try:
+                source(row['rec'])
+            except (OSError, media.Gone):
+                why = 'file_changed'
+            self.dropped(fid, row, claim['session'], why)
 
     async def authorize(self, message):
         """Only called for a challenge from our authenticated relay host socket."""
@@ -195,14 +216,9 @@ class Direct:
         row = self.downloads.offers.get(fid) if isinstance(fid, str) else None
         if (not row or not claim or not claim['ready'] or claim['transfer'] != transfer
                 or message.get('device_pk') != wire.b64u(claim['signer'])
-                or type(index) is not int or not 0 <= index < math.ceil(row['rec']['bytes'] / cipher.CHUNK)
-                or not self.valid(fid, row, claim)):
+                or type(index) is not int or not 0 <= index < math.ceil(row['rec']['bytes'] / cipher.CHUNK)):
             return False
-        try:
-            await asyncio.to_thread(source, row['rec'])
-        except (OSError, media.Gone):
-            return False
-        return self.valid(fid, row, claim)
+        return await self.check(fid, row, claim, lambda: self.valid(fid, row, claim))
 
     async def _upload(self, fid, row, claim):
         from .private_http import RelayFiles
