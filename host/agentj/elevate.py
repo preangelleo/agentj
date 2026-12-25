@@ -76,8 +76,11 @@ RESULTS_KEEP = 100
 
 
 REQUEST_WAIT = 100
-SECRET_SOURCE_DETAIL = ("无法核实此命令属于主人当前回合，未发送密钥卡 / "
-                        "Agent J could not verify that this command belongs to the owner's current turn, so no secret card was sent")
+SECRET_SOURCE_DETAIL = ("没有发密钥卡：现在做的是好友、访客或已解绑设备派来的事，或命令不在主人的 Agent 会话里。请主人自己说一次。 / "
+                        "No secret card was sent: this work came from a friend, a guest or a device no longer paired, or the "
+                        "command is outside the owner's Agent session. The owner can ask")
+OWNER_ASKED_DETAIL = ("主人自己要了同一个密钥，这张卡已换成主人的那张。 / "
+                      "The owner asked for the same key, so their own card replaced this one")
 MAX_SECRET_KEYS = 8
 NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
 _ID = re.compile(r"[0-9a-f]{32}")
@@ -93,25 +96,6 @@ def external_support(host, op, req=None) -> bool:
     need = (provenance.owner_grant_required(agent, step, {k: v for k, v in req.items() if k != "t"})
             if isinstance(req, dict) else provenance.owner_grant_required(agent))
     return step is not None and (need or (not provenance.owner_speaking(agent) and not approval_level.autonomous(host)))
-
-
-def _secret_source_result(agent, chat_proof, fallback_proof):
-    """Add retry diagnostics only when an existing proof recorded background overlap."""
-    result = {"result": "refused", "why": "secret_source", "detail": SECRET_SOURCE_DETAIL}
-    overlap = "background_nonowner_overlap"
-    if overlap not in (chat_proof, fallback_proof):
-        return result
-    tasks = getattr(agent, "bg_live", {})
-    kinds = tuple(tasks.values()) if isinstance(tasks, dict) else ()
-    result.update(
-        reason_code=overlap,
-        blocking_tasks=[
-            f"{label} {i + 1}" for kind, label in (("shell", "Background command"), ("subagent", "Sub-agent"))
-            for i in range(min(8, kinds.count(kind)))
-        ],
-        retry_after="background_tasks_end_and_owner_turn",
-    )
-    return result
 
 
 class Refused(Exception):
@@ -1290,6 +1274,7 @@ class Elevator:
         self.bg: set[asyncio.Task] = set()
         self.completed: dict[str, dict] = {}
         self.secret_waiters: dict[str, int] = {}
+        self.outside_denied: str | None = None      # the turn, not the owner's, whose key card the owner declined
         self.review_requests: set[asyncio.Task] = set()
         self.review_operations: dict[str, dict] = {}
         self._chat_env_keys = weakref.WeakValueDictionary()
@@ -1338,8 +1323,6 @@ class Elevator:
             if c.get("cancel") is not None:
                 c["cancel"].set()
         self.grants.clear("gone")
-        if queue := self.__dict__.get("secret_queue"):
-            queue.close()
         self.cancel_all('gone')
         if self.review_requests:
             await asyncio.gather(*list(self.review_requests), return_exceptions=True)
@@ -1534,8 +1517,31 @@ class Elevator:
             if o is not c and o["kind"] == "secret" and not o.get("busy") and target(o) == target(c):
                 self._finish(o, {"result": "saved", "elsewhere": True, **({"receipt": res["receipt"]} if res.get("receipt") else {})})
 
+    def place(self, card: dict) -> None:
+        """Whose place a fill-in card takes (see _held), by the record of who asks for it."""
+        from . import approval_material, approval_review
+        if type(approval_review.ORIGIN.get()) is approval_material.Outside:
+            card['_outside'] = str(getattr(self.host, 'outside_turn', None))
+        elif self._held(card) is None:
+            # The owner asks for it: their own card, never one with an outsider's words on it.
+            for c in list(self.cards.values()):
+                if '_outside' in c and c['dest_spec'] == card['dest_spec'] and not c.get('busy'):
+                    self._finish(c, {"result": "refused", "why": "owner_asked", "detail": OWNER_ASKED_DETAIL})
+
+    def _held(self, card: dict) -> dict | None:
+        """Why no further card may open now. A turn that is not the owner's has one place of its own, never one of the
+        owner's, and none once the owner declined its card: not before another message from outside."""
+        still_open = [c for c in self.cards.values() if not c["fut"].done()]
+        if '_outside' not in card:
+            return {"result": "busy"} if sum('_outside' not in c for c in still_open) >= MAX_OPEN else None
+        if self.outside_denied == card['_outside']:
+            return {"result": "denied"}
+        return {"result": "busy"} if any('_outside' in c for c in still_open) else None
+
     def _finish(self, c: dict, result: dict) -> None:
         if not c["fut"].done():
+            if '_outside' in c and result.get('result') == 'denied':
+                self.outside_denied = c['_outside']
             adapter = c.get('review_adapter')
             if adapter is not None and result.get('result') != 'retry':
                 adapter.ended(result.get('result'))
@@ -1616,6 +1622,8 @@ class Elevator:
             return False
 
     async def request(self, card: dict, gone: asyncio.Future | None = None, on_card=None) -> dict:
+        if (card.get('dest_spec') or {}).get('mode') == 'mail':     # the other keys got their place where their command came in
+            self.place(card)
         return await self._request(card, gone, on_card)
 
     async def _request(self, card, gone, on_card, *, _chat=None, _owner_live=None):
@@ -1711,15 +1719,16 @@ class Elevator:
         unattended = provenance.unattended_turn(getattr(self.host, "agent", None))
         # Main/host/external turn labels do not decide tool authority. The
         # controller below still requires its concrete paired signed request.
-        if len([c for c in self.cards.values() if not c["fut"].done()]) >= MAX_OPEN:
-            return {"result": "busy"}
+        if (held := self._held(card)) is not None:
+            return held
         if card["kind"] == "sudo" and (left := locked_for(self.st)):
             audit(self.st, None, kind="sudo", result="locked", reason="locked")
             return {"result": "locked", "secs": left}
         if not self.host._approvers():
             audit(self.st, None, kind=card.get("kind"), result="no_device", reason="no_device")
             return {"result": "no_device"}
-        same_owner_task = provenance.same_owner_source(getattr(self.host, "agent", None)) or bool(unattended)
+        actor = getattr(self.host, "agent", None)      # a proven Same owner turn is the owner's: grants decide as for them
+        same_owner_task = provenance.same_owner_source(actor) and not provenance.same_owner_turn(actor) or bool(unattended)
         single_use = bool(card.get("_single_use"))
         if (card["kind"] == "sudo" and not single_use and native_authority is None
                 and not same_owner_task and (auto := await self.grants.auto(card, gone)) is not None):
@@ -1753,8 +1762,8 @@ class Elevator:
                 return {'result': 'refused', 'why': 'dest'}
             if self.host.agent is not agent or owner.get('session') != str(self.host.hist.epoch) or self.host.stopped():
                 return {'result': 'refused', 'why': 'authority_changed'}
-            if sum(not opened['fut'].done() for opened in self.cards.values()) >= MAX_OPEN:
-                return {'result': 'busy'}
+            if (held := self._held(c)) is not None:
+                return held
         if _chat is not None or '_batch_input' in c:
             c['_chat_loop'] = asyncio.get_running_loop()
             for key, limit in (('purpose', 300), ('reason', 300), ('dest', 1100)):
@@ -1931,7 +1940,7 @@ class Elevator:
         self.st.log("elev_done", id=c["id"], kind=c["kind"], result=res["result"])
         if c["kind"] == "secret":
             remember(self.st, c["id"], {"result": res["result"], "until": None,
-                                        **{k: res[k] for k in ("why", "detail", "receipt", "key_hint") if res.get(k) is not None}})
+                                        **{k: res[k] for k in ("why", "detail", "receipt", "key_hint", "offline") if res.get(k) is not None}})
         res["id"] = c["id"]
         report = getattr(c.get('_chat_input'), 'report', None)
         if report is not None:
@@ -2637,7 +2646,7 @@ class Elevator:
         from .compose import Send
         from .provenance import system
         try:
-            h.agent.submit(Send("agentj-secret", rid, 0, text=secret_notice(res, getattr(h, "lang", "zh")), by="Agent J",
+            h.agent.submit(Send("agentj-secret", rid, 0, text=secret_notice({"name": (read_results(self.st).get(rid) or {}).get("name"), **res}, getattr(h, "lang", "zh")), by="Agent J",
                                 source=system()))
             self.st.log("secret_handover", id=rid, result=res["result"])
         except Exception as e:
@@ -2727,59 +2736,11 @@ class Elevator:
             raise Refused("dest", "the destination is unavailable or changed") from None
         return _ChatInput(card, agent, str(origin["session"]), origin["message_id"], _chat_target(card), destination, report), report
 
-    async def native_secret_request(self, req, agent, origin, live, published, proven=True):
-        """A completed current native main call, or an R-0084 queue ticket (proven=False: a strict, turn-bound card)."""
-        from . import approval_review, card_turn
-
-        if not live():
-            return
-        token = None
-        try:
-            with approval_review.origin_scope(origin):
-                token = card_turn.verified(self.host, approval_review.ORIGIN.get()) if proven else None
-                card = norm_secret(req, self.st.root)
-                card["reason"] = card["purpose"]
-                if await self._existing_secret_names(card, req):
-                    result = {"result": "already_saved"}
-                else:
-                    chat, report = await self._chat_secret(agent, origin, card)
-                    async def sent(_card):
-                        report.detach()
-                        if not published.done():
-                            published.set_result(None)
-                    result = await self._request_scoped(card, None, sent, live, _chat=chat)
-                    if report.detached:
-                        return  # Receipt owns the outcome notification after the card was delivered.
-        except Refused as exc:
-            result = {"result": "refused", "why": exc.why}
-        finally:
-            if token is not None:
-                card_turn.VERIFIED.reset(token)
-        if live():
-            self.host.agent_notice("SECRET_REQUEST_RESULT: " + json.dumps(result))
-
-    async def _secret_refused(self, peer, chat_proof, fallback_proof, req=None):
-        """R-0084: the refusal receipt. Only a background-overlap refusal outside a concurrent child may queue."""
-        from . import secret_queue
-        agent = self.host.agent
-        send = getattr(agent, "cur_send", None)
-        res = _secret_source_result(agent, chat_proof, fallback_proof)
-        if req is not None and res.get("reason_code"):
-            queue = self.__dict__.get("secret_queue") or self.__dict__.setdefault("secret_queue", secret_queue.Queue(self))
-            res = await queue.offer(req, peer, res)
-        if res.get("queue") != "queued":
-            with contextlib.suppress(Exception):
-                await asyncio.to_thread(secret_queue.bind_refusal, self.host, peer, res.get("reason_code") or res["why"])
-            if (getattr(agent, "offer_turn_repair", None) and agent.cur_send is send
-                    and self.host.agent is agent):
-                agent.offer_turn_repair()
-        return res
-
     def _single_use_sudo(self, agent, send, card):
         """A live application connection can ask for one signed decision, never reuse one."""
         from . import application_ingress, approval_material, card_turn
         frame = application_ingress.current(self.host)
-        if frame is None or send is None or self.host.agent is not agent or getattr(agent, 'cur_send', None) is not send:
+        if frame is None or self.host.agent is not agent or getattr(agent, 'cur_send', None) is not send:
             raise Refused("application_ingress_unverified", application_ingress.unverified_detail())
 
         revoked = card_turn.revocations(self.host)
@@ -2806,7 +2767,6 @@ class Elevator:
         origin_token = verified_token = None
         app_scope = None
         chat_source = None
-        chat_proof = fallback_proof = 'not_checked'
         uid = None
         try:
             sock = w.get_extra_info("socket")
@@ -2834,74 +2794,51 @@ class Elevator:
             owner_card = payment or fetch or op == "sudo"
             agent = self.host.agent if owner_card else None
             send = getattr(agent, "cur_send", None)
-            if owner_card and uid == os.getuid():
-                from . import approval_material
-                await approval_material.observe_phone_delivery(self.host, peer)
             app_scope = application_ingress.native(self.host, w, line, peer, uid)
             app_scope.__enter__()
             if owner_card or op in ("secret", "secret_out", "fn", "secret_run"):
-                from . import bounded_plan, approval_review, provenance, ctl_auth
-                if peer is None and sys.platform == "darwin":
-                    from .core.process_evidence import peer_pid
-                    peer = peer_pid(w)
-                if req['t'] in ('secret', 'secret_out') and uid == os.getuid():
-                    from . import approval_material
-                    await approval_material.observe_phone_delivery(self.host, peer)
-                if req['t'] == 'secret' and uid == os.getuid():
-                    from . import approval_material
-                    chat_source, chat_proof = await asyncio.to_thread(
-                        approval_material.probe_secret_source, approval_material.verified_secret_chat, self.host, peer)
+                from . import approval_material, approval_review, provenance, ctl_auth
                 if owner_card and uid != os.getuid():
                     if op == "sudo":
                         raise Refused("application_ingress_unverified", application_ingress.unverified_detail())
                     raise Refused("group_source")
-                if owner_card and send is not None:
-                    if provenance.turn_source(agent) == provenance.phone():
-                        proof = await asyncio.to_thread(approval_material.verified_secret_chat, self.host, peer)
-                        incoming_origin = proof[1] if proof and proof[0] is agent else None
-                    else:
-                        incoming_origin = await asyncio.to_thread(approval_material.secret_request_origin, self.host, peer)
-                elif chat_source:
-                    incoming_origin = chat_source[1]
-                elif req['t'] == 'secret' and uid == os.getuid():
-                    incoming_origin, fallback_proof = await asyncio.to_thread(
-                        approval_material.probe_secret_source, approval_material.secret_request_origin, self.host, peer)
-                else:
-                    incoming_origin = await asyncio.to_thread(bounded_plan.caller_origin, self.host, peer)
+                if op == 'secret' and uid == os.getuid():
+                    chat_source = await asyncio.to_thread(approval_material.verified_phone_chat, self.host, peer)
+                resolve = (approval_material.secret_caller_origin if op == 'secret' and uid == os.getuid()
+                           else approval_material.verified_caller_origin)
+                incoming_origin = chat_source[1] if chat_source else await asyncio.to_thread(resolve, self.host, peer)
                 from . import card_turn
-                if op not in ('secret_out', 'sudo'):
-                    verified_token = card_turn.verified(self.host, incoming_origin)
-                agent_pids = self.host._agent_pids()
-                caller = ctl_auth.refusal(peer, os.getpid(), agent_pids) if incoming_origin is None else None
-                if incoming_origin is None and caller is None and ctl_auth.has_tty(peer) and not (owner_card and send is not None):
+                terminal = (incoming_origin is None and ctl_auth.has_tty(peer)
+                            and ctl_auth.refusal(peer, os.getpid(), self.host._agent_pids()) is None)
+                if terminal:
                     turn = self.host.hist_add({"k": "host", "name": "Agent J 主机", "text": "本人在本机终端发起这项受控操作。"}, "", "done")
                     incoming_origin = approval_review.remember(self.host, turn, provenance.terminal())
+                if op not in ('secret_out', 'sudo'):
+                    verified_token = card_turn.verified(self.host, incoming_origin)
                 if owner_card:
-                    roster = getattr(agent, 'claude_children', None)
                     # Recheck the original issuer even if another turn starts while the signed card waits.
+                    harness, message = getattr(agent, 'proc', None), getattr(send, 'approval_origin', None)
                     def owner_live():
-                        return (self.host.agent is agent and (send is None or
-                                (getattr(send, 'state', None) not in ('cancelled', 'failed') and incoming_origin == getattr(send, 'approval_origin', None)
-                                 and provenance.owner_intent(getattr(send, 'source', None), send)
-                                 and approval_material.feedback_pairing_live(self.host, send))))
-                    valid = (owner_live() and send is getattr(agent, 'cur_send', None)
-                             and card_turn.owner_source(incoming_origin) and application_ingress.allowed(self.host)
-                             and provenance.owner_speaking(agent) and not getattr(agent, 'peer_low', False)
-                             and (not roster or roster.live() and roster.send is send and not roster.notice))
+                        same = self.host.agent is agent and (terminal or getattr(agent, 'proc', None) is harness)
+                        if not same or terminal or send is None:
+                            return same
+                        other = provenance.normalize(getattr(send, 'source', None)).get('kind') == 'same_owner'
+                        return (getattr(send, 'state', None) not in ('cancelled', 'failed')
+                                and getattr(send, 'approval_origin', None) == message
+                                and (not other or provenance.same_owner_send(self.host, send))
+                                and approval_material.feedback_pairing_live(self.host, send))
+                    valid = (owner_live() and (terminal or send is getattr(agent, 'cur_send', None))
+                             and card_turn.owner_source(incoming_origin) and application_ingress.allowed(self.host))
                     if op == 'sudo':
                         sudo_card = norm_sudo(req)
-                        # Owner proof controls existing grant eligibility, not permission to ask.
-                        if valid:
+                        # The owner's own words may reuse a grant they signed; any other turn asks for one fingerprint.
+                        if valid and (terminal or provenance.owner_speaking(agent) and not getattr(agent, 'peer_low', False)):
                             verified_token = card_turn.verified(self.host, incoming_origin)
                         elif not (peer == os.getpid() and send is None and provenance.turn_source(agent) == provenance.terminal()
                                   and not provenance.untrusted_turn(agent)):
                             owner_live = self._single_use_sudo(agent, send, sudo_card)
-                            incoming_origin = await asyncio.to_thread(approval_material.sudo_display_origin, self.host, peer, send)
-                    elif not valid:
-                        if send and provenance.owner_intent(getattr(send, 'source', None), send) and application_ingress.tainted(self.host):
-                            self.host._renew_own_claude = getattr(agent, 'proc', None)
-                        if not payment:
-                            raise Refused("group_source")
+                    elif not valid and not payment:
+                        raise Refused("group_source")
                 origin_token = approval_review.ORIGIN.set(incoming_origin or {})
             if op in ("busy_native", "busy_list"):
                 from . import busy_native
@@ -3002,7 +2939,7 @@ class Elevator:
                 w.close()
                 return
             if isinstance(req, dict) and req.get("t") == "host_diagnostics":
-                from . import host_diagnostics, approval_level, provenance, approval_material, privacy_host
+                from . import host_diagnostics, privacy_host
                 op = req.get("op")
                 why = host_diagnostics.caller_refusal(req, sock, self.host)
                 if op in host_diagnostics.SUPPORT_SUBMISSIONS:
@@ -3012,14 +2949,12 @@ class Elevator:
                 elif why:
                     res = host_diagnostics.refused(why)
                 else:
-                    with approval_material.capture(self.host, peer, req) as captured, privacy_host.broker_scope(
-                            self.host, peer if uid == os.getuid() else None):
+                    with privacy_host.broker_scope(self.host, peer if uid == os.getuid() else None):
                         if op == "reconnect":
                             ctl = host_diagnostics.reconnect_ctl(self.host, peer if uid == os.getuid() else None)
                             res = await asyncio.to_thread(host_diagnostics.execute, self.st, req, _reconnect_ctl=ctl)
                         else:
                             res = await asyncio.to_thread(host_diagnostics.execute, self.st, req)
-                    res = approval_material.finish_capture(self.host, captured, peer, req, res)
                 w.write((json.dumps(res, ensure_ascii=False) + "\n").encode())
                 await w.drain()
                 w.close()
@@ -3081,6 +3016,9 @@ class Elevator:
                     res = await upgrade_friend.owner_request(self.host, req.get("version"), fenced=True)
                 elif req["op"] == "friend":
                     res = await upgrade_friend.answer(self.host, fenced=True)
+                elif req["op"] == "session":    # a proven Same owner request: the host's own /update job, as unfenced
+                    from . import session_update
+                    res = await session_update.start(self.host, None, "fenced")
                 else:                           # … and install / restart / rollback ops refuse during a friend turn
                     res = upgrade_friend.host_op_refusal(self.host, req) or \
                         await asyncio.to_thread(update.host_op, self.st, req, self._upgrade_mem)
@@ -3104,7 +3042,7 @@ class Elevator:
                 else:
                     from . import switch_harness
                     from . import opencode_switch_key
-                    origin = await opencode_switch_key.capture_after_delivery(self.host, req, peer)
+                    origin = opencode_switch_key.capture(self.host, req, peer)
                     res = await asyncio.to_thread(switch_harness.host_job, self.st, req, **({"origin":origin} if origin else {}))
                     opencode_switch_key.admitted(self.host, req, res, origin)
                 w.write((json.dumps(res) + "\n").encode())
@@ -3252,7 +3190,7 @@ class Elevator:
                 elif req["t"] == "mail_status":
                     res = {"ok": True, **await asyncio.to_thread(mail.view)}
                 else:
-                    res = await mail.secret_card()
+                    res = await mail.asked_for_key(peer if uid == os.getuid() else None)
                 w.write((json.dumps(res, ensure_ascii=False) + "\n").encode())
                 await w.drain()
                 w.close()
@@ -3358,31 +3296,28 @@ class Elevator:
                     spec = card['dest_spec']
                     origin = incoming_origin or {}
                     verified = origin.get('verified') is True and not origin.get('suspicious')
-                    known_agent = caller == 'agent'
-                    from . import shared_secret_request
-                    native_receipt = (shared_secret_request.receipt(self.host, req, peer) if uid == os.getuid() else None)
-                    if native_receipt or (shared_secret_request.concurrent(self.host.agent)
-                            and (ctl_auth.refusal(peer, os.getpid(), agent_pids) is not None or not ctl_auth.has_tty(peer))):
-                        res = native_receipt
-                        if res is None:
-                            outcome = 'native_main_call_missing' if fallback_proof == 'not_checked' else fallback_proof
-                            self.st.log('secret_source_refused', code=chat_proof, outcome=outcome, status='source_missing')
-                            res = await self._secret_refused(peer, chat_proof, outcome)
-                        w.write((json.dumps(res, ensure_ascii=False) + "\n").encode())
-                        await w.drain()
-                        w.close()
-                        return
-                    if not verified and (spec.get('keys') or origin or known_agent or caller == 'terminal'
-                                         or fallback_proof == 'secret_request_not_owner'):
-                        with contextlib.suppress(Exception):
-                            self.st.log('secret_source_refused', code=chat_proof, outcome=fallback_proof,
-                                        status='source_untrusted' if origin else 'source_missing')
-                        res = await self._secret_refused(peer, chat_proof, fallback_proof, req)
-                        w.write((json.dumps(res, ensure_ascii=False) + "\n").encode())
-                        await w.drain()
-                        w.close()
-                        return
+                    if not verified and (spec.get('keys') or origin or ctl_auth.refusal(
+                            peer, os.getpid(), self.host._agent_pids()) in ('agent', 'terminal')):
+                        self.st.log('secret_source_refused', status='source_untrusted' if origin else 'source_missing')
+                        raise Refused('secret_source', SECRET_SOURCE_DETAIL)
                     existing = await self._existing_secret_names(card, req)
+                    if not existing:
+                        self.place(card)
+                    # A sub-agent, or the Agent once more, asking for the same key waits on the card already on the phone
+                    # (the owner's side on an outsider's card only once it is signed).
+                    asked = next((c for c in self.cards.values() if c.get('_asked') and c['_asked'] == _chat_target(card)
+                                  and not c['fut'].done() and req.get('replace') is not True
+                                  and ('_outside' not in c or '_outside' in card or c.get('busy'))), None)
+                    if asked is not None and not self._source_allows(asked):     # no fingerprint can open that one any more
+                        self._finish(asked, {"result": "refused", "why": "authority_changed"})
+                        asked = None
+                    if asked is not None and not existing:
+                        w.write((json.dumps({'result': 'pending', 'id': asked['id'], 'name': card['name'],
+                                             'secs': max(0, int(asked['deadline'] - time.monotonic()))}) + "\n").encode())
+                        await w.drain()
+                        w.close()
+                        return
+                    card['_asked'] = _chat_target(card)
                 on_card = None
                 if req.get("early") is True:
                     async def on_card(c):
@@ -3396,7 +3331,7 @@ class Elevator:
                         if not gone.done():
                             gone.set_result(True)
                     watch = asyncio.create_task(eof())
-                    res = await self._request(card, gone, on_card, _owner_live=owner_live if send else None)
+                    res = await self._request(card, gone, on_card, _owner_live=owner_live if send or card.get('_single_use') else None)
                 elif existing:
 
 
@@ -3522,7 +3457,7 @@ MSG = {
     "stopped": "已急停，没有发卡片。/ Agent J is stopped; no card was sent.",
     "locked": "管理员密码连续输错，已暂时锁定 {secs} 秒。/ Too many wrong passwords; locked for {secs} s.",
     "bad_password": "主机未接受管理员验证，命令未执行。请勿自行重发同一项确认。主人重新发起时，可手动输入主机密码，避免浏览器自动填入旧密码。/ The host did not accept administrator authentication. The command did not run. Do not send the same confirmation again. On a fresh owner request, type the host password manually if browser autofill may use an older one.",
-    "no_device": "没有能批准的已配对手机。/ No paired phone that can approve.",
+    "no_device": "没有能批准的已配对手机。运行 `agentj pair` 配对手机后再试。/ No paired phone that can approve. Run `agentj pair` to pair a phone, then try again.",
     "busy": "已经有太多张卡在等手机处理。/ Too many cards are already waiting on the phone.",
     "authority_changed": "请求已取消、会话已切换或配对已失效。请在已配对的遥控器上核对。/ Request cancelled, session changed or pairing expired. Check your paired remote.",
     "group_source": "这一轮没有核验过的主人或委托来源，不能请求批准，没有发卡片；不是主人手动拒绝。/ This turn has no verified owner or delegated source; no approval card was sent. The owner did not reject it.",
@@ -3541,6 +3476,9 @@ SECRET_MSG = {
               "on the phone; nothing was saved. Do not keep asking; ask the owner before sending a new card.",
     "timeout": "10 分钟内手机上没人提交，卡片已过期，什么都没保存。/ Nobody submitted on the phone within 10 minutes; the card "
                "expired and nothing was saved.",
+    "remote_gone": "遥控器已断开：现在没有遥控器在线，卡片没人填，已经过期，什么都没保存。打开手机上的 Agent J，再重新运行这条命令。"
+                   "/ Remote disconnected: no remote is online, so the card expired unanswered and nothing was saved. "
+                   "Open Agent J on your phone, then run the same command again.",
     "pending": "卡片还在手机上等主人处理（还剩 {secs} 秒）。不要再发卡，也不要让主人重填：主人提交后结果会以〔Agent J 系统提示〕自动告诉你；"
                "也可运行 `agentj secret result {id} --wait` 查看。/ Still waiting on the phone ({secs} s "
                "left). Do not send another card or ask the owner again: the outcome reaches you as an [Agent J system notice] once "
@@ -3574,6 +3512,11 @@ def secret_notice(res: dict, lang: str = "zh") -> str:
     elif res.get("result") == "denied":
         body = (f"The owner tapped \u201cDon't provide\u201d on the secret card for {name}; nothing was saved. Do not keep "
                 "asking." if en else f"主人在手机上对 {name} 的密钥卡点了「不提供」，没有保存。不要反复追问。")
+    elif res.get("result") == "timeout" and res.get("offline"):
+        body = (f"Nobody filled in the secret card for {name}; it expired and nothing was saved. No remote is online. Ask the "
+                "owner to open Agent J on the phone, then run the same command again." if en
+                else f"{name} 的密钥卡没人填，已经过期，什么都没保存。遥控器已断开，现在没有遥控器在线。"
+                     "请主人打开手机上的 Agent J，再重新运行这条命令。")
     elif res.get("result") == "timeout":
         body = (f"Nobody filled in the secret card for {name} within 10 minutes; it expired and nothing was saved."
                 if en else f"{name} 的密钥卡 10 分钟内没人填，已过期，什么都没保存。")
@@ -3589,7 +3532,7 @@ def _say(res: dict, kind: str = "") -> str:
     if res.get("outcome") == "denied":
         return "主人在手机上点了拒绝。/ The owner tapped Decline."
     table = {**MSG, **SECRET_MSG} if kind in ("secret", "secret_out") else MSG
-    key = "remote_gone" if res.get("result") == "timeout" and res.get("offline") and table is MSG else res.get("result")
+    key = "remote_gone" if res.get("result") == "timeout" and res.get("offline") else res.get("result")
     if key == "refused" and not res.get("detail") and res.get("why") in ("group_source", "authority_changed"):
         key = res["why"]
     return table.get(key, str(res.get("result"))).format(
@@ -3636,23 +3579,6 @@ def _secret_report(res: dict, as_json: bool) -> int:
              "skipped": "未校验 / not checked"}[r["verify"]]
         fields = f" · {r['length']} chars · {r['fingerprint']}" if not r.get('names') else ""
         print(f"SECRET_SAVED: {r['name']} → {r['dest']}{fields} · {v}")
-    elif res.get("why") == "secret_source" and res.get("reason_code"):
-        code = res["reason_code"]
-        print(f"SECRET_RESULT: refused — 被主机拒绝：{code} / Host refused: {code} — {res['detail']}", file=sys.stderr)
-        if labels := ", ".join(res.get("blocking_tasks") or ()):
-            print(f"等待后台任务 / Blocking tasks: {labels}", file=sys.stderr)
-        if res.get("queue") == "queued":
-            mins = max(1, int(res.get("expires_in") or 0) // 60)
-            print(f"SECRET_QUEUE: queued · {res['ticket']} — 本轮仍在进行时后台任务一结束，主机就经原审批入口发卡，仍须主人在手机上批准；"
-                  f"不要重复请求。本轮结束、急停、解绑或 {mins} 分钟后排队作废，再在主人回合重试。 / When background work ends while "
-                  f"this turn still runs, the host sends the card through the usual approval; the owner still approves it. Do "
-                  f"not repeat the request. The queue ends with this turn, a stop, an unpair or after {mins} min; then retry in "
-                  f"an owner turn.", file=sys.stderr)
-        elif res.get("queue_reason"):
-            print(f"未排队 / Not queued: {res['queue_reason']}", file=sys.stderr)
-        if res.get("retry_after") == "background_tasks_end_and_owner_turn":
-            print("后台任务结束后，在主人前台回合再试。 / Retry in the owner's foreground turn after background work ends.",
-                  file=sys.stderr)
     else:
         print(f"SECRET_RESULT: {res.get('result')} — {_say(res, 'secret')}", file=sys.stderr)
     if not as_json and (res.get("key_hint") or (res.get("receipt") or {}).get("key_hint")) == "short":

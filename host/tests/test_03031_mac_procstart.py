@@ -15,7 +15,7 @@ import unittest
 from types import SimpleNamespace as NS
 from unittest import mock
 
-from agentj import application_ingress as AI, approval_material as AM
+from agentj import approval_material as AM
 from agentj.core import order_host as OH, orders, process_evidence as PE
 
 EPOCH = calendar.timegm((2026, 11, 3, 13, 50, 34, 0, 0, 0))
@@ -85,18 +85,13 @@ class StartMatches(unittest.TestCase):
             self.assertFalse(PE.start_matches(123456, (1, 1234.56, '123456')))
 
 
-def host():
-    return NS(agent=None, hist=NS(epoch=1), _nonowner_spans=[], _nonowner_floor=0.0)
-
-
 class OwnerTree(unittest.TestCase):
-    """_owner_tree on a mocked darwin: Claude session 500 (procStart = UTC string) -> 600 -> caller 700."""
+    """The parent chain on a mocked darwin: Claude session 500 (procStart = UTC string) -> 600 -> caller 700."""
 
     def run_tree(self, rows, start=UTC):
         agent = NS(session={'pid': 500, 'procStart': start}, cur_send=None, untrusted_foreign=False)
-        with darwin(), mock.patch.object(PE, 'darwin_row', lambda pid: rows.get(pid)), \
-                mock.patch.object(AI, '_owner_turn', lambda a: True):
-            return AI._owner_tree(host(), 700, agent)
+        with darwin(), mock.patch.object(PE, 'darwin_row', lambda pid: rows.get(pid)):
+            return bool(AM.descends(700, AM.anchor(agent)))
 
     def rows(self, session_row=ROW):
         return {500: session_row, 600: (500, EPOCH + 50.0, 'M'), 700: (600, EPOCH + 60.0, 'P'),
@@ -118,27 +113,6 @@ class OwnerTree(unittest.TestCase):
         self.assertFalse(self.run_tree(self.rows(), start=TWICE))
         self.assertFalse(self.run_tree(self.rows(), start=None))
         self.assertFalse(self.run_tree({k: v for k, v in self.rows().items() if k != 500}))
-
-
-class DarwinScope(unittest.TestCase):
-    """approval_material._darwin_scope uses the same predicate for the session anchor."""
-
-    def scope(self, start):
-        send = NS(approval_origin={'session': '1', 'message_id': 'm1'}, created=time.monotonic() - 5)
-        agent = NS(session={'pid': 500, 'procStart': start}, cur_send=send, phone_turn=True, phone_seen=True, bg_live={})
-        h = NS(agent=agent, hist=NS(epoch=1), desktop_turn=None, _nonowner_floor=0.0)   # serve remembers; no guest turn
-        now = time.time()
-        rows = {500: ROW, 700: (500, now - 1.0, 'P')}
-        with darwin(), mock.patch.object(PE, 'darwin_row', lambda pid: rows.get(pid)):
-            AM.turn_start(h, send)                    # R-0052: the turn-start stamp (delivered 5 s ago, as `created`)
-            h._turn_started = (send, h._turn_started[1] - 5, *h._turn_started[2:])
-            return AM._darwin_scope(h, 700)
-
-    def test_utc_and_local_accepted_others_refused(self):
-        self.assertEqual(self.scope(UTC)['anchor'], (500, ROW))
-        self.assertIsNotNone(self.scope(TOKYO))
-        self.assertIsNone(self.scope(TWICE))
-        self.assertIsNone(self.scope(None))
 
 
 class OrderHost(unittest.TestCase):

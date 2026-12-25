@@ -7,7 +7,7 @@ import secrets
 import time
 from typing import NamedTuple
 
-from . import compose, local_service_notice, media, privacy, provenance
+from . import compose, local_service_notice, media, owner_lineage, privacy, provenance
 from .private_cipher import MAX_BYTES
 from .text import pick
 
@@ -35,7 +35,7 @@ def remember(host, result, request):
     owner's own Telegram, WeChat, mailbox or registered channel. Friends, groups and outside mail do not."""
     send = getattr(host.agent, 'cur_send', None)
     if (result.get('why') == 'too_big' and send and send is getattr(host, '_turn_send', None)
-            and provenance.owner_intent(send.source, send)):
+            and (provenance.owner_intent(send.source, send) or provenance.same_owner_turn(host.agent))):
         page = host.hist.get(host.cur_turn) or {}
         pending = getattr(send, 'attachment_errors', {})
         from .file_show import request_path
@@ -64,7 +64,7 @@ def capture(host, row, tid):
     row.update(turn=send, sender=send if send and (provenance.is_owner(source) or isinstance(send, Retry)) else None,
                outside=send is not None and provenance.owner_turn_contract(src=source or {}) == 'external_untrusted',
                agent=getattr(host, 'agent', None), epoch=host.hist.epoch, pairing=getattr(host, '_pairing_epoch', 0),
-               stop=downloads.stop_epoch(), state=host.st, history=host.hist)
+               stop=downloads.stop_epoch(), state=host.st, history=host.hist, lineage=owner_lineage.last(host))
     row['session'] = host.st.agent_session(row['agent'].kind) if row['agent'] is not None else None
 
 
@@ -156,6 +156,7 @@ class Retry(compose.Send):
         page = local_service_notice.open_page(host, 'attachment_retry')
         super().__init__('attachment-retry', secrets.token_urlsafe(16), page['id'],
                          text=text + '\nFILE_SHOW_RESULT: ' + payload, source=provenance.system())
+        owner_lineage.stamp(self, row.get('lineage'))
         self.host, self.binding, self.origin = host, row.copy(), origin
         self.errors, self.page = errors, page
         self.files = files

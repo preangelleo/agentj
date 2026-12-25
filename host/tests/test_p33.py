@@ -509,7 +509,7 @@ class Menu(unittest.TestCase):
             self.assertEqual([i["cmd"] for i in r["items"]], ["/" + c for c in ("clear", "compact", "model", "context", "cost",
                                                                               "usage", "status", "help", "stop", "update",
                                                                               "goal", "add-friend", "my-agent-id",   # + P158 goal, P73 friends
-                                                                              "switch-harness", "feedback-to-agentj-father", "learn")])              # + P155
+                                                                              "switch-harness", "feedback-to-agentj-father", "learn", "pending")])   # + P155, 1224 pending
             self.assertEqual(r["skills"], [{"cmd": "/fake-skill", "desc": ""}])
             self.assertIn("compact", r["cmds"])
             (w / ".agentj").mkdir()
@@ -517,7 +517,7 @@ class Menu(unittest.TestCase):
                                            {"cmd": "/a", "desc": "A", "group": "g1", "order": 1}, {"cmd": "/c", "desc": "C", "group": "g2"}]}
             (w / ".agentj" / "menu.json").write_text(json.dumps(doc))
             r = menu.served(str(w), [], "en")
-            self.assertEqual((r["source"], [i["cmd"] for i in r["items"]]), ("file", ["/a", "/b", "/c", "/goal", "/switch-harness", "/feedback-to-agentj-father", "/learn"]))   # P158 /goal, P155 always there
+            self.assertEqual((r["source"], [i["cmd"] for i in r["items"]]), ("file", ["/a", "/b", "/c", "/goal", "/switch-harness", "/feedback-to-agentj-father", "/learn", "/pending"]))   # P158 /goal, P155 always there
             (w / ".agentj" / "menu.json").write_text(json.dumps({"version": 1, "items": [{"cmd": "rm -rf", "desc": ""}]}))
             r = menu.served(str(w), [], "zh")
             self.assertEqual(r["source"], "default")
@@ -560,7 +560,7 @@ class SendApp(unittest.TestCase):
             self.assertEqual(got[-1], big)
             self.assertEqual([(o, c) for o, c, _ in frames if o == wire.OP_BULK], [(wire.OP_BULK, 5)],
                              "BULK only for the ready p33 session")
-            self.assertEqual(host._caps()["caps"], ["p33", "heartbeat", "lt1", "pair1", "mailuv1", "privatefiles1", "privatefiles2", "card_receipt1", "card_ask_receipt1", "card_special_receipt1", "use1", "form1", "cardform1", "busyget", "contacts", "hfind", "cards1", "upg1", "systasks", "wfresume1", "friendreport1", "wf1", "jpalette1", "sk1", "jcards1", "mq5", "hooks1", "externalmcp1", "ss1", "heartbeat_prompt", "queuedrop1"]   # 0378 §10.2b queue_drop
+            self.assertEqual(host._caps()["caps"], ["p33", "heartbeat", "lt1", "pair1", "mailuv1", "privatefiles1", "privatefiles2", "card_receipt1", "card_ask_receipt1", "card_special_receipt1", "use1", "form1", "cardform1", "busyget", "contacts", "hfind", "cards1", "upg1", "systasks", "wfresume1", "friendreport1", "wf1", "jpalette1", "sk1", "jcards1", "mq5", "hooks1", "externalmcp1", "ss1", "heartbeat_prompt", "queuedrop1", "pend1"]   # 0378 §10.2b queue_drop · 1224 §10.2c
                              + (["term_pty1"] if host.term_desk.pty_supported() else []))   # 0.26.9 §38.15: the PTY web terminal   # P426 §39 sk1; P398 ss1 say_sync; P360 §34 jcards1; P286 mq5; P244 §30 wf1; 0.18: long-task cards (§20); P153: pair cards (§4 step 10); P160 busy_get (§22); P184 §25; P188 §28; P203 §29; P207 §2 systask_list
             self.assertIn(host._caps()["asr"], ("ready", "not_installed", "off", "broken"))
 

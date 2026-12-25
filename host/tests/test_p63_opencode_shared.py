@@ -212,22 +212,8 @@ class OwnerV2(_DefaultMode, p60.V2Chain):
         self.extra["shared_session_id"] = sid
         self.owner_sid = sid
         self.log.write_text("")                         # only what Agent J sends from here on
-        # 230e3d150f (0.30.0 UV list) attaches only once the owner's server has loaded Agent J's installed plugin and
-        # it authenticated SharedGuardReady (ADR-579: Agent J never reloads an external server). The stand-in server
-        # started above, before the plugin existed; emulate the owner's server loading the freshly installed plugin.
-        import threading
-        from _native_hook_fixture import opencode_command, opencode_event
-        self._guard_stop = threading.Event()
-        def load_plugin():
-            while not self._guard_stop.wait(0.1):
-                if opencode_command(str(self.work)) and opencode_event(str(self.work), "SharedGuardReady"):
-                    return
-        self._guard_loader = threading.Thread(target=load_plugin, daemon=True)
-        self._guard_loader.start()
 
     def tearDown(self):
-        self._guard_stop.set()
-        self._guard_loader.join(10)
         if self.saved_pw is not None:
             os.environ["OPENCODE_SERVER_PASSWORD"] = self.saved_pw
         self.owner.kill()
@@ -320,7 +306,7 @@ class OwnerV2(_DefaultMode, p60.V2Chain):
         self.extra["shared_session_id"] = "ses_not_there"
         async def script(c):
             await c.say("hi")
-            await c.wait(lambda: any("不能附着" in m for m in c.msgs()))
+            await c.wait(lambda: any("会话不在" in m for m in c.msgs()))
         self.run_chain(script)
         self.assertFalse([r for r in self.requests() if r["m"] != "GET"], "nothing written to the owner's server")
 

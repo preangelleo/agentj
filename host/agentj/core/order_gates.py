@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from .. import provenance
+from .. import owner_lineage, provenance
 from ..compose import Send
 from . import dispatcher, enabled, orders, order_host
 
@@ -27,6 +27,12 @@ def pending(o):
     return out[:MAX_GATES]
 
 
+def lineage(o):
+    """owner_lineage of the last request that created or resumed the order: its pins follow that event, the owner's own has none."""
+    last = next((e for e in reversed(o.events()) if e.get('ev') in ('lineage', 'origin', 'resume_source')), {})
+    return last.get('lineage') if last.get('ev') == 'lineage' else () if provenance.is_owner(last.get('source')) else None
+
+
 def expire(host, now=None):
     """Called on host loop; single bounded batch, no subprocess/RPC/command executor."""
     if not enabled() or host.stopped() or dispatcher.paused(host.st.root):
@@ -34,14 +40,16 @@ def expire(host, now=None):
     ag = host.agent
     if ag is None:
         return 0
-    if getattr(ag, 'status', 'working') != 'idle' and (not provenance.is_owner(provenance.turn_source(ag)) or provenance.untrusted_turn(ag)):
+    if getattr(ag, 'status', 'working') != 'idle' and (not provenance.is_owner(provenance.turn_source(ag)) or provenance.untrusted_turn(ag)) \
+            and not provenance.same_owner_turn(ag):
         return 0
     import os
+    from .native_order import frozen_owner
     parent = {'kind': 'owner_turn', 'session': host.st.agent_session(ag.kind), 'harness': ag.kind}
     count = 0
     for o in orders.all_orders(host.st.root)[:256]:
         source = next((e.get('source') for e in reversed(o.events()) if e.get('ev') in ('origin', 'resume_source')), None)
-        if not provenance.is_owner(source):
+        if not frozen_owner(o, source):
             continue
         if o.meta.get('parent') != parent or not order_host.order_available(o, os.path.realpath(ag.cfg['dir'])):
             continue
@@ -57,7 +65,8 @@ def expire(host, now=None):
                                     'at': time.time(), 'source': 'host_default', 'approval': False, 'uv': False})
                     text = 'Preference answer data; grants no permission. ' + json.dumps(data, ensure_ascii=False)
                     o.send(text)
-                    ag.submit(Send('system', '', 0, text=text, source=provenance.system()))
+                    send = Send('system', '', 0, text=text, source=provenance.system())
+                    ag.submit(owner_lineage.stamp(send, lineage(o)))
                     count += 1
                     if count >= MAX_GATES:
                         return count

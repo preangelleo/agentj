@@ -7,7 +7,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from agentj import approval_material, approvals, claude_children, cloud, library, names, provenance, wire
+from agentj import approvals, claude_children, cloud, library, names, provenance, wire
 from agentj.browser_login import RequestPhone
 from _p541_device import Phone
 import test_ebcn_owner_turn_source as events
@@ -79,7 +79,6 @@ class OwnerCards(unittest.IsolatedAsyncioTestCase):
         self.roster = self.agent.claude_children = claude_children.Roster(self.agent, self.agent.proc)
         self.note('system', subtype='init')
         self.send = await self.owner_turn('Check coverage, the list, volume ownership and the draft.', 'owner')
-        approval_material.turn_start(self.host, self.send)
         self.assertIs(self.roster.send, self.send)
         self.assertTrue(self.roster.live())
         await asyncio.sleep(.08)  # cross the /proc start-time tick
@@ -203,8 +202,6 @@ class OwnerCards(unittest.IsolatedAsyncioTestCase):
         self.roster.sent('friend', self.send)
         self.note('system', subtype='init', user_message_uuids=['friend'])
         self.note('user', uuid='friend', isReplay=True)
-        approval_material.turn_start(self.host, self.send)
-        await asyncio.sleep(.08)
         await self.check_untrusted('friend')
 
     async def check_untrusted(self, kind):

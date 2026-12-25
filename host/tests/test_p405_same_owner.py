@@ -402,41 +402,38 @@ class SameOwnerTests(Base):
     async def test_upgrade_request_is_handled_on_receipt_and_replies_with_running_version(self):
         from agentj import update
         await self.confirm()
-        self.host.upg = None
-        self.host._upg_live = lambda: self.host.upg is not None
-        self.host.hist_update = lambda *_, **kw: None
-        def open_card(_caller, *, rid):
-            self.host.upg = {"id": rid, "deadline": __import__("time").monotonic() + 600}
-            return {"id": rid, "phones": 1}
-        self.host.upg_open = open_card
+        jobs = self.hand_off_upgrades()
         self.host.st.set_agent_name("Olares")
         elsewhere = pmsg("升级到 99.0.1", grp={"gid":"ef" * 8, "to":[self.b], "by":"phone", "re":None})
         await self.svc.same_owner.forward(self.b, elsewhere, auto=True)
         self.assertIsNone(self.host.upg)
         self.assertFalse(self.sends)
         msg = pmsg("@Olares请升级到 99.0.1", grp={"gid":"cd" * 8, "to":[self.a], "by":"phone", "re":None})
+        # vr-cloud-sameowner-upgrade-1223: the text opens nothing; the main Agent gets the task and its own apply upgrades
+        self.assertTrue(await self.svc.same_owner.forward(self.b, msg, auto=True))
+        await self.claimed_turn(self.sends[-1])
+        self.assertFalse(jobs)
         from agentj import diskq
         flush = diskq.aflush
         observed = []
         async def flush_with_housekeeping():
-            if getattr(self.host, '_upg_preparing', None):
-                entry = self.svc.same_owner.row(self.b)['queue'][msg['mid']]
-                self.assertIsNone(self.host.upg)
+            entry = self.svc.same_owner.row(self.b)['queue'][msg['mid']]
+            if entry.get('upgrade') and not observed:
+                self.assertFalse(jobs)              # bound and on disk before the job starts
                 await self.svc.same_owner._upgrade_receipt(self.b, msg['mid'], entry)
                 self.assertNotIn('receipt', self.svc.same_owner.row(self.b)['queue'][msg['mid']]['upgrade'])
                 observed.append(True)
             return await flush()
-        with patch('agentj.upgrade_friend.known_latest', return_value='99.0.1'), patch.object(diskq, 'aflush', flush_with_housekeeping):
-            job = asyncio.create_task(self.svc.same_owner.forward(self.b, msg, auto=True))
-            for _ in range(20):
-                await self.pump()
-                if job.done():
-                    break
-            self.assertTrue(await job)
+        with patch.object(diskq, 'aflush', flush_with_housekeeping):
+            self.assertIs((await self.apply_upgrade()).get('accepted'), True)
         self.assertEqual(observed, [True])
+        self.assertIsNone(self.host.upg)        # no card
+        [(target, job_id)] = jobs
+        self.assertEqual(target, '99.0.1')
         leases = [data for _, data in self.net.of('relay_state') if data['state'] == 'claimed' and data['mid'] == msg['mid']]
         self.assertEqual([(data.get('upgrade_pending'), data.get('target_upgrade')) for data in leases],
-                         [(True, None), (None, True)])
+                         [(None, None), (None, True)])
+        leases[0] = {**leases[0], 'upgrade_pending': True}      # what a host ≤ 0.33 sends while its card is prepared
         # Route those authentic control frames through the sender and run its actual shortest configured lease.
         msg['relay'] = self.remote.guards.outgoing()
         self.assertTrue(self.remote.guards.remember(self.a, msg, direction='out'))
@@ -450,14 +447,12 @@ class SameOwnerTests(Base):
             self.assertNotIn('upgrade_claimed', pending)
             self.remote.on_app(self.a, leases[1])
             self.assertEqual(self.remote.guards.row(self.a, msg['mid'], 'out')['upgrade_claimed'], self.clock.t)
-        self.assertFalse(self.sends)
-        self.assertEqual(self.host.upg["target"], "99.0.1")
+        self.assertEqual(len(self.sends), 1)
         self.assertFalse(self.net.of('pmsg'))
-        job_id = "a" * 32
-        self.svc.same_owner.upgrade_decision(self.host.upg["id"], "started", job=job_id)
         await self.svc.same_owner.retry()
         self.assertFalse(self.net.of('pmsg'))
         self.clock.t += 30
+        before = update.__version__
         with patch.object(update, '__version__', '99.0.1'):
             await self.svc.same_owner.retry()
             self.assertFalse(self.net.of('pmsg'))  # version alone has no job outcome
@@ -471,43 +466,58 @@ class SameOwnerTests(Base):
             self.svc.guards.sweep()
             await self.svc.same_owner.retry()
         reply = self.net.of('pmsg')[-1][1]
-        self.assertEqual((reply['text'], reply['irt'], reply['end']), ('Agent J 99.0.1 · running', msg['mid'], True))
+        self.assertEqual((reply['text'], reply['irt'], reply['end']), (f'升级成功：{before} → 99.0.1', msg['mid'], True))
 
-    async def test_explicit_same_owner_upgrade_recovers_reply_through_existing_sqlite_outbox(self):
-        from agentj import peer, phone_update, upgrade_friend, update
-        await self.confirm()
+    def hand_off_upgrades(self):
+        """The host's own /update job, recorded instead of installed."""
+        jobs = []
+        async def phone_upgrade(_session, _obj, target=None, job=None, *, session=False):
+            jobs.append((target, job))
         self.host.peers = self.svc
         self.host.upg = None
-        self.host._upg_live = lambda: self.host.upg is not None
+        self.host.phone_upgrade = phone_upgrade
         self.host.hist_update = lambda *_, **kw: None
-        def card(_caller, *, rid):
-            self.host.upg = {"id": rid, "deadline": __import__("time").monotonic() + 600}
-            return {"id": self.host.upg["id"], "phones": 1}
-        self.host.upg_open = card
-        msg = pmsg("请给主机办理升级")
-        await self.svc.same_owner.forward(self.b, msg)
-        send = self.sends[-1]
+        return jobs
+
+    async def claimed_turn(self, send):
         ready = asyncio.create_task(send.wait_ready())
         await settle()
         await self.pump()
         self.assertTrue(await ready)
-        self.host.agent.cur_send = send
+        self.host.agent.host, self.host.agent.cur_send, self.host._turn_send = self.host, send, send
+
+    async def apply_upgrade(self):
+        from agentj import session_update, update
+        with patch.object(update, 'check', return_value={'status': 'newer', 'latest': '99.0.1'}):
+            result = await session_update.start(self.host, None, 'fenced')
+        await settle()
+        return result
+
+    async def test_explicit_same_owner_upgrade_recovers_reply_through_existing_sqlite_outbox(self):
+        from agentj import peer, phone_update, upgrade_friend, update
+        await self.confirm()
+        jobs = self.hand_off_upgrades()
+        msg = pmsg("请给主机办理升级")
+        await self.svc.same_owner.forward(self.b, msg)
+        send = self.sends[-1]
+        await self.claimed_turn(send)
         self.clock.t += 1500  # the explicit entry point is requested late in this turn
         self.assertTrue(await self.svc.guards.begin_reply(self.b, msg['mid']))
-        with patch.object(upgrade_friend, 'known_latest', return_value='99.0.1'):
-            denied = await upgrade_friend.owner_request(self.host, '99.0.1', fenced=True)
+        denied = await self.apply_upgrade()
         self.assertFalse(denied['ok'])
         self.assertIsNone(self.host.upg)
+        self.assertFalse(jobs)
         await self.svc.guards.release_reply(self.b, msg['mid'], 'unused')
         with patch.object(upgrade_friend, 'known_latest', return_value='99.0.1'):
             opened = await upgrade_friend.owner_request(self.host, '99.0.1', fenced=True)
-        self.assertEqual(opened['card'], 'new')
+        self.assertEqual(opened['why'], 'no_friend_request')     # vr-cloud-sameowner-upgrade-1223: nothing to ask the owner
+        self.assertTrue((await self.apply_upgrade())['ok'])
+        self.assertIsNone(self.host.upg)
+        [(target, job)] = jobs
         entry = self.svc.same_owner.row(self.b)['queue'][msg['mid']]['upgrade']
-        self.assertEqual(entry['id'], opened['id'])
+        self.assertEqual((entry['job'], entry['target']), (job, target))
         await send.completed()
-        self.assertFalse((await self.svc.tell(self.b, 'card opened', reply_to=msg['mid']))['ok'])
-        job = 'b' * 32
-        self.svc.same_owner.upgrade_decision(opened['id'], 'started', job=job)
+        self.assertFalse((await self.svc.tell(self.b, 'upgrade started', reply_to=msg['mid']))['ok'])
         phone_update.record_outcome(self.host.st, job, '99.0.1', 'failed')
         # Before enqueue: real JSON latch persisted, no SQLite row. Startup is safe to retry.
         net = peer.PeerNet(self.host.st, self.svc.keys, 'ws://127.0.0.1:9', None, self.svc, clock=self.clock)
@@ -536,7 +546,7 @@ class SameOwnerTests(Base):
                     await self.svc.same_owner.retry()
             row = net.db.execute("SELECT obj FROM outbox WHERE mid=?", (entry['reply_mid'],)).fetchone()
             wire_reply = json.loads(row['obj'])
-            self.assertEqual((wire_reply['text'], wire_reply['irt']), (f'Agent J {update.__version__} · upgrade_failed', msg['mid']))
+            self.assertEqual((wire_reply['text'], wire_reply['irt']), (f'升级没完成：{update.__version__} → 99.0.1。请在那台设备上查看', msg['mid']))
             net.cancel_message(self.b, entry['reply_mid'])
             self.svc.guards.recover_replies()
             self.clock.t += 6

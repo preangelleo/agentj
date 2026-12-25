@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import time
 from urllib.parse import quote
 
@@ -196,7 +197,10 @@ class OpenCodeV2Agent(OpenCodeAgent):
         sid = self.host.st.agent_session(self.kind) if self.persist else None
         if sid:
             st, s = await self.client.request("GET", f"/api/session/{quote(sid)}")
-            if st == 200 and isinstance(_data(s), dict):
+            where = ((_data(s) or {}).get("location") or {}).get("directory") if st == 200 and isinstance(_data(s), dict) else None
+            # not the terminal's conversation it was attached to, nor one of another folder
+            if st == 200 and isinstance(_data(s), dict) and sid != self.cfg.get("shared_pin_owner") and (
+                    not isinstance(where, str) or os.path.realpath(where) == os.path.realpath(self.cfg["dir"])):
                 if self.rules and not ends_with_ours(rules_from_v2(_data(s).get("permissions")), rules_from_v2(self.rules)):
                     st, _ = await self.client.request("PATCH", f"/api/session/{quote(sid)}", {"permissions": self.rules})
                     if st != 200:

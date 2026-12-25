@@ -283,8 +283,8 @@ class CreatorGrants:
                     and agent is self.host.agent and getattr(agent, "cur_send", None) is send
                     and getattr(agent, "proc", None) is agent_proc
                     and isinstance(caller, RequestPhone) and caller.same_pairing(grant.owner)
-                    and caller.matches(self.host, caller.session()) and not provenance.untrusted_turn(agent)
-                    and approval_material.phone_main_live(agent))
+                    and caller.matches(self.host, caller.session())
+                    and not provenance.untrusted_turn(agent))
 
         if not live():
             return {"ok": False, "reason": "owner_phone_required"}

@@ -149,6 +149,19 @@ class ForwardSend(Send):
         return relation and (not r or (r["state"] == "pending" and r.get("reply_state") not in ("sending", "unknown", "done")) or self.data.get("irt") or self.data.get("end")) and (self.approved or (self.owner.active(self.fid) and self.owner.row(self.fid).get("token") == self.token))
 
 
+def upgrade_words(waiting, state, lang):
+    """The one receipt the requesting device gets: old and new version, and whether it worked."""
+    from . import update
+    if not waiting.get('from') or state not in ('running', 'upgrade_failed', 'upgrade_unconfirmed'):
+        return f'Agent J {update.__version__} · {state}'        # a request an earlier version left behind
+    versions = f"{waiting['from']} → {waiting['target']}"
+    if lang == 'zh':
+        return {'running': f'升级成功：{versions}', 'upgrade_failed': f'升级没完成：{versions}。请在那台设备上查看',
+                'upgrade_unconfirmed': f'没收到升级结果：{versions}。请在那台设备上查看'}[state]
+    return {'running': f'Upgrade succeeded: {versions}', 'upgrade_failed': f'Upgrade not finished: {versions}. Check that device',
+            'upgrade_unconfirmed': f'No upgrade result: {versions}. Check that device'}[state]
+
+
 PLAN_ROOT_NOTE = {"zh": "任务授权无效，尚未执行。请重新确认同主人审批根后重试。",
                   "en": "Task approval is invalid; nothing ran. Reconfirm the same-owner approval key and retry."}
 
@@ -889,42 +902,34 @@ class SameOwner:
         used.add(key)
         return proof
 
-    def bind_upgrade(self, fid, mid, token, turn, target, card):
-        """Bind an already claimed incoming task, authenticated by ForwardSend, to the displayed offer."""
-        from .upgrade_friend import CLAIM_SECONDS
-        if not self.active(fid) or self.row(fid).get('token') != token:
-            return False
-        guard = self.svc.guards.row(fid, mid) or {}
-        if guard.get('state') != 'claimed' or guard.get('reply_state', 'pending') != 'pending':
-            return False
-        with self.svc.store._edit('same-owner.json', {}) as rows:
-            entry = rows.get(fid, {}).get('queue', {}).get(mid)
-            if not entry or entry.get('turn') != turn or entry.get('token') != token:
-                return False
-            current = entry.get('upgrade') or {}
-            if current.get('id') and (current['id'] != card or current['target'] != target):
-                return False
-            current.update(id=card, target=target, until=self.svc.clock() + CLAIM_SECONDS)
-            current.setdefault('reply_mid', secrets.token_hex(8))
-            entry['upgrade'] = current
-        with self.svc.store._edit('relay-requests.json', {}) as rows:
-            lease = rows[self.svc.guards.key(fid, mid)]
-            lease['target_upgrade'] = True
-            lease.setdefault('upgrade_claimed', self.svc.clock())
-        self.svc.guards.receipt(fid, mid, 'claimed')
-        return True
+    def upgrade_bound(self, send):
+        """This request already had its one upgrade (running, or finished and its receipt still on the way)."""
+        entry = self.row(send.fid).get('queue', {}).get(send.data['mid']) or {}
+        return bool(entry.get('upgrade'))
 
-    def upgrade_decision(self, rid, result, *, job=None):
-        """Remember the paired phone's decision against the original peer task through the restart."""
-        with self.svc.store._edit('same-owner.json', {}) as rows:
-            for relation in rows.values():
-                for entry in relation.get('queue', {}).values():
-                    waiting = entry.get('upgrade')
-                    if waiting and waiting['id'] == rid:
-                        waiting['decision'] = result
-                        if job:
-                            from .upgrade_friend import RESULT_SECONDS
-                            waiting.update(job=job, issuer=self._upgrade_generation(), until=self.svc.clock() + RESULT_SECONDS)
+    async def start_upgrade(self, send, target, job):
+        """Before the /update job starts, write down which verified request it answers, so the restarted host still owes
+        that device exactly one receipt and never runs the request again. → bound and on disk."""
+        from . import diskq, update
+        from .upgrade_friend import RESULT_SECONDS
+        svc, fid, mid = self.svc, send.fid, send.data['mid']
+        guard = svc.guards.row(fid, mid) or {}
+        if (not live_forward(svc.host, send) or guard.get('state') != 'claimed'
+                or guard.get('reply_state', 'pending') != 'pending'):
+            return False
+        with svc.store._edit('same-owner.json', {}) as rows:
+            entry = rows.get(fid, {}).get('queue', {}).get(mid)
+            if not entry or entry.get('turn') != send.turn or entry.get('token') != send.token or entry.get('upgrade'):
+                return False
+            entry['upgrade'] = {'id': job, 'job': job, 'decision': 'started', 'from': update.__version__, 'target': target,
+                                'issuer': self._upgrade_generation(), 'until': svc.clock() + RESULT_SECONDS,
+                                'reply_mid': secrets.token_hex(8)}
+        with svc.store._edit('relay-requests.json', {}) as rows:
+            lease = rows[svc.guards.key(fid, mid)]
+            lease['target_upgrade'] = True
+            lease.setdefault('upgrade_claimed', svc.clock())
+        svc.guards.receipt(fid, mid, 'claimed')
+        return await diskq.aflush()
 
     def _upgrade_generation(self):
         if not hasattr(self.svc.host, '_upgrade_generation'):
@@ -936,10 +941,6 @@ class SameOwner:
         svc = self.svc
         waiting = entry['upgrade']
         decision = waiting.get('decision')
-        if waiting['id'] in getattr(svc.host, '_upg_preparing', ()):
-            return  # binding is visible to this serve; the same task has not published its card yet
-        if waiting['id'] is None and not waiting.get('status') and svc.clock() < waiting['until']:
-            return  # the live receiver is still completing its delivery checks
         if not self.active(fid) or self.row(fid).get('token') != entry.get('token'):
             svc.guards.block(fid, mid, 'relationship')
             return
@@ -956,12 +957,8 @@ class SameOwner:
                 return
             else:
                 state = 'upgrade_unconfirmed'
-        elif decision in ('cancelled', 'expired', 'replaced'):
-            state = decision
-        elif waiting['id'] and (getattr(svc.host, 'upg', None) or {}).get('id') == waiting['id'] and svc.host._upg_live():
-            return
-        else:
-            state = 'expired'
+        else:       # written by an earlier version, whose card did not survive its restart
+            state = decision if decision in ('cancelled', 'expired', 'replaced') else 'expired'
         async def authorized():
             return self.active(fid) and self.row(fid).get('token') == entry.get('token') and not svc.host.stopped()
         # Pin both bytes and id before handing the reply to the existing idempotent peer outbox.
@@ -969,7 +966,7 @@ class SameOwner:
         with svc.store._edit('same-owner.json', {}) as rows:
             item = rows[fid]['queue'][mid]['upgrade']
             item.setdefault('status', state)
-            result = item.setdefault('receipt', f'Agent J {update.__version__} · {state}')
+            result = item.setdefault('receipt', upgrade_words(item, state, svc.lang))
             reply_mid = item.setdefault('reply_mid', secrets.token_hex(8))
         if await diskq.aflush():
             await svc.tell(fid, result, reply_to=mid, _authorized=authorized, _upgrade_mid=reply_mid)
@@ -1155,48 +1152,9 @@ class SameOwner:
             origin["chain"] = (origin.get("chain", []) + [{"kind": "same_owner", "id": fid}])[-16:]
             origin["task_record"] = "same-owner:" + action_proof["id"]
             send.approval_origin = origin
-        from . import upgrade_friend, update
-        mentions = []
         group = data.get('grp') or {}
-        if group and svc.devices._grp_ok(group) and not is_reply:
-            if svc.keys.id not in group['to']:
-                return svc.guards.block(fid, key, 'delivery_guard')
-            from .owner_group import ALL_WORDS
-            mentions = [svc.st.agent_name(), svc.keys.id, *ALL_WORDS]
-            for other in group['to']:
-                if other != svc.keys.id and self.active(other):
-                    mentions.extend([other, svc.store.name_of(other)])
-        target = upgrade_friend.requested_version(text, mentions=mentions) if not approved and not is_reply and not action_proof and not otg else None
-        if target and not svc.host.stopped():
-            self.queued[(fid, key)] = (agent, send)
-            with svc.store._edit('same-owner.json', {}) as rows:
-                rows[fid]['queue'][key]['upgrade'] = {'id': None, 'target': target, 'until': svc.clock() + 60}
-            with svc.store._edit('relay-requests.json', {}) as rows:
-                rows[svc.guards.key(fid, key)]['target_upgrade'] = True
-            if not await send.wait_ready() or not send.delivery_allowed():
-                return False
-            if update.market_managed():
-                result = {"card": "market_managed"}
-            else:
-                def bind(rid):
-                    return self.bind_upgrade(fid, key, send.token, send.turn, target, rid)
-                result = await upgrade_friend.open_card(svc.host, {"kind": "same_owner", "fid": fid},
-                                                        requested=target, live=send.delivery_allowed, bind=bind)
-            if not send.delivery_allowed():
-                return False
-            # The transport has already acknowledged receipt. Reserve the only threaded reply for the installed
-            # version (or the decision that ended this card). The queue binds it to the relationship generation.
-            if result["card"] in ("new", "reused"):
-                svc.host.hist_update(page['id'], text=upgrade_friend.reply_line(update.__version__, target, False), end='done')
-                return True
-            # Fixed terminal outcomes use the same recoverable, idempotent transport handoff.
-            status = result["card"]
-            with svc.store._edit('same-owner.json', {}) as rows:
-                entry = rows[fid]['queue'][key]
-                entry['upgrade'].update(status=status, reply_mid=secrets.token_hex(8))
-            svc.host.hist_update(page["id"], text=f"Agent J {update.__version__} · {status}", end="done")
-            await self._upgrade_receipt(fid, key, entry)
-            return True
+        if group and svc.devices._grp_ok(group) and not is_reply and svc.keys.id not in group['to']:
+            return svc.guards.block(fid, key, 'delivery_guard')
         if not agent and (approved or is_reply):
             svc.host.hist_update(page['id'], text=('暂时无法办理：主 Agent 未连接。' if zh else 'Cannot start: the main Agent is disconnected.'), end='failed')
             return svc.guards.block(fid, key, 'main_unavailable')

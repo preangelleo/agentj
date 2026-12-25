@@ -672,7 +672,7 @@
   "agent.session_mode": {
    "type": "string",
    "default": "independent",
-   "description": "independent = Agent J's own fenced session (default); shared = attach to the session you have open in your terminal (advanced) / 默认独立会话；shared = 接入你正在用的终端会话（高级）",
+   "description": "independent = Agent J's own fenced session (default); shared = attach to the session open in your terminal (advanced; only when the owner names it) / 默认独立会话；shared = 接入你终端里的会话（高级，主人点名才用）",
    "aliases": [
     "会话模式",
     "session mode"
@@ -689,7 +689,7 @@
   "agent.shared_session_id": {
    "type": "string",
    "default": "",
-   "description": "Exact existing Claude/OpenCode session ID / Agent J 主机现有会话 ID",
+   "description": "Shared mode only: exact existing Claude/OpenCode session ID / 仅共享会话用：现有会话 ID",
    "aliases": [
     "共享会话编号",
     "shared session id"
@@ -703,7 +703,7 @@
   "agent.shared_opencode_port": {
    "type": "integer",
    "default": 0,
-   "description": "Existing OpenCode loopback server port / 现有 OpenCode 回环端口",
+   "description": "Shared mode only: existing OpenCode loopback server port / 仅共享会话用：现有 OpenCode 回环端口",
    "aliases": [
     "共享 OpenCode 端口",
     "shared OpenCode port"
@@ -1361,9 +1361,9 @@
   },
   "ui.card_hot_action": {
    "type": "string",
-   "default": "web-page-report",
+   "default": "pending",
    "tier": "user",
-   "description": "The reply card's bottom-left hot key: which command or skill it runs (default web-page-report; e.g. status, compact, clear, or any skill name) / 回复卡左下角快捷技能键绑定的命令或技能（默认 web-page-report，可换成 status、compact、clear 或任意技能名）",
+   "description": "The reply card's bottom-left button: which command or skill it runs when nothing waits for the owner (default pending; e.g. status, compact, clear, web-page-report or any skill name). While something waits it always opens the list / 回复卡左下角按钮在没有待审批时执行的命令或技能（默认 pending，可换成 status、compact、clear、web-page-report 或任意技能名）；有待审批时一律先打开清单",
    "aliases": [
     "card hot action",
     "hot key",
@@ -1378,7 +1378,7 @@
    "since": "0.22.0",
    "maxLength": 64,
    "pattern": "/?[A-Za-z0-9][A-Za-z0-9_:.\\-]{0,62}",
-   "patternHint": "a command or skill name like web-page-report, status or compact (a leading / is fine)"
+   "patternHint": "a command or skill name like pending, status or compact (a leading / is fine)"
   },
   "ui.composer_buttons": {
    "type": "array",

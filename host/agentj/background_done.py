@@ -9,7 +9,7 @@ import secrets
 import time
 from pathlib import Path
 
-from . import diskq, preference_values as preferences, privacy, provenance
+from . import diskq, owner_lineage, preference_values as preferences, privacy, provenance
 from .compose import Send
 from .state import _write_private
 
@@ -175,7 +175,7 @@ class Notifier:
             notices.append((key, label))
             self.pending[ident] = {"kind": "stall", "label": label, "task_id": key,
                 "since": row.get("since", episode), "ended": episode, "exit_code": None,
-                "foreign": False, "report": "", "report_path": ""}
+                "foreign": False, "report": "", "report_path": "", "lineage": fields.get("lineage")}
         removed = False
         for ident, pending in list(self.pending.items()):
             if pending.get('kind') == 'stall' and pending.get('task_id') not in live:
@@ -276,10 +276,9 @@ class Notifier:
                     **({"stop_reason": "oomd"} if v.get("stop_reason") == "oomd" and v.get("exit_code") == -9 else {}),
                     **({"stop_reason": "sigterm"} if v.get("stop_reason") == "sigterm" and (v.get("exit_code") in (-15, 143, None) or (v.get("exit_code") == 0 and v.get("stop_signal") == 15)) else {}),
                     **({"chain": str(v["chain"])[:32]} if v.get("foreign") is False and v.get("chain") else {}),
+                    **({"lineage": known} if v.get("foreign") is False and (known := self._lineage(v)) is not None else {}),
                     **(end_meta(v) if str(v["key"]).startswith("run:") else
                        {"harness_task": native_task(v), "native": True} if native_task(v) else {}),
-                    **({"host_refused": c} if (c := self.host.__dict__.get("_secret_refusals", {}).pop(native_task(v), None))
-                       else {}),
                 }
         changed |= self.merge()
         for key, value in list(self.pending.items()):
@@ -318,6 +317,13 @@ class Notifier:
                     p.unlink(missing_ok=True)
         if gone:
             diskq.later("file:" + str(self.path), forget)       # behind the save above
+
+    def _lineage(self, v):
+        """Whose request the job goes back to: a `run:` job only as the host recorded it at launch, never from its item."""
+        if str(v.get("key", "")).startswith("run:"):
+            launch = getattr(self.host.busy, "launch", None)
+            return launch.fields(v["key"]).get("lineage") if launch is not None else None
+        return v.get("lineage") if native_task(v) or v.get("native") else None
 
     def merge(self):
         """Fold duplicate native and busy receipts only for verified launches."""
@@ -382,7 +388,7 @@ class Notifier:
 
     @staticmethod
     def eligible(value, now):
-        if (value.get("native") and value.get("end_reason") in ("stop_hook", "task_updated")
+        if (value.get("native") and value.get("end_reason") in ("stop_hook", "task_updated", "not_listed")
                 and value.get("exit_code") is None and now < value["ended"] + NATIVE_EXIT_WAIT):
             return False
         return value.get("stop_reason") != "sigterm" or now >= value["ended"] + WINDOW
@@ -521,7 +527,10 @@ class Notifier:
         if autonomous:
             cid = autonomous[0][1]["chain"]
             autonomous = [(key, value) for key, value in autonomous if value["chain"] == cid]
-        batch = (autonomous or known or unknown or statuses)[:16]
+        pool = autonomous or known or unknown or statuses
+        # The owner's own jobs go first and by themselves: one job nobody can trace would take their turn's sandbox away.
+        pool = [(key, value) for key, value in pool if owner_lineage.live(self.host, value.get("lineage"))] or pool
+        batch = pool[:16]
         minimal = bool(batch and not (autonomous or known or unknown))
         if not batch:
             return None
@@ -551,9 +560,6 @@ class Notifier:
                 lines.append(ended_text(v, zh, seconds, f"『{label}』" if zh else f" '{label}'"))
             if v.get("stop_reason") == "oomd":
                 lines.append(_oom_notice(zh))
-            if isinstance(refused := v.get("host_refused"), str) and re.fullmatch(r"[a-z_]{1,48}", refused):
-                lines.append(f"其中的密钥卡请求被主机拒绝：{refused}，密钥卡没有发出。" if zh else
-                             f"Its secret card request was refused by the host: {refused}; no secret card was sent.")
             todo = v.get("todo")
             if isinstance(todo, str) and re.fullmatch(r"t[1-9][0-9]{0,17}", todo):
                 lines.append((f"关联待办 {todo}：只在获准验收且可写的回合，验收通过后才用 agentj card todo done --entry {todo} --note '<验收结论>' 标完成；"
@@ -629,6 +635,7 @@ class Notifier:
         # The host composed this notice. The task source below still controls
         # escaping and authority, even for an unverified batch.
         send.host_notification = True
+        owner_lineage.stamp(send, owner_lineage.union([v.get("lineage") for _, v in batch]))
         send.background_status_only = minimal
         send.tasks = rows
         send.report_paths = [] if minimal else [v["report_path"] for _, v in batch if v.get("report_path")]   # #450: own_report scope

@@ -531,7 +531,8 @@ class Starter(friends_card.Journey):
                     self.assertIn(f"启用定时任务（{words}） new-work", await self.cli("activity"))
         self.assertEqual(self.cards(), [])
 
-    async def test_a_process_of_an_earlier_guest_turn_is_not_called_the_owner(self):
+    async def test_a_process_of_an_earlier_turn_is_recorded_under_the_turn_running_now(self):
+        """Agent J does not judge where a process came from (vr-cloud-owner-false-reject-1224); a record names the turn."""
         gate = self.work.parent / "gate"
         with self.turn(OTHERS["guest mail"]):
             p = await self.cli("tasks", "enable", "new-work", after=gate)
@@ -539,7 +540,7 @@ class Starter(friends_card.Journey):
         with self.turn(provenance.phone()):
             gate.touch()
             await asyncio.wait_for(p.communicate(), 60)
-        self.assertEqual(self.lines("task_on"), [("task_on", "agent:phone:owner:unverified")])
+        self.assertEqual(self.lines("task_on"), [("task_on", "agent:phone:owner")])
 
     async def test_no_host_running_and_other_callers(self):
         self.ctl.close()

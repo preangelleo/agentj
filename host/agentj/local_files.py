@@ -271,7 +271,7 @@ class Files:
                 def internal():
                     return provenance.unattended_turn(self.host.agent) == 'system' and approval_level.autonomous(self.host)
                 automatic = owner_live is None and internal()
-                permitted = owner_live or (internal if automatic else lambda: not provenance.untrusted_turn(self.host.agent))
+                permitted = owner_live or (internal if automatic else lambda: provenance.owner_present(self.host.agent))
                 if not permitted():
                     raise Refused("owner_turn_required")
                 source, stamp = await mac_folders.io(self.host, allowed_path, self.st, req.get("path"))

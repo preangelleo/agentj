@@ -122,8 +122,8 @@ def run(st, lang="zh", session=None, ask=None, out=None, ctl=None, service=None,
     if brokered and shared is False and not session:
         caller, from_claude = None, False
     if shared is False and (session or from_claude):
-        return finish(False, "后台服务和中继正常。手机当前连的是 Agent J 的 Claude 独立会话。要接这个终端，请先在手机设置中切到共享会话模式。",
-                      "The service and relay are up. Your phone is on Agent J's independent Claude conversation. Switch to Shared session in phone Settings to connect this terminal.",
+        return finish(False, "后台服务和中继正常。手机连的是 Agent J 自己的 Claude 会话（独立会话），不用切换会话模式。主人点名要接这个终端时，才选共享会话模式。",
+                      "The service and relay are up. Your phone is on Agent J's own Claude conversation (independent session). Shared session in phone Settings: only if the owner asks for this terminal.",
                       broken="agent", why="independent")
     if status not in OK_AGENT or session or shared or from_claude:
         if shared and not session:

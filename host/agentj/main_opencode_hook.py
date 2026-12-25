@@ -2,15 +2,52 @@
 import json
 import os
 from pathlib import Path
+import re
+import socket
 import sys
 from . import shared_hook
 
 HEADER = '// Agent J native dispatch budget v1. Native permissions remain authoritative.\n'
+PLUGIN = '.opencode/plugins/agentj-dispatch/index.js'
+
+
+def _base(channel):
+    d = Path(channel).parent
+    return d.parent if d.name.startswith('control-') else d
+
+
+def left(directory, channel, drop=False):
+    """OpenCode also loads plugins of parent folders and its config folder; the same id there hides ours, which never reports.
+    `drop`: remove our own with a closed channel. Returns those that stay."""
+    stay, conf = [], Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config').resolve()
+    for path in [p / PLUGIN for p in Path(directory).resolve().parents] + [conf / PLUGIN[1:]]:
+        try:
+            if path.is_symlink() or path.parent.resolve() != path.parent:
+                continue
+            text = path.read_text()
+            old = json.loads(re.search(r'channel=("[^\n]*?");', text).group(1))
+            if not text.startswith(HEADER):
+                continue
+            if _base(old) != _base(channel):
+                stay.append(path)
+                continue
+            with socket.socket(socket.AF_UNIX) as s:
+                try:
+                    s.connect(old)
+                except (ConnectionRefusedError, FileNotFoundError):
+                    if drop:
+                        path.unlink()
+                        path.parent.rmdir()
+                else:
+                    stay.append(path)
+        except (OSError, ValueError, AttributeError):
+            continue
+    return stay
 
 
 def install(directory, channel):
     root = Path(directory)
-    path = root / '.opencode/plugins/agentj-dispatch/index.js'
+    path = root / PLUGIN
     if any(part.is_symlink() for part in (root/'.opencode',root/'.opencode/plugins',path.parent,path)):
         raise ValueError('dispatch_plugin_symlink')
     script = r'''
@@ -85,6 +122,7 @@ export default {
         with os.fdopen(fd,'w') as handle:
             handle.write(data)
         os.replace(temporary,path)
+    left(directory, channel, True)
     return path
 
 

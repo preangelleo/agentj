@@ -447,6 +447,9 @@ class Resumer:
             return None
         rec = {"id": old["id"] if old and old.get("at") == at and old.get("to") == to else secrets.token_hex(8),
                "harness": harness, "at": float(at), "created": time.time(), **({"limit": limit} if limit else {})}
+        if scope == "main":
+            from . import owner_lineage
+            rec["lineage"] = owner_lineage.last(self.host)      # whose request the continue goes back to; None = unknown
         if title:
             rec["title"] = str(title)[:64]
         if to:
@@ -650,12 +653,13 @@ def _current():
 
 def send_resume(host, rec: dict, lang: str = "zh") -> None:
     """One fresh turn: its own page (via quota), system provenance, nothing attached, never a phone's say."""
-    from . import privacy, provenance
+    from . import owner_lineage, privacy, provenance
     from .compose import Send
     page = host.hist_add({"k": "agent", "via": "quota", "text": privacy.owner_text(continue_text(rec, lang))}, "", "open")
     s = Send("quota", secrets.token_urlsafe(16), page["id"], text=continue_text(rec, lang), by="quota_resume")
     s.source = provenance.system()
     s.quota_resume_id = rec["id"]
+    owner_lineage.stamp(s, rec.get("lineage"))
     host.st.log("quota_resume_sent", agent=rec["harness"])
     host.agent.submit(s)
 
@@ -687,7 +691,8 @@ def main_hit(agent, harness: str, text=None, rate: dict | None = None) -> None:
     if getattr(send, "goal_step", None):
         return  # a generic handover cannot replay a signed plan step
     from . import provenance
-    if not (provenance.is_owner(provenance.turn_source(agent)) or provenance.unattended_turn(agent) == "system"):
+    if not (provenance.is_owner(provenance.turn_source(agent)) or provenance.same_owner_turn(agent)
+            or provenance.unattended_turn(agent) == "system"):
         return host.st.log("quota_resume", result="skipped_source", agent=harness)
     frm = getattr(send, "quota_resume_id", None)
     if harness == "claude" and v.get("limit") not in MODEL_LIMITS:

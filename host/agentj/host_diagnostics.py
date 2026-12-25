@@ -143,12 +143,6 @@ def refused(why: str) -> dict:
         "这条只读查询只回答主人自己的 Agent 会话。 / This read-only query answers only the owner's own Agent session. ") + "\n"}
 
 
-def feedback_refusal(host, why):
-    if why == "peer_unverified":
-        host.__dict__["_renew_own_claude"] = getattr(getattr(host, "agent", None), "proc", None)
-    return feedback_refused(why)
-
-
 def feedback_refused(why: str) -> dict:
     from . import privacy, support
     verdict = privacy.Verdict("unavailable", reason="privacy-check/" + why)

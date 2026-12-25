@@ -7,7 +7,7 @@
  "codes": {
   "application_ingress_unverified": {
    "category": "anti_injection",
-   "why": "No live owner request frame: caller is a friend/visitor/group turn, a guest-born process, or not in the owner session tree (owner_local admits the owner's own jobs since 0.30.3). Actionable text via humane/plaza template."
+   "why": "No live owner request frame: the running turn is a friend's/visitor's/group's, or the caller is not a process of the owner's Agent session. Actionable text via humane/plaza template."
   },
   "authorization_source_refused": {
    "category": "anti_injection",
@@ -15,7 +15,7 @@
   },
   "automation_grant_owner_turn": {
    "category": "anti_injection",
-   "why": "0304 A3: an automation send grant (agentj automation grant) is requested/widened only in the owner's own turn (Web App, owner terminal, verified owner channel); a webhook/task/guest/group/friend turn asking for its own wider card is refused with no card and told to ask the owner. Same-owner/friend/wechat/assist/chain turns are refused here too (security r1 F13). Security impl r1 L1: the CLI `agentj automation revoke` over elevate.sock is refused with this code outside the owner's turn too (the CLI list then shows counts only; the phone's Settings revoke is unchanged). Siblings, not listed because the scanner word filter does not match them: automation_grant_required/_stale/_invalid (scope results carrying the exact extend command; _stale also covers deleted target, Stop everything and a changed SMTP account), automation_grant_domain_refused (F2: a public suffix or consumer mailbox domain may only be granted as exact addresses), automation_grant_context (F13: no issuance inside a goal grant, batch approval or bounded-plan continuation), automation_grant_idn_ambiguous (impl r1 M2: a domain IDNA 2003 and UTS-46 would map differently must be typed as its exact punycode)."
+   "why": "0304 A3: an automation send grant (agentj automation grant) is requested/widened only in the owner's own turn (Web App, owner terminal, verified owner channel); a webhook/task/guest/group/friend turn asking for its own wider card is refused with no card and told to ask the owner. Friend/wechat/assist/chain turns and a Same owner turn the host cannot prove are refused here too (security r1 F13; since 2026-12-24 a proven Same owner turn is the owner's own, owner decision). Security impl r1 L1: the CLI `agentj automation revoke` over elevate.sock is refused with this code outside the owner's turn too (the CLI list then shows counts only; the phone's Settings revoke is unchanged). Siblings, not listed because the scanner word filter does not match them: automation_grant_required/_stale/_invalid (scope results carrying the exact extend command; _stale also covers deleted target, Stop everything and a changed SMTP account), automation_grant_domain_refused (F2: a public suffix or consumer mailbox domain may only be granted as exact addresses), automation_grant_context (F13: no issuance inside a goal grant, batch approval or bounded-plan continuation), automation_grant_idn_ambiguous (impl r1 M2: a domain IDNA 2003 and UTS-46 would map differently must be typed as its exact punycode)."
   },
   "awaiting_owner_verification": {
    "category": "state",
@@ -85,10 +85,6 @@
    "category": "state",
    "why": "No owner session exists to deliver to; availability."
   },
-  "nonowner_generation": {
-   "category": "not_a_refusal",
-   "why": "Claude process restart audit label after background activity."
-  },
   "not_owner": {
    "category": "anti_injection",
    "why": "Official assist / admin action requested by a non-owner identity."
@@ -100,6 +96,10 @@
   "owner_application_required": {
    "category": "anti_injection",
    "why": "Local record and relink require the owner application context or owner terminal."
+  },
+  "owner_asked": {
+   "category": "state",
+   "why": "An outsider's open fill-in card (a webhook's, friend's or group's turn) ends because the owner now asks for the same key or mailbox password: theirs opens in its place. It never ends or refuses a request of the owner's. (0.33.5, #112; Jarvis 2026-12-25)"
   },
   "owner_at_computer_required": {
    "category": "frozen",
@@ -239,7 +239,7 @@
   },
   "peer_unverified": {
    "category": "anti_injection",
-   "why": "Caller pid unreadable or not provable as the owner session (fail closed); owner_local fallback admits the owner's own jobs since 0.30.3."
+   "why": "Caller pid unreadable or not a process of the owner's Agent session (fail closed)."
   },
   "pending_owner_decision": {
    "category": "state",
@@ -267,7 +267,7 @@
   },
   "secret_source": {
    "category": "uv",
-   "why": "Credential request lacks a verified, non-suspicious owner source for its protected card."
+   "why": "Fill-in card asked for by a friend's, guest's or unpaired device's task, or by a process outside the owner's Agent. No other turn is refused."
   },
   "source": {
    "category": "anti_injection",
@@ -279,7 +279,7 @@
   },
   "source_denied": {
    "category": "anti_injection",
-   "why": "Privacy broker / feedback: verified origin is suspicious or a guest; owner_local covers the owner's own jobs."
+   "why": "Privacy broker / feedback: the running turn is a guest's."
   },
   "source_exists_destination_absent_required": {
    "category": "not_a_refusal",

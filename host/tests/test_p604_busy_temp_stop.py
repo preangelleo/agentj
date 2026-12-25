@@ -21,6 +21,7 @@ class TemporaryBusyLifecycle(unittest.TestCase):
 
         class Result:
             returncode = 0
+            stdout = b""
 
         def run(argv, **kwargs):
             calls.append(argv)
@@ -52,6 +53,7 @@ class TemporaryBusyLifecycle(unittest.TestCase):
 
         class Result:
             returncode = 0
+            stdout = b""
 
         with patch.dict("os.environ", {"AGENTJ_BUSY_KIND": "ceo"}), \
              patch.object(resource_policy.os, "access", return_value=True), \
@@ -60,5 +62,6 @@ class TemporaryBusyLifecycle(unittest.TestCase):
              patch.object(resource_policy.time, "monotonic", side_effect=[0, 2]), \
              patch.object(resource_policy.time, "sleep"):
             resource_policy._work_scope()
-        self.assertIn("BindsTo", calls[0])
-        self.assertIn("agentj.service", calls[0])
+        start, = (c for c in calls if "StartTransientUnit" in c)
+        self.assertIn("BindsTo", start)
+        self.assertIn("agentj.service", start)

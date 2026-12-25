@@ -2443,6 +2443,7 @@
   "p207set.usage.title": "用量",
   "p207set.usage.ctx": "上下文",
   "p207set.usage.ctxPost": "压缩后待更新",
+  "p207set.usage.ctxNone": "暂时没有读数",
   "ix": {
     "page": {
       "prev": "上一条（更早）",
@@ -2464,8 +2465,9 @@
       "copy_source": "复制整段原话（纯语音的话复制转写文字）",
       "reply": "回复这一条（引用条出现在输入框上方，焦点留在输入框，Esc 取消）；Alt+Shift+A 在输入框里也能用",
       "quote_selection": "选中一段文字就引用它；再选别处是再加一段（最多 5 段，可以来自不同回复，全屏阅读里选也算）",
-      "web_report": "快捷技能键：默认分享成网页报告（输入框放好 /web-page-report，可补一句，不自动发送；在旧卡上点同时引用这张）；换绑后执行你选的命令或技能，/clear 照旧先确认",
+      "web_report": "有待审批就打开清单；没有时把 /pending 放进输入框，不自动发送，原来的字留着；换绑后没有待审批时执行你选的命令或技能，/clear 照旧先确认",
       "hot_pick": "换快捷技能键绑定的命令或技能（可搜索，确认后保存；图标不变）",
+      "pending": "打开待审批清单，点一条回到那条消息，处理完自动到下一条",
       "remote_reader": "大屏全屏阅读（两次确认间隔小于 400 毫秒）"
     },
     "file": {
@@ -2623,8 +2625,9 @@
       "copy_source": "点原话卡右下角展开 / 收起按钮左边的拷贝图标",
       "reply": "点弯箭头图标",
       "quote_selection": "在回复里选中文字",
-      "web_report": "点左下角圆形分享图标",
-      "hot_pick": "长按左下角圆形分享图标",
+      "web_report": "点左下角圆形印章图标",
+      "hot_pick": "长按左下角圆形印章图标",
+      "pending": "有待审批时，点左下角带数量的圆形图标",
       "remote_reader": "大屏遥控器双击确认键"
     },
     "file": {
@@ -6708,7 +6711,6 @@
   "p0318.busy.queuedFor": "已排队 {d}",
   "p0320.cwd": "执行目录",
   "p0320.domain": "注意：Agent J 不认识 {host}，请确认你认得这个服务再填。",
-  "p0322.checkChat": "请确认对话连接。只回复「已连接」，不要执行或重试任何操作。",
   "mail.testOff": "连接正常，尚未开启收信。请确认白名单并开启收信。",
   "mail.addOff": "已加入白名单，尚未开启收信。",
   "mail.addEnable": "添加并开启收信",
@@ -6747,5 +6749,25 @@
     "noReplyN": "{n} 秒没回话",
     "otherRun": "正在做别的修复",
     "noPasskey": "指纹没通过"
-  }
+  },
+  "p299.sk.agentj-pending": "列出等你定的事，一件一件处理。",
+  "p299.su.agentj-pending": "发 /pending 或 /待审批，也可以问「有什么要我定的」。",
+  "p285.do.pending": "点一下：有待审批就打开清单；没有时把 {cmd} 放进输入框，发出去我会说明这个按钮怎么用。",
+  "pend.alias": "/待审批",
+  "pend.idle": "待审批",
+  "pend.hint": "现在没有待审批的。发出 /pending，我会说明这个按钮怎么用",
+  "pend.resetDesc": "{cmd} · 查看待审批的任务",
+  "pend.btn": "待审批 {n} 条，点开看清单",
+  "pend.title": "待审批（{n}）",
+  "pend.drop": "不用办了",
+  "pend.dropAria": "不用办了：{title}",
+  "pend.old": "7 天前的 {n} 条",
+  "pend.untitled": "这条消息等你定",
+  "pend.allDone": "都处理完了",
+  "pend.gone": "这条消息已经清理掉，打不开了",
+  "pend.elsewhere": "另一台设备已经回过这一条",
+  "pend.notSent": "那条消息已经处理过，「{say}」没有发出",
+  "pend.fieldBusy": "输入框里还有内容，先发出或清空",
+  "pend.queued": "没连上，已记下，连上后自动发出",
+  "pend.offline": "没连上，早前的消息要等连上才能打开"
 }

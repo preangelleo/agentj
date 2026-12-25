@@ -6,9 +6,9 @@ when no device accepted the card, and `offline_remind` says `online=<n>` / `mail
 elevate card -> Host._remind_offline -> approval_level.tell_owner -> Mail.send_notes -> Host.ask -> list_approval.
 
 (a) A plaza request from the owner's phone turn was refused because a Codex sub-agent thread was still running in an
-app-server that had lived through an earlier non-owner turn (`approval_material._anchor_tainted`). The proofs are
-unchanged; the refusal now logs `ingress_refused` (fixed codes only), uses words that name the cause, and the host tells
-the owner once per Send. Real processes, real /proc, a real native frame, real Host.ask; fake HOME (_hermetic).
+app-server that had lived through an earlier non-owner turn. vr-cloud-owner-false-reject-1224 removed that rule: the card
+goes out and the owner decides. A refusal still logs `ingress_refused` (fixed codes only).
+Real processes, real /proc, a real native frame, real Host.ask; fake HOME (_hermetic).
 """
 import _hermetic  # noqa: F401,I001
 from _testtmp import TEST_TMP
@@ -26,7 +26,7 @@ from unittest import mock
 
 import market_fixtures as fx
 import test_plaza_install_card as base
-from agentj import (application_ingress, approval_material, bundle, compose, diskq, elevate, humane, mail as M, market,
+from agentj import (application_ingress, bundle, compose, diskq, elevate, humane, mail as M, market,
                     plaza_host, plaza_trust, provenance)
 from mailfake import FakeSMTP
 from test_l1 import Phone, _owner_host, _ready, _state
@@ -166,11 +166,12 @@ class PlazaNative(base.CardFixture):
         self.kids += [job, shell]
         return job
 
-    def guest_span(self):
-        application_ingress.open_span(self.host)
-        time.sleep(GAP)
-        application_ingress.close_span(self.host)
-        time.sleep(GAP)
+    def guest_turn(self):
+        """A guest's mail turn that leaves a process and a sub-agent thread running."""
+        self.turn(provenance.email_guest("guest@example.com"))
+        self.spawn()
+        self.thread_running()
+        self.host.agent.cur_send = None
 
     def turn(self, source=None, device=None):
         """serve._accept + agent_turn_start for one Send (the host-written approval origin)."""
@@ -182,9 +183,6 @@ class PlazaNative(base.CardFixture):
                                 'suspicious': not provenance.is_owner(source), 'text': 'synthetic'}
         self.host.__dict__.setdefault('_approval_origins', {})[mid] = send.approval_origin
         self.host.agent.cur_send = send
-        approval_material.turn_start(self.host, send)
-        application_ingress.note_turn(self.host, send)
-        time.sleep(GAP)
         return send
 
     def thread_running(self):
@@ -225,32 +223,38 @@ class PlazaNative(base.CardFixture):
         return [cid for cid, o in self.sent if o["t"] == "ask"]
 
     # -- the incident -----------------------------------------------------------------------------------------------
-    def test_owner_turn_running_codex_thread_refused_new_words_logged_owner_told_once(self):
+    def test_owner_turn_with_a_guests_thread_still_running_gets_the_card_and_installs(self):
         self.package()
-        self.guest_span()                       # e.g. a scheduled task or guest mail, earlier in this app-server's life
-        self.thread_running()
-        send = self.turn()
-        job = self.spawn()
-        res = self.run_native(job, self.req(), detach=11)
-        self.assertEqual((res["rc"], res["why"]), (market.EXIT_PERMISSION, "ingress_background_running"), res)
-        zh = humane.template("plaza.install.ingress_background_running", "zh")
-        self.assertEqual(res["out"], zh + " / " + humane.template("plaza.install.ingress_background_running", "en"))
+        self.guest_turn()
+        self.turn()
+        res = self.run_native(self.spawn(), self.req(), "allow", (self.b, self.sb), detach=11)   # the sender goes; B stays
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(self.card_cids(), [12], "the signed card went to B only (A's copy queued)")
+        self.assertTrue(self.installed())
+        self.assertEqual(market.read_installed(self.st)[0]["perm_grant"]["device"], self.b.did)
+        self.assertEqual(_lines(self.st, "ingress_refused"), [])
+
+    def test_a_process_outside_the_agent_is_refused_and_logged_once(self):
+        self.package()
+        self.turn()
+        stranger = subprocess.Popen(["sleep", "30"])
+        self.addCleanup(stranger.wait)
+        self.addCleanup(stranger.kill)
+        with mock.patch.object(application_ingress.ctl_auth, "refusal", return_value="agent"):    # no terminal of its own
+            for _ in range(2):
+                res = self.run_native(stranger.pid, self.req())
+                self.assertEqual((res["rc"], res["why"]), (market.EXIT_PERMISSION, "application_ingress_unverified"), res)
         self.assertEqual((self.cards(), self.srv.calls, self.installed()), ([], [], False), "no card, no fetch")
         [line] = _lines(self.st, "ingress_refused")
         self.assertEqual(set(line), FIELDS, "metadata only: no rid / route / turn / origin / pid / package")
         self.assertEqual({k: line[k] for k in FIELDS - {"ts"}},
-                         {"ev": "ingress_refused", "op": "plaza_install", "entry_clause": "anchor_tainted_background",
-                          "kind": "native", "send_device": self.phone.did, "send_device_online": False,
-                          "online_approvers": 1, "checked": [self.b.did], "count": 1})
-        self.assertEqual(self.notices, [zh], "the host tells the owner itself")
-        res = self.run_native(job, self.req())          # same Send, again: one notice, one log line (count folds)
-        self.assertEqual(res["why"], "ingress_background_running")
-        self.assertEqual((len(self.notices), len(_lines(self.st, "ingress_refused"))), (1, 1))
+                         {"ev": "ingress_refused", "op": "plaza_install", "entry_clause": "not_agent_process",
+                          "kind": "native", "send_device": self.phone.did, "send_device_online": True,
+                          "online_approvers": 2, "checked": sorted([self.phone.did, self.b.did]), "count": 1})
         self.assertEqual(self.host._ingress_refused[2], 2)
-        self.assertIs(self.host.agent.cur_send, send)
 
-    def test_same_setup_own_signed_package_no_install_no_card(self):
-        """Security F3.3: an own-signed package skips the card inside run_install; the refusal comes before it."""
+    def test_same_setup_own_signed_package_installs_without_a_card(self):
+        """Security F3.3: an own-signed package skips the card inside run_install."""
         data, m = bundle.build(fx.make_workflow(self.work / "own-flow-src", name="own-flow",
                                files={"params.schema.json": '{"type":"object","properties":{}}', "README.md": "# S\n",
                                       "scaffold/AGENTS.md": "# Synthetic package\n"},
@@ -259,73 +263,27 @@ class PlazaNative(base.CardFixture):
                                install={"post_install": [], "verify": None}, permissions={"tools": ["WebFetch"]}))
         self.srv.add(data, detail_over=plaza_trust.sign(self.st.signing_key(), m["name"], m["type"], m["version"],
                                                         bundle.sha256(data), int(time.time())))
-        self.guest_span()
-        self.thread_running()
-        self.turn()
-        res = self.run_native(self.spawn(), self.req("own-flow"))
-        self.assertEqual(res["why"], "ingress_background_running", res)
-        self.assertEqual((self.cards(), self.installed("own-flow")), ([], False))
-        self.host.busy.mem.clear()               # the thread ended: the same package now takes the own no-card path
+        self.guest_turn()
         self.turn()
         res = self.run_native(self.spawn(), self.req("own-flow"))
         self.assertEqual((res["rc"], self.cards(), self.installed("own-flow")), (0, [], True), res)
 
     # -- negative controls ------------------------------------------------------------------------------------------
-    def guest_born_job(self, before_turn):
-        if not before_turn:
-            self.turn()
-        application_ingress.open_span(self.host)
-        time.sleep(GAP)
-        job = self.spawn()
-        time.sleep(GAP)
-        application_ingress.close_span(self.host)
-        time.sleep(GAP)
-        if before_turn:
-            self.turn()
-        return job
-
-    def test_caller_born_in_a_guest_span_is_not_called_background(self):
-        """Security F3.4: a guest-born caller under the same tainted anchor keeps the old words and gets no notice."""
+    def test_guest_friend_and_unknown_turns_still_refused(self):
         self.package()
-        self.thread_running()
-        for before, clause in ((False, "lineage_nonowner_span"), (True, "lineage_predates_turn")):
-            with self.subTest(clause=clause):
-                res = self.run_native(self.guest_born_job(before), self.req())
-                self.assertEqual(res["why"], "application_ingress_unverified", res)
-                self.assertEqual((self.cards(), self.notices), ([], []))
-                self.assertEqual(_lines(self.st, "ingress_refused")[-1]["entry_clause"], clause)
-
-    def test_guest_friend_unknown_and_background_turns_still_refused(self):
-        self.package()
-        self.guest_span()
-        self.thread_running()
+        self.guest_turn()
         for name, src in (("guest", provenance.email_guest("guest@example.com")),
                           ("friend", {"kind": "friend_task", "role": "task"}),
-                          ("unknown", None), ("background", provenance.system())):
+                          ("unknown", None)):
             with self.subTest(turn=name):
                 send = self.turn(src if src is not None else {"kind": "automation", "role": "data", "name": "x"})
                 if name == "unknown":
                     self.host.agent.cur_send = self.host.agent.native_source = None
                 res = self.run_native(self.spawn(), self.req())
                 self.assertNotEqual(res["rc"], 0, res)
-                self.assertEqual(res["why"], "ingress_background_running" if name == "background" else "group_source")
+                self.assertEqual(res["why"], "group_source")
                 self.assertEqual((self.cards(), self.installed(), self.notices), ([], False, []), "no card, no notice")
-                application_ingress.close_span(self.host)
                 self.host.agent.cur_send = send
-
-    # -- positive control (existing behaviour) ----------------------------------------------------------------------
-    def test_clean_owner_turn_sender_gone_card_reaches_b_and_installs(self):
-        self.package()
-        self.guest_span()                       # earlier non-owner turn, but no sub-agent thread left running
-        self.turn()
-        job = self.spawn()
-        res = self.run_native(job, self.req(), "allow", (self.b, self.sb), detach=11)   # A (the sender) goes; B stays
-        self.assertTrue(res["ok"], res)
-        self.assertEqual(self.card_cids(), [12], "the signed card went to B only (A's copy queued)")
-        self.assertTrue(self.installed())
-        self.assertEqual(res["device"] if "device" in res else market.read_installed(self.st)[0]["perm_grant"]["device"],
-                         self.b.did)
-        self.assertEqual(_lines(self.st, "ingress_refused"), [])
 
 
 class Explain(unittest.TestCase):
@@ -340,32 +298,20 @@ class Explain(unittest.TestCase):
         host = NS(agent=agent, st=None, kp=NS(pub=b'k'), channel='c', hist=NS(epoch=1), agent_cfg={})
         binding = application_ingress._session_binding(host, agent)
         self.assertEqual(application_ingress.explain(host), ('no_frame', 'none'))
-        cases = [((set(), True), 'unknown'), (({'background_nonowner_overlap'}, True), 'anchor_tainted_background'),
-                 (({'background_inventory_overflow', 'lineage_nonowner_span'}, True), 'lineage_nonowner_span'),
-                 (({'turn_stamp_missing', 'background_nonowner_overlap'}, True), 'turn_stamp_missing'),
-                 (({'lineage_predates_turn', 'background_nonowner_overlap'}, True), 'lineage_predates_turn'),
-                 (({'clock_step', 'background_nonowner_overlap'}, True), 'clock_step'),
-                 (({'background_nonowner_overlap'}, False), 'turn_not_owner'),
-                 # 评审纠正 L1: any non-taint code (orphan lineage_unavailable, vanished hop) is not called background
-                 (({'background_nonowner_overlap', 'lineage_unavailable'}, True), 'unknown')]
-        for (codes, owner), want in cases:
+        for owner, want in ((True, 'not_agent_process'), (False, 'turn_not_owner')):
             with self.subTest(want=want), application_ingress._enter(host, None, b'', lambda: False, 'native',
-                                                                    why=(codes, owner, agent, binding)):
+                                                                    why=(agent, binding, owner)):
                 self.assertEqual(application_ingress.explain(host), (want, 'native'))
-        with mock.patch.object(application_ingress.sys, 'platform', 'darwin'), application_ingress._enter(
-                host, None, b'', lambda: False, 'native', why=({'background_nonowner_overlap'}, True, agent, binding)):
-            self.assertEqual(application_ingress.explain(host)[0], 'unknown')   # 评审纠正 L1: macOS _darwin_chain stops at the taint
-        with application_ingress._enter(host, None, b'', lambda: False, 'native', why=(set(), True, NS(), binding)):
+        with application_ingress._enter(host, None, b'', lambda: False, 'native', why=(NS(), binding, True)):
             self.assertEqual(application_ingress.explain(host)[0], 'session_rebound')
         with application_ingress._enter(host, None, b'', lambda: False, 'paired'):
             self.assertEqual(application_ingress.explain(host), ('unknown', 'paired'))
 
-    def test_words_within_limits_and_listed(self):
-        key = "plaza.install.ingress_background_running"
-        self.assertLessEqual(len(humane.template(key, "zh")), humane.DATA["limits"]["zh"])
-        self.assertLessEqual(len(humane.template(key, "en")), humane.DATA["limits"]["en"])
-        self.assertIn("ingress_background_running", market.REFUSALS)
-        self.assertIn("「重启 Agent」", humane.template(key, "zh"))
+    def test_words_within_limits(self):
+        for key in ("plaza.install.application_ingress_unverified", "card.application_ingress_unverified"):
+            self.assertLessEqual(len(humane.template(key, "zh")), humane.DATA["limits"]["zh"])
+            self.assertLessEqual(len(humane.template(key, "en")), humane.DATA["limits"]["en"])
+            self.assertNotIn("认不出", humane.template(key, "zh"))
 
 
 if __name__ == "__main__":

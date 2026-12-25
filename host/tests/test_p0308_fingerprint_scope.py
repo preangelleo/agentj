@@ -193,7 +193,7 @@ class OwnerDispatchTyping(unittest.TestCase):
         self.assertFalse(askbridge.owner_dispatched(broken))
 
     def test_order_host_binds_the_mark_to_the_current_turn(self):
-        # security 0310 H1-o / H1-o2: only the in-process core tool or a peer born entirely within the current turn
+        # security 0310 H1-o / H1-o2: only the in-process core tool or a process of the Agent in the owner's running turn
         from agentj import approval_material
         from agentj.core import order_host
         agent = object()
@@ -201,16 +201,11 @@ class OwnerDispatchTyping(unittest.TestCase):
         self.assertTrue(order_host.turn_bound(host, None, agent))
         self.assertFalse(order_host.turn_bound(host, None, object()))
         self.assertFalse(order_host.turn_bound(host, None, None))
-        for scope, want in (({"kind": "agent"}, True), ({"kind": "desktop"}, True), ({"kind": "unknown_agent"}, False),
-                            ({"kind": "unit"}, False), (None, False), ("agent", False)):
-            with mock.patch.object(approval_material, "_direct_scope", return_value=scope), \
-                    mock.patch.object(approval_material, "_scope_live", return_value=True):
+        for scope, want in (({"kind": "agent"}, True), ({"kind": "desktop"}, True), ({"kind": "unit"}, False),
+                            (None, False), ("agent", False)):
+            with mock.patch.object(approval_material, "scope", return_value=scope):
                 self.assertIs(order_host.turn_bound(host, 4242, None), want, scope)
-        # R-0052 r1 F5: the same live re-check as verified_caller_origin (epoch / current Send / peer start)
-        with mock.patch.object(approval_material, "_direct_scope", return_value={"kind": "agent"}), \
-                mock.patch.object(approval_material, "_scope_live", return_value=False):
-            self.assertFalse(order_host.turn_bound(host, 4242, None))
-        with mock.patch.object(approval_material, "_direct_scope", side_effect=OSError):
+        with mock.patch.object(approval_material, "scope", side_effect=OSError):
             self.assertFalse(order_host.turn_bound(host, 4242, None))
         src = (AJ / "agentj" / "core" / "order_host.py").read_text()
         self.assertIn("owner_dispatch = parent.get('kind') == 'owner_turn' and turn_bound(host, peer, internal)", src)

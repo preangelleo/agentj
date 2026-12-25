@@ -144,7 +144,7 @@ class Upgrade(_Env):
         rows = self.session_rows()
         self.assertEqual([r["status"] for r in rows], [doctor.WARN], "doctor names the pending write")
         r = self.migrate()
-        self.assertEqual(r["applied"], [M, "202611300386"])       # 0311: the isolation choice is migrated after it
+        self.assertEqual(r["applied"], [M, "202612241224", "202611300386"])   # vr-cloud-pending-cards-1224: the hot key; 0311: the isolation choice, last
         self.assertEqual(self.file_mode(), "shared", "written down explicitly")
         text = preferences.path().read_text()
         self.assertIn("// owner comment kept", text)

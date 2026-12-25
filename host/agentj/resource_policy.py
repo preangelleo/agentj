@@ -37,6 +37,12 @@ def _await_gate(fd):
         raise SystemExit(126)
 
 
+def _starting(unit):
+    r = subprocess.run(["/usr/bin/systemctl", "--user", "show", "-p", "ActiveState", "--value", "--", unit],
+                       stdin=subprocess.DEVNULL, capture_output=True, timeout=3)
+    return (r.stdout or b"").strip() == b"activating"
+
+
 def _work_scope(*, detached=False):
     """Move THIS trampoline into a low-weight sibling scope before exec/fork.
 
@@ -56,9 +62,11 @@ def _work_scope(*, detached=False):
         parent = next((x for x in reversed(parts) if x.endswith(".service") and not x.startswith("user@")), None)
         lifetime = (["BindsTo", "as", "1", parent, "After", "as", "1", parent]
                     if parent and not detached and os.environ.get("AGENTJ_BUSY_KIND", "ceo") != "temp" else [])
+        if lifetime and _starting(parent):
+            del lifetime[4:]       # a oneshot is "activating" for all of its work: After would hold this scope until it is over
         r = subprocess.run([bus, "--user", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
                             "org.freedesktop.systemd1.Manager", "StartTransientUnit", "ssa(sv)a(sa(sv))",
-                            unit, "fail", str(5 + (2 if lifetime else 0)), "Description", "s", "Agent J background work",
+                            unit, "fail", str(5 + len(lifetime) // 4), "Description", "s", "Agent J background work",
                             "PIDs", "au", "1", str(os.getpid()), "CPUWeight", "t", "20", "IOWeight", "t", "20",
                             "CollectMode", "s", "inactive-or-failed", *lifetime, "0"],
                            stdin=subprocess.DEVNULL, capture_output=True, timeout=3)
@@ -69,6 +77,12 @@ def _work_scope(*, detached=False):
             if unit in Path("/proc/self/cgroup").read_text().split("/")[-1].splitlines():
                 return True
             time.sleep(.01)
+        # Nobody waits for this start any more: left alone it stays in the manager's queue for as long as what holds it.
+        if job := re.search(rb"/job/(\d+)", r.stdout or b""):
+            subprocess.run([bus, "--user", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+                            "org.freedesktop.systemd1.Manager", "CancelJob", "u", job[1].decode()],
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=3)
+            return unit in Path("/proc/self/cgroup").read_text().split("/")[-1].splitlines()      # it won the race
         return False
     except (OSError, subprocess.SubprocessError):
         return False

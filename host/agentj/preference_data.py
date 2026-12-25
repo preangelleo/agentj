@@ -17,6 +17,7 @@ _DEFAULTS_RAW = (DATA / 'defaults.json5').read_text()
 LEGACY_DAILY_DEFAULT = ""
 DAILY_REVIEW_DEFAULT = "08:00"
 LEGACY_ISOLATION_DEFAULT = True
+LEGACY_HOT_DEFAULT = "web-page-report"
 MAX_BYTES = 48 * 1024
 
 def flatten(doc,prefix=''):
@@ -59,6 +60,8 @@ def defaults():
         out.setdefault('heartbeat', {})['daily_at'] = DAILY_REVIEW_DEFAULT
     if out.get('agent', {}).get('isolation') is LEGACY_ISOLATION_DEFAULT:
         out['agent']['isolation'] = SCHEMA['agent.isolation']['default']
+    if out.get('ui', {}).get('card_hot_action') == LEGACY_HOT_DEFAULT:
+        out['ui']['card_hot_action'] = SCHEMA['ui.card_hot_action']['default']
     return out
 
 def _defaults(raw):
@@ -68,6 +71,8 @@ def _defaults(raw):
             if k == 'heartbeat.daily_at' and get(out, k) == LEGACY_DAILY_DEFAULT and m['default'] == DAILY_REVIEW_DEFAULT:
                 continue
             if k == 'agent.isolation' and get(out, k) is LEGACY_ISOLATION_DEFAULT and m['default'] is False:
+                continue
+            if k == 'ui.card_hot_action' and get(out, k) == LEGACY_HOT_DEFAULT and m['default'] == 'pending':
                 continue
             raise RuntimeError('schema/default drift: '+k)
     return out

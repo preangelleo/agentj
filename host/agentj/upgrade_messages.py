@@ -160,6 +160,8 @@ def unrecorded(host):
             if src.get("card"):                     # a submitted form: open again, the phone's retry submits it anew
                 from . import reply_cards
                 reply_cards.drop(host, src["card"])
+            if (mine := getattr(host, "pend", None)) is not None:
+                mine.unheard(src.get("dev"), None, tid)     # §10.2c: what it answered waits again
             gone.append(tid)
     if gone:
         host.st.log("say_receipts", result="unrecorded", count=len(gone))
@@ -236,6 +238,8 @@ def fail(host, device, sid, page, coordinates):
                 switch_report.watch(host, job)
     else:
         host.hist_add({"k": "sys", "text": ""}, text, "done")
+    if (mine := getattr(host, "pend", None)) is not None:
+        mine.unheard(device, sid, page["id"] if page else None)     # §10.2c: what it answered waits again
 
 
 async def resume(host):

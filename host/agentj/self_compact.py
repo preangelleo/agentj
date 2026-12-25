@@ -6,11 +6,15 @@ The existing command queue runs it after this turn; the caller never waits for i
 #449: a heartbeat beat that carried the host's own context notice (>= half the window) holds a one-shot invite; during
 that beat the same request is accepted without an owner turn (still: own process tree, fresh handoff, not stopped,
 not an untrusted or delegated turn). The invite is consumed when the queued compaction runs.
+2026-12-24: a proven request from the owner's other device is the owner's; see peer_proof for how it lasts until then.
 """
 from __future__ import annotations
 import asyncio
+import contextlib
 import copy
 import hashlib
+import json
+import secrets
 import stat
 import os
 import time
@@ -217,6 +221,39 @@ def origin_binding(agent):
                  (getattr(agent, k, _ABSENT) for k in ('turn_gen', 'pending_source', 'native_source', 'out_src')))
 
 
+def record_path(st):
+    return st.root / 'self-compact-source.json'
+
+
+def peer_proof(agent, binding):
+    """2026-12-24: a request from the owner's other device is proven while its turn runs; afterwards its claim is closed and
+    cannot be proven again. What was proven is written down with the request: which message, which pairing (a hash, never
+    the token), which handoff. It gives nothing by itself: guard also needs the queued command and the live pairing."""
+    send = agent.cur_send
+    return {'v': 1, 'nonce': secrets.token_hex(16), 'fid': send.fid, 'mid': str(send.data.get('mid')), 'turn': send.turn,
+            'pairing': hashlib.sha256(send.token.encode()).hexdigest(),
+            'handoff': hashlib.sha256(repr(binding).encode()).hexdigest(), 'at': int(time.time())}
+
+
+def drop_record(host, auth):
+    if auth.peer is not None:
+        with contextlib.suppress(OSError):
+            record_path(host.st).unlink(missing_ok=True)
+
+
+def peer_live(host, auth, written):
+    return (written is not None and written == auth.peer and provenance.same_owner_send(host, auth.send)
+            and hashlib.sha256(auth.send.token.encode()).hexdigest() == auth.peer['pairing'])
+
+
+def read_record(host):
+    try:
+        with open(record_path(host.st), 'rb', opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW | os.O_NONBLOCK)) as fh:
+            return json.loads(fh.read(4096))
+    except (OSError, ValueError):
+        return None
+
+
 def guard(agent, cmd):
     data = getattr(cmd, 'data', None) or {}
     if data.get('self_compact') is None:
@@ -226,6 +263,8 @@ def guard(agent, cmd):
         compact_status.event(agent.host, 'cancelled', why='unauthorized')
         return Result(detail(agent.host, 'source'), 'refused')
     agent._self_compact_authorization = None  # one attempt, including failed validation
+    written = read_record(agent.host) if auth.peer is not None else None
+    drop_record(agent.host, auth)
     why = None
     if agent.host.agent is not agent or not marker(agent) or marker(agent)[:4] != auth.marker[:4]:
         why = 'session'
@@ -256,10 +295,15 @@ def guard(agent, cmd):
     send = getattr(agent, 'cur_send', None)
     retained = [getattr(agent, k) for k in ('pending_source', 'out_src') if hasattr(agent, k)]
     actor = SimpleNamespace(cur_send=SimpleNamespace(source=auth.source), untrusted=getattr(agent, 'untrusted', None))
+    if auth.peer is not None:      # proven in its own turn; still the same pairing, and nobody else has spoken since
+        refuse = (not peer_live(agent.host, auth, written) or provenance._REQUEST.get() is not provenance._UNSET
+                  or any(not owner_channel(src) and provenance.normalize(src) != auth.source for src in retained)
+                  or callable(actor.untrusted) and actor.untrusted())
+    else:
+        refuse = (any(not owner_channel(src) for src in retained)
+                  or provenance.untrusted_turn(actor) or provenance.delegated_turn(actor))
     if (send is not None and (send is not auth.send or getattr(send, 'source', None) != auth.source)
-            or data.get('self_compact_source') != auth.source
-            or any(not owner_channel(src) for src in retained)
-            or provenance.untrusted_turn(actor) or provenance.delegated_turn(actor)):
+            or data.get('self_compact_source') != auth.source or refuse):
         compact_status.event(agent.host, 'cancelled', why='source')
         return Result(detail(agent.host, 'source'), 'refused')
     return None
@@ -288,7 +332,9 @@ async def enqueue(host, req, pid):
         return refused('stopped')
     src = turn_source(agent)
     invite = heartbeat_invite(host, agent)
-    if invite is None and (not owner_channel(src) or provenance.untrusted_turn(agent) or provenance.delegated_turn(agent)):
+    other_device = provenance.same_owner_turn(agent)
+    if invite is None and not other_device and (
+            not owner_channel(src) or provenance.untrusted_turn(agent) or provenance.delegated_turn(agent)):
         return refused('source')
     nr = getattr(agent, 'no_route', None)
     if nr and nr == (agent.session or {}).get('sessionId'):
@@ -301,6 +347,13 @@ async def enqueue(host, req, pid):
     binding = handoff_binding(agent)
     if binding is None:
         return refused('handoff', handoff_detail(host, agent, 'missing'), reason='missing')
+    if other_device and not provenance.same_owner_turn(agent):      # an await above: still the same proven turn
+        return refused('source')
+    def written_proof():
+        peer = peer_proof(agent, binding) if other_device else None
+        if peer is not None:
+            host.st.write_private(record_path(host.st), json.dumps(peer).encode())
+        return peer
     missing = missing_sections(agent)
     hint = {'handoff_missing_sections': missing} if missing else {}
     pending = [x for x in list(agent.q._queue) if isinstance(x, Cmd) and x.name=='compact' and not x.cancelled]
@@ -313,11 +366,12 @@ async def enqueue(host, req, pid):
         if held is not None and held.cmd is cmd and held.invite is None and invite is None \
                 and getattr(agent, 'cur_send', None) is held.send and provenance.normalize(src) == held.source \
                 and (held.send is not None or (marker(agent), origin_binding(agent)) == (held.marker, held.origin)):
-            held.handoff, held.origin, held.marker = binding, origin_binding(agent), marker(agent)
+            held.handoff, held.origin, held.marker, held.peer = binding, origin_binding(agent), marker(agent), written_proof()
             held.deadline = time.monotonic() + AUTH_TTL
             host.st.log('self_compact', result='requeued')
             compact_status.event(host, 'queued', by='owner', rebind=True)
         return {'result':'queued', 'detail':detail(host, 'queued'), **hint}
+    peer = written_proof()
     turn = host.cmd_turn(None, 'compact')
     data = {'self_compact':marker(agent), 'self_compact_source':provenance.normalize(src)}
     if invite is not None:
@@ -325,7 +379,7 @@ async def enqueue(host, req, pid):
     cmd = Cmd('compact', '', 'Agent J', turn, data=data)
     agent._self_compact_authorization = SimpleNamespace(cmd=cmd, marker=marker(agent),
         deadline=time.monotonic()+AUTH_TTL, origin=origin_binding(agent), handoff=binding,
-        source=provenance.normalize(src), send=getattr(agent, 'cur_send', None), invite=invite)
+        source=provenance.normalize(src), send=getattr(agent, 'cur_send', None), invite=invite, peer=peer)
     auth = agent._self_compact_authorization
     loop = asyncio.get_running_loop()
     def expire():
@@ -336,6 +390,7 @@ async def enqueue(host, req, pid):
             loop.call_later(left, expire)
             return
         agent._self_compact_authorization = None
+        drop_record(host, auth)
     loop.call_later(AUTH_TTL, expire)
     agent.submit(cmd)
     host.st.log('self_compact', result='queued', **({'by': 'heartbeat'} if invite is not None else {}))

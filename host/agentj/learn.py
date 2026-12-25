@@ -54,7 +54,7 @@ CONTEXT_PAGES = 30
 CONTEXT_TEXT = 2000
 EXEC_SUFFIX = (".sh", ".py", ".mjs", ".js", ".rb", ".pl")
 RESERVED = {"learn", "goal", "customize", "clear", "compact", "model", "context", "cost", "usage", "status", "help", "stop",
-            "update", "switch-harness"}
+            "update", "switch-harness", "pending"}
 
 
 class LearnError(Exception):

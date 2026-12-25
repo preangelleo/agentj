@@ -1,4 +1,10 @@
-"""Paired web owner calls while a real busy-run renderer and shared Claude children overlap."""
+"""Paired web owner calls while a real busy-run renderer and shared Claude children overlap.
+
+vr-cloud-owner-false-reject-1224 turned the source refusals here around: Agent J only guards the connection and the
+fingerprint inside its own commands. Whichever part of the owner's Agent asks (main call, sub-agent, a follow-up turn, a call
+while other work still runs), the card goes to the owner's phone and the fingerprint decides. A process outside the Agent
+(the renderer below) is still refused.
+"""
 import asyncio
 import json
 import secrets
@@ -124,9 +130,6 @@ while not release.exists():
         await self.start_renderer()
         await self.start_channel()
         # Fresh attachment to an already-running shared harness.
-        from agentj.core.process_evidence import now
-        self.host._nonowner_floor = now()
-        self.agent.bg_known = None
         await self.wire_hook("SubagentStart", agent_id="review", agent_type="general-purpose")
         await self.wire_hook("Stop", background_tasks=[], last_assistant_message="Previous round")
         self.assertIsNotNone(self.agent.state._deferred_stop)
@@ -151,9 +154,6 @@ while not release.exists():
         enroll(self.st, self.phone)
         await self.start_renderer()
         await self.start_channel()
-        from agentj.core.process_evidence import now
-        self.host._nonowner_floor = now()
-        self.agent.bg_known = None
         await self.wire_hook("SubagentStart", agent_id="render-review", agent_type="general-purpose")
         await self.begin()
         self.note_safari_delivery()
@@ -165,52 +165,21 @@ while not release.exists():
     async def test_owner_secret_while_same_process_child_is_running(self):
         event = await self.active_owner()
         await self.wire_hook("PreToolUse", **event)
-        result = await self.secret_request()
-        self.assertEqual(result["result"], "native_pending", (result, await self.secret_source_events()))
-        self.assertFalse(self.host.elevate.cards, "The shell receipt cannot open a card")
-        await self.wire_hook("PostToolUse", **event, tool_response={"stdout": json.dumps(result)})
-        self.assertEqual(sum(frame.get("t") == "elev" for _, frame in self.events), 1,
-                         "The PostToolUse hook must not return before card delivery")
-        await self.wire_hook("PostToolUse", **event, tool_response={"stdout": json.dumps(result)})
+        await self.one_card(await self.secret_request())
+        await self.wire_hook("PostToolUse", **event, tool_response={"stdout": ""})
         await self.wire_hook("PreToolUse", **event)
-        self.assertEqual((await self.secret_request())["result"], "refused")
-        self.assertEqual(sum(frame.get("t") == "elev" for _, frame in self.events), 1)
+        await self.one_card(await self.secret_request())        # asking again waits on the same card
 
-    async def test_active_child_secret_is_refused_even_with_a_fresh_shell(self):
+    async def one_card(self, result):
+        self.assertEqual(result["result"], "pending", (result, await self.secret_source_events()))
+        self.assertEqual([frame["id"] for _, frame in self.events if frame.get("t") == "elev"], [result["id"]])
+
+    async def test_active_child_secret_gets_the_owners_card(self):
         event = await self.active_owner()
-        # Set a prior known clean observation. Birth/ancestry alone cannot
-        # distinguish this child shell from the foreground in this generation.
-        self.host._nonowner_floor -= 3
-        self.agent.bg_known = self.agent._generation()
         await self.wire_hook("PreToolUse", **event, agent_id="render-review", agent_type="general-purpose")
-        result = await self.secret_request()
-        self.assertEqual((result["result"], result.get("why")), ("refused", "secret_source"))
-        self.assertFalse(self.host.elevate.cards)
+        await self.one_card(await self.secret_request())
 
-    async def test_overlap_receipt_requirement_is_specific_to_web_turn(self):
-        from agentj import shared_secret_request
-
-        await self.active_owner()
-        self.assertTrue(shared_secret_request.concurrent(self.agent))
-        for source in (provenance.terminal(), provenance.wechat_owner(), provenance.system()):
-            await self.begin(source=source)
-            self.assertFalse(shared_secret_request.concurrent(self.agent))
-
-    async def test_native_receipt_cannot_be_completed_by_a_child_or_later_turn(self):
-        event = await self.active_owner()
-        await self.wire_hook("PreToolUse", **event)
-        receipt = await self.secret_request()
-        self.assertEqual(receipt["result"], "native_pending")
-        await self.wire_hook("PostToolUse", **event, agent_id="render-review", agent_type="general-purpose",
-                             tool_response={"stdout": json.dumps(receipt)})
-        self.assertFalse(self.host.elevate.cards)
-        await self.begin()
-        self.native_record(prompt_id="next-prompt")
-        self.agent.read_transcript()
-        await self.wire_hook("PostToolUse", **event, tool_response={"stdout": json.dumps(receipt)})
-        self.assertFalse(self.host.elevate.cards)
-
-    async def test_system_notice_cannot_use_inherited_owner_display(self):
+    async def test_follow_up_turn_gets_the_owners_card(self):
         enroll(self.st, self.phone)
         await self.start_renderer()
         await self.begin()
@@ -220,9 +189,7 @@ while not release.exists():
         self.assertTrue(self.agent.cur_send.approval_origin["verified"])
         self.native_record(prompt_id="system-notice")
         self.agent.read_transcript()
-        result = await self.secret_request()
-        self.assertEqual((result["result"], result.get("why")), ("refused", "secret_source"))
-        self.assertFalse(self.host.elevate.cards)
+        await self.one_card(await self.secret_request())
 
     async def test_running_renderer_cannot_request_secret_during_owner_turn(self):
         enroll(self.st, self.phone)
@@ -240,17 +207,15 @@ while not release.exists():
         self.assertEqual((result["result"], result.get("why")), ("refused", "secret_source"))
         self.assertFalse(self.host.elevate.cards)
 
-    async def test_intervening_tool_does_not_make_held_stop_an_empty_snapshot(self):
+    async def test_owner_secret_after_a_child_with_an_unfinished_tool(self):
         enroll(self.st, self.phone)
         await self.held_stop()
         await self.wire_hook("PreToolUse", agent_id="review", agent_type="general-purpose",
                              tool_name="Bash", tool_use_id="intervening-call", tool_input={"command": "true"})
         await self.wire_hook("SubagentStop", agent_id="review", agent_type="general-purpose")
-        self.assertIsNone(self.agent.bg_known)
         await self.begin()
         self.note_safari_delivery()
-        result = await self.secret_request()
-        self.assertEqual((result["result"], result.get("why")), ("refused", "secret_source"))
+        await self.one_card(await self.secret_request())
 
     def child_read(self):
         path = self.root / "synthetic.txt"
@@ -273,7 +238,6 @@ while not release.exists():
         event, path = self.child_read()
         await self.wire_hook("PreToolUse", **event)
         await self.wire_hook("PostToolUse", **event, tool_response=await self.read_response(path))
-        self.assertIsNone(self.agent.bg_known)
         await self.wire_hook("SubagentStop", agent_id="review", agent_type="general-purpose")
         self.assertEqual(self.agent._foreground_open(), 0)
         self.assertFalse(self.agent.bg_live or self.agent.bg_parent or self.agent.bg_nested)
@@ -307,7 +271,7 @@ while not release.exists():
         return {"tool_use_id": "fixture-main-tool", "tool_name": "Bash", "cwd": str(self.root),
                 "prompt_id": self.agent.turn_prompt_id}
 
-    async def test_child_secret_refused_after_read_before_child_stop(self):
+    async def test_child_secret_after_read_gets_the_owners_card(self):
         owner_tool = await self.active_owner()
         path = self.root / "synthetic.txt"
         path.write_text("inspection fixture\n")
@@ -318,43 +282,11 @@ while not release.exists():
         await self.wire_hook("PostToolUse", **read, tool_response=await self.read_response(path))
         self.assertEqual(self.agent._foreground_open(), 1)
         await self.wire_hook("PreToolUse", **owner_tool, **child)
-        result = await self.secret_request()
-        self.assertEqual((result["result"], result.get("why")), ("refused", "secret_source"))
-        self.assertFalse(self.host.elevate.cards)
+        await self.one_card(await self.secret_request())
 
     async def test_renderer_secret_refused_after_child_read_and_stop(self):
         await self.begin_after_read()
-        self.assertEqual(self.agent.bg_known, self.agent._generation())
         await self.check_renderer_secret_refused()
-
-    async def test_incomplete_or_mismatched_read_does_not_settle_inventory(self):
-        # Start a fresh held snapshot for each unknown completion.
-        await self.held_stop()
-        for failure in ("changed_input", "different_tool", "failed", "malformed", "missing", "background"):
-            with self.subTest(failure=failure):
-                if failure != "changed_input":
-                    await self.wire_hook("SubagentStart", agent_id="review", agent_type="general-purpose")
-                    await self.wire_hook("Stop", background_tasks=[], last_assistant_message="Previous round")
-                self.assertIsNotNone(self.agent.__dict__.get("_pending_bg_inventory"))
-                event, path = self.child_read()
-                await self.wire_hook("PreToolUse", **event)
-                response = await self.read_response(path)
-                if failure == "changed_input":
-                    event["tool_input"] = {"file_path": str(path), "offset": 2}
-                elif failure == "different_tool":
-                    event.update(tool_name="Bash", tool_input={"command": "true"})
-                elif failure == "malformed":
-                    response = {"file": {}}
-                elif failure == "background":
-                    response["backgroundTaskId"] = "unresolved-task"
-                if failure != "missing":
-                    hook = "PostToolUseFailure" if failure == "failed" else "PostToolUse"
-                    await self.wire_hook(hook, **event, tool_response=response)
-                await self.wire_hook("SubagentStop", agent_id="review", agent_type="general-purpose")
-                self.assertEqual(self.agent._foreground_open(), 0)
-                self.assertIsNone(self.agent.bg_known)
-                if failure == "background":
-                    self.assertEqual(self.agent.bg_parent, {"unresolved-task": "review"})
 
     async def owner_secret_after_child(self):
         await self.begin()
@@ -379,7 +311,7 @@ while not release.exists():
         return {"agent_id": "review", "agent_type": "general-purpose", "tool_use_id": "fixture-read-only",
                 "tool_name": "Bash", "cwd": str(self.root), "tool_input": {"command": "true"}}
 
-    async def test_child_background_bash_keeps_inventory_unknown(self):
+    async def test_owner_secret_while_a_childs_background_shell_still_runs(self):
         enroll(self.st, self.phone)
         await self.held_stop()
         event = self.child_bash()
@@ -389,31 +321,9 @@ while not release.exists():
         await self.wire_hook("SubagentStop", agent_id="review", agent_type="general-purpose")
         self.assertEqual(self.agent._foreground_open(), 0)
         self.assertEqual(self.agent.bg_parent, {"fixture-child-shell": "review"})
-        self.assertIsNone(self.agent.bg_known)
         await self.begin()
         self.note_safari_delivery()
-        result = await self.secret_request()
-        self.assertEqual((result["result"], result.get("why")), ("refused", "secret_source"))
-        self.assertFalse(self.host.elevate.cards)
-
-    async def test_other_call_cannot_settle_child_bash(self):
-        await self.held_stop()
-        event = self.child_bash()
-        await self.wire_hook("PreToolUse", **event)
-        await self.wire_hook("PostToolUse", **{**event, "tool_use_id": "fixture-other-call"},
-                             tool_response={"stdout": "", "exitCode": 0})
-        await self.wire_hook("SubagentStop", agent_id="review", agent_type="general-purpose")
-        self.assertEqual(self.agent._foreground_open(), 0)
-        self.assertIsNone(self.agent.bg_known)
-
-    async def test_failed_child_bash_cannot_settle_inventory(self):
-        await self.held_stop()
-        event = self.child_bash()
-        await self.wire_hook("PreToolUse", **event)
-        await self.wire_hook("PostToolUse", **event, tool_response={"stdout": "", "exit_code": 1})
-        await self.wire_hook("SubagentStop", agent_id="review", agent_type="general-purpose")
-        self.assertEqual(self.agent._foreground_open(), 0)
-        self.assertIsNone(self.agent.bg_known)
+        await self.one_card(await self.secret_request())
 
     async def test_owner_process_and_application_ingress_after_completed_child_bash(self):
         enroll(self.st, self.phone)
@@ -421,9 +331,7 @@ while not release.exists():
         event = self.child_bash()
         await self.wire_hook("PreToolUse", **event)
         await self.wire_hook("PostToolUse", **event, tool_response={"stdout": "", "exitCode": 0})
-        self.assertIsNone(self.agent.bg_known, "Child tool completion is insufficient while the child is active")
         await self.wire_hook("SubagentStop", agent_id="review", agent_type="general-purpose")
-        self.assertEqual(self.agent.bg_known, self.agent._generation())
         await self.begin()
         self.note_safari_delivery()
         self.assertTrue(self.agent.phone_seen)
@@ -759,8 +667,9 @@ while not release.exists():
         self.assertFalse((self.root / "new-work").exists())
         self.assertFalse(self.host.asks)
 
-    async def test_plaza_active_unknown_lineage_keeps_refusing(self):
+    async def test_plaza_in_a_friends_running_turn_keeps_refusing(self):
         await self.active_owner()
+        await self.begin(source=provenance.HostFriend(kind="friend_task"))
         code, stdout, _ = await self.native_exec({
             "python": "import json,sys; from agentj.elevate import client_request; from agentj.state import State; "
                       "print(json.dumps(client_request(State(), json.loads(sys.argv[1]), timeout=5)))",
@@ -769,20 +678,5 @@ while not release.exists():
         self.assertEqual(code, 0)
         result = json.loads(stdout)
         self.assertFalse(result["ok"])
-        self.assertEqual(result["why"], "ingress_background_running")   # 0318 st_Mvv48: the taint clause's own words
+        self.assertEqual(result["why"], "group_source")
         self.assertFalse(self.host.asks)
-
-
-class PlatformLineage(unittest.TestCase):
-    def test_darwin_birth_and_generation_are_both_required_for_provisional_receipt(self):
-        from agentj import shared_secret_request
-        from agentj.core import process_evidence
-
-        rows = {100: (1, 100.0, "native-start"),
-                101: (100, 120.1, "shell-start"),
-                102: (101, 120.2, "caller-start")}
-        with patch.object(sys, "platform", "darwin"), patch.object(process_evidence, "row", side_effect=rows.get):
-            proof = shared_secret_request._fresh_descendant
-            self.assertTrue(proof(102, 100, "native-start", 120.0))
-            self.assertFalse(proof(102, 100, "native-start", 120.15))
-            self.assertFalse(proof(102, 100, "replaced-start", 120.0))

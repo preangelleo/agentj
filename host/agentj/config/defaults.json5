@@ -193,10 +193,11 @@
     // Text only, ≤ 16 characters; empty = 董事长 / Chairman / 对你的称呼，留空即「董事长」; default=""
     "address": "",
   },
-  // P285: the reply card's bottom-left hot key (the share icon stays the same); any command or skill from the phone's / list.
+  // P285: the reply card's bottom-left hot key (the icon stays the same; while something waits for the owner it opens the list); any command or skill from the phone's / list.
   "ui":
   {
-    // Command or skill the hot key runs / 回复卡左下角快捷技能键; default="web-page-report"
+    // Command or skill the hot key runs / 回复卡左下角快捷技能键; default="pending"
+    // Kept at the former factory byte so updaters up to 0.30.22 see no schema/default drift; the reader applies "pending" for it.
     "remote_servers": [],
     "card_hot_action": "web-page-report",
     // P340: the four buttons above the message box, left to right (each once) / 输入框上方四个按钮的顺序; default=["file","image","camera","mic"]

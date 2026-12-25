@@ -234,6 +234,7 @@ class Roster:
         if not self.live() or not continuation.input_message(send):
             return
         if not (provenance.owner_intent(getattr(send, 'source', None), send)
+                or provenance.same_owner_send(self.agent.host, send)
                 or (self.agent.cur_send is send and provenance.verified_owner_turn(self.agent))):
             self.revoke(continuation.other_input)
 
@@ -376,7 +377,8 @@ class Roster:
                     self.agent.host.st.log('claude_native_notice', result='owner_turn' if own else 'owner_turn_merged')
                     return
                 if (self.turn == 'host' and self.send is not None and self.send is self.opener
-                        and provenance.owner_intent(getattr(self.send, 'source', None), self.send)):
+                        and (provenance.owner_intent(getattr(self.send, 'source', None), self.send)
+                             or provenance.same_owner_send(self.agent.host, self.send))):
                     self.merged = run or '?'
                     if (receipt and self.runs.get(run) is receipt and not receipt.conflicting
                             and receipt.proof.live(self, historical=True)

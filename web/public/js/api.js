@@ -74,7 +74,7 @@ export const newSid = () => newId();
 
 /** P286: this computer takes several quotes in one say (`quote_more`, §10.6). */
 export const multiQuote = () => !!(peer.p33 && peer.mq);
-export async function say({ sid, text, att = [], reply_to = null, excerpt = null, more = null, form = null, card = null }) {
+export async function say({ sid, text, att = [], reply_to = null, excerpt = null, more = null, form = null, card = null, pend = null }) {
   const g = gen();
   if (!g) return { ok: false, why: 'offline' };
   text = cleanText(text);
@@ -86,6 +86,7 @@ export async function say({ sid, text, att = [], reply_to = null, excerpt = null
   }
   const m = { t: 'say', sid, text, ts: Date.now() };
   if (att.length) m.att = att.slice(0, 10);
+  if (pend && peer.pend1) m.pend = pend;             // §10.2c: which 待审批 message this answers (never part of the words)
   if (form) m.form = form;                           // P212 (§29): a form's answers (the host re-checks them)
   if (card && peer.cardform1) m.card = card;         // §29.4: a form of a reply; an older host gets its words, quoting the reply
   else if (Number.isInteger(reply_to)) {

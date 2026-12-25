@@ -106,7 +106,7 @@ class CallerLineage(Base):                                 # F3
         self.addCleanup(self.caller.start)
         self.hook_turn()
         self.host.agent.session = {"pid": 100}
-        self.host._nonowner_spans = [[40.0, None]]           # this hook turn opened its span at t=40
+        self.host._hook_turn = (self.host.agent.cur_send, 40.0)   # this hook turn began at t=40
         from agentj.core import process_evidence as pe
         for born, ok in ((20.0, False), (50.0, True)):       # a job started before the hook turn vs. one of this turn
             rows = {100: (1, 10.0, "t"), 4242: (100, born, "t")}

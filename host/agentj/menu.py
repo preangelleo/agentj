@@ -48,6 +48,8 @@ AGENT_DESC = {
 }
 AGENT_DESC["zh"]["learn"] = "把对话做法沉淀成技能；手机确认完整 diff 后才写入"
 AGENT_DESC["en"]["learn"] = "Distil this conversation into a skill; confirm the full diff before writing"
+AGENT_DESC["zh"]["pending"] = "查看待审批的任务"
+AGENT_DESC["en"]["pending"] = "See what is waiting for you"
 AGENT_GROUP = {"zh": "主 Agent", "en": "Main Agent"}
 
 

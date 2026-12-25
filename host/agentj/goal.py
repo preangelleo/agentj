@@ -1408,7 +1408,7 @@ class Goals:
         from . import approval_level, provenance
         h = self.host
         if (approval_level.level(getattr(h, "preferences", {}), self.st) == "harness"
-                and (not provenance.untrusted_turn(getattr(h, "agent", None))
+                and (provenance.owner_present(getattr(h, "agent", None))
                      or provenance.unattended_turn(getattr(h, "agent", None)) in ("system", "same_host", "scheduled_task"))
                 and not any(x.get("cat") in ("spend", "price") for x in g.get("grants") or [])):
             signed = approval_level._live(self.st, approval_level.KEY)

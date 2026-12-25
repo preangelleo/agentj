@@ -452,7 +452,7 @@ class Service:
             if isinstance(run, str) and run and isinstance(instance, str) and instance:
                 return {'native': native, 'run': run, 'instance': instance}
         agent = getattr(self.host, 'agent', None)
-        if agent is not None and provenance.is_owner(provenance.turn_source(agent)) and not provenance.untrusted_turn(agent):
+        if agent is not None and provenance.owner_present(agent):
             return {'owner': True}
         return None
 
@@ -576,7 +576,7 @@ class Service:
                 if op == 'migrate':
                     agent = getattr(self.host, 'agent', None)
                     owner = (type(peer) is int and codex_procs.start_token(peer) and agent is not None
-                             and provenance.is_owner(provenance.turn_source(agent)) and not provenance.untrusted_turn(agent))
+                             and provenance.owner_present(agent))
                     if not owner and (contract is None or await asyncio.to_thread(source, self.host, peer) != contract):
                         return {'ok': False, 'why': 'workflow_source'}
                     why = await asyncio.to_thread(self.why, row, contract)

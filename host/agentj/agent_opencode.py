@@ -192,8 +192,8 @@ def set_up_providers(extra=()) -> set:
 
 
 # One line per class, on the phone (fail_notice) and in `agentj doctor` (last turn's class). Provider.getLanguage caches the
-# model client (with its key) per provider/model inside serve, without an invalidation hook — so a changed key needs a
-# restart of `opencode serve`: Agent J does that itself before the next message (auth_fingerprint, P59 / A167).
+# model client (with its key) inside serve, so a changed key needs a restart of `opencode serve`: Agent J does that itself
+# before the next message (auth_fingerprint, P59 / A167).
 PROVIDER_NOTES = {
     "login": "模型服务登录失败或 key 无效：在Agent J 主机运行 `opencode auth login` 换好 key，再发一条消息即可——Agent J 发现 key 变了会自动重启 OpenCode，接着这段对话。 / Provider login/key failed: run `opencode auth login`; Agent J restarts its OpenCode on the next message and keeps the conversation.",
     "region": "服务商不支持你所在的地区：让Agent J 主机上的 Agent 配好代理（例如说「帮我把代理设成 http://127.0.0.1:7890」），或改用 Claude Code。 / Provider unavailable in your region: set a proxy (agentj config set proxy.https …) or use Claude Code.",
@@ -232,11 +232,9 @@ def auth_fingerprint() -> tuple:
     return tuple(out)
 
 
-# P60: serve keeps its provider state (which providers have a key) and every model client (key baked in) for the life of
-# the process (measured: a key fixed in auth.json still failed 401 / "Model not found" until serve restarted). The
-# fingerprint above catches auth.json / config edits; a key that lives elsewhere (the service's environment file, OpenCode
-# v2's credential database) is caught by this: after one of these failures an owned serve ends once the turn is over, so
-# the next message starts a fresh one that reads the current keys.
+# P60: serve keeps every key it read for the life of the process. The fingerprint above catches auth.json / config edits; a
+# key that lives elsewhere (service environment file, v2's credential database) is caught by this: after one of these
+# failures an owned serve ends once the turn is over, and the next message starts one that reads the current keys.
 RESTART_AFTER = ("login", "no_key", "model", "access", "region", "model_missing")
 
 
@@ -702,7 +700,7 @@ class OpenCodeAgent(Agent):
 
     def readiness(self) -> dict:
         ready = self._transport_ready() and bool(self.sid) and self.connected.is_set() and not self.failed_start
-        return {"ready": ready, "code": "adapter_ready" if ready else "native_not_ready",
+        return {"ready": ready, "code": "adapter_ready" if ready else self.failed_start and getattr(self, "owner_code", "") or "native_not_ready",
                 "model_recovery": getattr(self, "model_recovery", None)}
 
     def _retire(self, proc) -> bool:
@@ -724,14 +722,30 @@ class OpenCodeAgent(Agent):
             await self._kill(p)
         return await self._spawn()
 
-    def _startup_failure(self, phase, reason):
+    async def _why_not(self, error, waited, ended):
+        """→ startup_help.WHY, path"""
+        from . import main_opencode_hook, opencode_start
+        if ended:
+            return "exited", ""
+        if waited:
+            if self.v2 and (at := await asyncio.to_thread(main_opencode_hook.left, self.cfg["dir"], self._control_channel.path)):
+                return "plugin", at[0].parents[1]
+            if getattr(self, "isolation_effective", False) and not await asyncio.to_thread(opencode_start.hook_passes, self.host.st, self.cfg):
+                return "fence", ""
+        return "slow" if isinstance(error, asyncio.TimeoutError) else "api", ""
+
+    def _startup_failure(self, phase, reason, at=""):
         self.host.st.log("agent_not_ready", agent=self.kind, phase=phase, code=reason,
                          proc_ready=self.proc is not None and self.proc.returncode is None,
                          client_ready=self.client is not None)
-        text = ("OpenCode is not ready to open this conversation. Your message was not delivered. Try Restart Agent, then send again."
-                if getattr(self.host, "lang", "zh").startswith("en") else
-                "OpenCode 还没准备好，无法打开这段对话；这条消息没有交给它。请点「重启 Agent」，完成后再发消息。")
-        from .startup_help import guidance
+        from .startup_help import WHY, guidance, why_notice
+        if phase == "session":
+            reason = {"native_not_ready": "exited", "TimeoutError": "slow"}.get(reason, "api")
+        self.owner_code = reason
+        if reason in WHY:
+            return self.fail_notice(why_notice(reason, at or getattr(self, "cfg", {}).get("dir", ""), phase, getattr(self.host, "lang", "zh")), recovery=True)
+        text = ("OpenCode is not ready. Your message was not delivered. Tap Restart Agent, then send again."
+                if getattr(self.host, "lang", "zh").startswith("en") else "OpenCode 还没准备好，这条消息没有交给它。请点「重启 Agent」，再发一次。")
         self.fail_notice(text + "\n" + guidance("opencode", phase, getattr(self.host, "lang", "zh")), recovery=True)
 
     def _delivery_uncertain(self):
@@ -785,9 +799,7 @@ class OpenCodeAgent(Agent):
                 return False
         if pin is None and not _bin("AGENTJ_OPENCODE_BIN", "opencode"):
             self.failed_start = True
-            from .startup_help import guidance
-            self.fail_notice("后台环境里没找到 OpenCode（opencode 命令）/ OpenCode executable missing in the background environment.\n" +
-                             guidance("opencode", "launch", getattr(self.host, "lang", "zh")))
+            self._startup_failure("launch", "missing")
             return False
         from . import olares_runtime
         if not await asyncio.to_thread(olares_runtime.prepare, self.host.st, self.cfg):
@@ -874,7 +886,7 @@ class OpenCodeAgent(Agent):
                                                         stderr=asyncio.subprocess.PIPE, limit=LINE_LIMIT, start_new_session=True)
         except OSError as e:
             self.failed_start = True
-            self._startup_failure("launch", type(e).__name__)
+            self._startup_failure("launch", "exited")
             return False
         from . import workflow_mail
         workflow_mail.pin_current(proc)
@@ -927,28 +939,33 @@ class OpenCodeAgent(Agent):
                 await self._kill(proc)
                 self.host.st.log("agent_startup_timeout", agent=self.kind, reason=reason)
                 self.failed_start = True
-                self._startup_failure("listen", "startup_failed")
+                self._startup_failure("listen", "exited" if reason == "process exited" else "slow")
                 return False
             self._bg(self._drain(proc.stdout))
             self._bg(self._watch(proc))
             if self.proc is not proc:
                 return False
             self.client = Client(port, password)
+            waited = False
             try:
                 await self._prepare()
                 channel = getattr(self, '_control_channel', None)
                 if channel:
+                    waited = True
                     await asyncio.wait_for(channel.adapter.ready.wait(), CONNECT_WAIT)
+                    waited = False
                 await self.refresh_models()
                 self.meter(model=self.cur_model(), model_name=self.model_name(self.cur_model()))
             except (OSError, HTTPError, ValueError, KeyError, TypeError, AttributeError, asyncio.TimeoutError) as e:
                 if getattr(proc, "_agentj_requested_stop", False) or any(proc is ended for ended in self.ended) or self.halting:
                     return False  # a requested stop during startup is not a provider/startup failure
-                self.host.st.log("agent_prepare_fail", agent=self.kind, reason=type(e).__name__)
+                ended = proc.returncode is not None
                 self.quiet_exit = True
                 await self._kill(proc)
                 self.failed_start = True
-                self._startup_failure("prepare", type(e).__name__)
+                why, at = await self._why_not(e, waited, ended)
+                self.host.st.log("agent_prepare_fail", agent=self.kind, reason=type(e).__name__, why=why)
+                self._startup_failure("prepare", why, at)
                 return False
             self._bg(self._events(proc))
             try:
@@ -957,7 +974,7 @@ class OpenCodeAgent(Agent):
                 self.quiet_exit = True
                 await self._kill(proc)
                 self.failed_start = True
-                self._startup_failure("events", "event_timeout")
+                self._startup_failure("events", "slow")
                 return False
             if self.proc is proc and self.__dict__.pop("_sub_respawn", False) and not self.__dict__.pop("_sub_again", False):
                 self.host.st.log("agent_restart", agent=self.kind, reason="subagent_rules")
@@ -1091,6 +1108,10 @@ class OpenCodeAgent(Agent):
         if parent in self.children:
             src = provenance.stricter(src, self.children[parent].get("src"))
         self.children[cid] = {"agent": clean_line(agent, 64), "title": clean_line(OC_TITLE.sub("", title), 80), "src": src}
+        if src.get("kind") == "same_owner":      # which of the owner's messages started it (_src_ctx)
+            send = getattr(self, "cur_send", None)
+            if parent == self.sid or self.children[parent].get("send") is send:
+                self.children[cid]["send"] = send
         while len(self.children) > 64:
             old = self.children.pop(next(iter(self.children)))
             self.gone_src = provenance.stricter(getattr(self, "gone_src", None), old.get("src"))
@@ -1160,7 +1181,17 @@ class OpenCodeAgent(Agent):
 
     def _src_ctx(self, sid):
         src = self._req_src(sid)
-        return contextlib.nullcontext() if src is None else provenance.request_source(src)
+        if src is None:
+            return contextlib.nullcontext()
+        send = (self.children.get(sid) or {}).get("send") if isinstance(sid, str) else None
+        origin = getattr(send, "approval_origin", None)
+        if src.get("kind") == "same_owner" and isinstance(origin, dict):
+            from .approval_review import origin_scope
+            stack = contextlib.ExitStack()
+            stack.enter_context(origin_scope(origin))
+            stack.enter_context(provenance.request_source(src))
+            return stack
+        return provenance.request_source(src)
 
     def _refused(self) -> bool:
         """Inside _src_ctx: a source that may not ask the owner anything (a group member, a guest, unknown) — B1."""
@@ -1169,7 +1200,7 @@ class OpenCodeAgent(Agent):
         return False  # Main tools follow native permissions; isolated friend/guest agents retain their fences.
 
     def subagent_state(self) -> dict:
-        """settings / doctor / status: on (names) · native (OpenCode's own rules: default mode, shared) · off (why)."""
+        """settings / doctor / status: on (names) · native (OpenCode's own rules: shared mode) · off (why)."""
         if getattr(self, "research", False):
             return {"mode": "off", "why": "research"}
         if not self.SUBAGENTS:       # shared: v1's plugin guards every session; v2's ask rules keep `subagent * deny`
@@ -1517,9 +1548,8 @@ class OpenCodeAgent(Agent):
             if f and not f.done():
                 f.set_result(True)
             if t == "question.replied":
-                # P33-X05: the question endpoint takes the server password, which the Agent's own tool processes inherit.
-                # An answer serve did not POST (or different from the one it POSTed, which the human signed) means
-                # something else answered for the human: OpenCode is stopped at once, like a foreign permission reply.
+                # P33-X05: the Agent's own tool processes inherit the server password. An answer serve did not POST as the
+                # human signed it was given by something else: OpenCode is stopped at once, like a foreign permission reply.
                 mine = self.q_sent.pop(rid, None)
                 if mine is None or ("answers" in p and p.get("answers") != mine):
                     self._tamper("foreign_question_reply")

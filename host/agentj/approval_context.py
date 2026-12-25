@@ -46,24 +46,12 @@ def remember(host, turn, source):
     src = turn.get('src') or {}
     kind = 'terminal' if src.get('k') == 'host' else src.get('k', 'unknown')
     verified = provenance.is_owner(source) or provenance.owner_channel(source) is not None
-    # External material remains suspicious even when carried by an owner-authenticated channel.
-    suspicious = not verified
     entry = {'host_received_monotonic': str(time.monotonic()), 'message_id': turn['id'], 'root_message_id': turn['id'], 'session': str(host.hist.epoch),
              'channel': kind, 'time': turn['ts'], 'sender': safe_text(src.get('name') or '你', 80),
-             'text': safe_text(src.get('text'), 1200), 'verified': verified, 'suspicious': suspicious,
+             'text': safe_text(src.get('text'), 1200), 'verified': verified, 'suspicious': not verified,
              'history_outside_window': False, 'initiator': '主 Agent J', 'task_record': f'message:{host.hist.epoch}:{turn["id"]}',
+             'trigger_message_id': turn['id'],
              'chain': [{'kind':kind,'id':str(turn['id'])},{'kind':'main','id':'main'}]}
-    quote = src.get('quote') or {}
-    trigger = host.hist.get(quote.get('id')) if isinstance(quote, dict) and type(quote.get('id')) is int else None
-    if trigger and (trigger.get('src') or {}).get('k') in ('email', 'wechat', 'telegram', 'friend_report', 'support'):
-        material = trigger['src']
-        entry['root'] = {'message_id': turn['id'], 'session': str(host.hist.epoch), 'channel': kind,
-                         'text': entry['text'], 'verified': verified}
-        entry.update(message_id=trigger['id'], channel=material['k'], sender=safe_text(material.get('name') or material['k'], 80),
-                     text=safe_text(material.get('text'), 1200), time=trigger['ts'], suspicious=True)
-        entry['trigger_message_id'] = trigger['id']
-    else:
-        entry['trigger_message_id'] = turn['id']
     refs = host.__dict__.setdefault('_approval_origins', {})
     refs[turn['id']] = copy.deepcopy(entry)
     # Independent from the 500-turn UI window, bounded to prevent untrusted memory growth.

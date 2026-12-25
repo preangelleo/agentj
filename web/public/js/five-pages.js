@@ -327,7 +327,7 @@ export function linkify(box,cardsOnly=false,cardNames=false){const cards=jc.avai
 }
 // P529: host-refused command list only, using the existing internal-link component.
 // A tap goes through the same signed/confirmed path as typing the command.
-export const PHONE_COMMANDS = new Set(['clear','new','compact','model','context','cost','usage','status','help','stop','my-agent-id','add-friend','telegram-pair','update','reload','reset','switch-harness','goal']);
+export const PHONE_COMMANDS = new Set(['clear','new','compact','model','context','cost','usage','status','help','stop','my-agent-id','add-friend','telegram-pair','update','reload','reset','switch-harness','pending','goal']);
 export function commandLinks(box, run) {
  for(const li of box.querySelectorAll('li')) {
   const first=li.firstChild, n=first?.nodeType===Node.ELEMENT_NODE && first.tagName==='SPAN' ? first.firstChild : first;

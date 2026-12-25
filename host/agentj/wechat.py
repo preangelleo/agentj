@@ -980,9 +980,9 @@ class WeChat:
                 self.store.save()
         finally:self.discard_approval(receipt)
 
-    async def claim(self, rid, *, source=None, approved=False, autonomous=False, _approval=None):
+    async def claim(self, rid, *, source=None, approved=False, autonomous=False, same_owner=False, _approval=None):
         async with self.handoff_lock:
-            if not approved and not (isinstance(source, dict) and provenance.owner_intent(source)):   # #0303 R1
+            if not approved and not (same_owner and provenance.same_owner_turn(getattr(self.h, 'agent', None))) and not (isinstance(source, dict) and provenance.owner_intent(source)):   # #0303 R1
                 return {'ok': False, 'why': 'owner_phone_required', 'detail': provenance.outsider_detail()}
             r = self.store.data['records'].get(rid)
             if not r or r['state'] != 'pending' or r['until'] <= self.clock() or self.h.stopped() or self.closed:
@@ -1031,7 +1031,8 @@ class WeChat:
         if op == 'pending':
             agent = getattr(self.h, 'agent', None)
             # #0303 R1: the owner at the phone, the terminal or their own Telegram / WeChat / verified mailbox
-            if not provenance.owner_speaking(agent) or not provenance.owner_intent(provenance.turn_source(agent)):
+            if not provenance.same_owner_turn(agent) and (
+                    not provenance.owner_speaking(agent) or not provenance.owner_intent(provenance.turn_source(agent))):
                 return {'ok': False, 'why': 'owner_phone_required', 'detail': provenance.outsider_detail()}
             own = {'ok': True, 'items': [dict(id=r['id'], text=r['text'], paths=r['paths'], until=r['until'], source=r.get('source', 'wechat'), untrusted=True, execute=False)
                     for r in self.store.data['records'].values() if r['state'] == 'pending' and r['until'] > self.clock()]}
@@ -1043,6 +1044,8 @@ class WeChat:
         if op == 'claim':
             agent = getattr(self.h, 'agent', None)
             source = provenance.turn_source(agent)
+            if provenance.same_owner_turn(agent):       # the owner asked from their other paired device
+                return await self.claim(req.get('id'), same_owner=True)
             if not provenance.owner_speaking(agent) or not provenance.owner_intent(source):    # #0303 R1
                 return {'ok': False, 'why': 'owner_phone_required', 'detail': provenance.outsider_detail()}
             return await self.claim(req.get('id'), source=source)

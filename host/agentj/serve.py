@@ -34,7 +34,7 @@ from . import action_policy, confirm_tier, harness_cmds, hold, notices, activity
 from . import asr as asr_mod
 from . import clone_guard
 from . import terminal as term_mod
-from . import cmdrun, compose, history, hsearch, humane, inbox, menu, uploads, preferences, proxy, provenance, queue_drop
+from . import cmdrun, compose, history, hsearch, humane, inbox, menu, uploads, preferences, proxy, provenance, queue_drop, pending_cards
 from . import receipts as receipts_mod
 from . import meeting, msg_stage, say_path
 from . import diskq
@@ -124,6 +124,8 @@ SEAT_RETRY = 20        # s before the relay is tried again after a seat refusal 
 SEAT_TICK = 30         # s between seat_loop looks (local file reads; the Dashboard is asked only when seatcert says due)
 SEAT_NOTE = 600        # s between two "no seat" notices to the phones
 STOP_FLUSH = 5.0
+STOP_SESSION = 14.0      # s from the stop: which conversation the AI is in may take this long to reach a slow disk (everything else:
+#   STOP_FLUSH). Below cli.SERVE_EXIT_GRACE, which ends the process, which is below systemd's and launchd's own kill
 SWITCH_INTERVAL = 0.0005
 LOOP_STALL = 3.0
 EMPTY_TURN = 5.0
@@ -176,7 +178,7 @@ HIST_READY = 50                             # turns a p33 device gets on ready (
 SWEEP_EVERY = 60
 RETAIN_EVERY = 86_400
 VOICE_EVERY = 900          # #0304: expired voice originals go within 15 min of their retention
-P33_ONLY = ("web_preview_attest", "card_receipt", "say", "say_time", "say_cancel", "say_sync", "cmd_cancel", "queue_drop", "blob_open", "blob_chunk", "blob_end", "blob_drop", "hist_get", "menu_get", "model_set",
+P33_ONLY = ("web_preview_attest", "card_receipt", "say", "say_time", "say_cancel", "say_sync", "cmd_cancel", "queue_drop", "pend_get", "pend_fold", "pend_done", "blob_open", "blob_chunk", "blob_end", "blob_drop", "hist_get", "menu_get", "model_set",
             "q_answer", "tts_get", "pref_set", "directory_defaults_revoke", "notice_read", "media_get", "provider_get", "provider_key", "asr_install", "models_get", "ark_plan_get", "ping",
             "tg_fwd", "wx_fwd", "turn_wait", "res_watch", "busy_get",
             "mail_get", "mail_set", "mail_key", "mail_test", "mail_check",
@@ -337,12 +339,8 @@ def _cfg_front(keys: list, old: dict, shown: dict, origin: dict, owner: bool = F
         if effect:
             zh, en = zh + "。" + effect[0], en + ". " + effect[1]
     o = origin or {}
-    root = o.get("root") or {}
     if owner and card_turn.owner_source(o):           # only the card's own owner decision may quote 「你说」
         why, why_en = "。起因：你说「" + safe_text(o.get("text"), 160) + "」", '. You said: "' + safe_text(o.get("text"), 160) + '"'
-    elif o.get("suspicious") and root.get("verified") is True:
-        why = "。起因：你转来一段外部材料，你自己的话是「" + safe_text(root.get("text"), 120) + "」，请核对材料后再批"
-        why_en = '. You forwarded outside material; your own words: "' + safe_text(root.get("text"), 120) + '". Check it first'
     else:
         why, why_en = "。起因不是你本人在对话里的原话，请核对后再批", ". Not started by your own words in chat; check before allowing"
     one = len(keys) == 1 and keys[0] in _CFG_NAMES   # no plain name: a generic title, the key stays in the reason
@@ -460,6 +458,12 @@ def _echo_page(host, text: str) -> bool:
         return False
     host.st.log("hist_echo_dropped", turn=last.get("id"))
     return True
+
+
+def _usage_line(host, saved) -> None:
+    host.usage_today_cache = None
+    if saved is not None and not saved.done():       # a slow disk: count today again once the line is there
+        saved.add_done_callback(lambda _: setattr(host, "usage_today_cache", None))
 
 
 def _hb_touch(host) -> None:
@@ -810,6 +814,7 @@ class Host:
             if row["s"] == "held" and type(row["n"]) is int:
                 self.sends.add(compose.Send(device, sid, row["n"]))
         self.questions: dict[str, Question] = {}
+        self.pend = pending_cards.PendingCards(self)         # vr-cloud-pending-cards-1224: §10.2c
         self.cur_turn: int | None = None        # the history page the running Agent turn answers
         self.cur_failed = False
         self.wait_note = None
@@ -854,11 +859,14 @@ class Host:
         self.busy.remote_aliases = lambda: preferences.get(self.preferences, "ui.remote_servers", [])
         from . import native_owner_launch
         self.busy.trusted = lambda: native_owner_launch.board_trusted(self.agent)
+        self.busy.links = lambda: native_owner_launch.links(self.agent)
         from .busy_launch import Launch
         from .busy_registration import Book as DispatchRegistrations
         self.dispatch_registrations = DispatchRegistrations(self)
         self.busy.launch = Launch(st.root)
         self.busy.chain = self.busy.launch.current_chain   # 0269-w3-policy E2: native jobs started in an owner turn
+        from . import owner_lineage
+        self.busy.lineage = lambda: owner_lineage.current(self)
         self.interrupts = interrupts_mod.Counter(st.root)  # E4: cards / questions per task, counts only
         from .peer_origin import Launches, register
         self.peer_launch = Launches()           # #566: a busy-pinned CEO session's peer messages may speak same_host
@@ -2832,7 +2840,7 @@ class Host:
         source=approval_review.snapshot(self) if origin is None else origin
         if not source or source.get('verified') is not True or source.get('suspicious') or source.get('root_message_id') is None or source.get('message_id') is None:
             return None
-        return approval_review.digest({key:source.get(key) for key in ('session','root_message_id','message_id','channel','material_ref','task_record','chain')})
+        return approval_review.digest({key:source.get(key) for key in ('session','root_message_id','message_id','channel','task_record','chain')})
 
     def _cfg_card_start(self, patch: dict, base: dict, keys: list, view: dict, issued=None) -> dict:
         pend = self.__dict__.setdefault("_cfg_cards", [])
@@ -2947,7 +2955,7 @@ class Host:
 
     def _busy_launch_request(self, req, pid, uid):
         """Pin a live wrapper before its command runs; never accept caller-supplied process facts."""
-        from . import busy as busy_mod, busy_native
+        from . import busy as busy_mod, busy_native, owner_lineage
         if uid != os.getuid() or not isinstance(pid, int) or isinstance(pid, bool):
             return False
         table, sids = self.busy.launch.scan(self.busy.context)
@@ -2956,7 +2964,9 @@ class Host:
         if found is None or found.get("dispatch_bound"):
             return False
         if self._completion_caller_known(pid, uid):
-            self.busy.launch.accept_verified(found, table)
+            self.busy.launch.accept_verified(found, table, lineage=self.busy.launch.inherited(pid, table))
+        elif (lineage := owner_lineage.caller(self, pid)) is not None:
+            self.busy.launch.accept_verified(found, table, chain=busy_native.main_launch_chain(self, pid, table), lineage=lineage)
         else:
             self.busy.launch.judge(found, self.busy.context, table, sids)
             if self.busy.launch.ok(found["key"]):
@@ -3176,6 +3186,8 @@ class Host:
                     await self._ctl_send(w, {"ok": True, "items": queue_drop.listing(self)})
                 elif cmd == "queue_clear":          # vr-stale-queue-1216: `agentj queue clear` — the phone's queue_drop rules
                     await self._ctl_send(w, await queue_drop.on_ctl(self, req))
+                elif cmd == "pending":              # vr-cloud-pending-cards-1224: `agentj pending`
+                    await self._ctl_send(w, self.pend.on_ctl(req))
                 elif cmd == "busy_list":
                     await asyncio.to_thread(self.busy.refresh_sources)
                     await self._ctl_send(w, {"ok": True, "busy": self.busy_msg()})
@@ -3323,7 +3335,7 @@ class Host:
                 elif cmd == "harness_job":
                     from . import switch_harness
                     from . import opencode_switch_key
-                    origin = await opencode_switch_key.capture_after_delivery(self, req, pid)
+                    origin = opencode_switch_key.capture(self, req, pid)
                     res = await asyncio.to_thread(switch_harness.host_job, self.st, req, **({"origin":origin} if origin else {}),
                                                   prefs=getattr(self, "preferences", None))   # 0390: serve's validated copy
                     opencode_switch_key.admitted(self, req, res, origin)
@@ -3374,7 +3386,7 @@ class Host:
                     await self._ctl_send(w, await self.mail.send_notes(req.get("to") or [], req.get("subject") or "", req.get("body"),
                                                                      bool(req.get("to_owner"))) if self.mail else {"ok": False, "why": "not_running"})
                 elif cmd == "mail_key":
-                    await self._ctl_send(w, await self.mail.secret_card() if self.mail else {"result": "refused", "why": "not_running"})
+                    await self._ctl_send(w, await self.mail.asked_for_key(pid if puid == os.getuid() else None) if self.mail else {"result": "refused", "why": "not_running"})
                 elif cmd == "mail_trash":
                     await self._ctl_send(w, await self.mail.trash(req.get("id")) if self.mail else {"ok": False, "why": "not_running"})
                 elif cmd == "mail_expect":
@@ -3482,6 +3494,7 @@ class Host:
                     await self._ctl_send(w, {"ok": True})
                 elif cmd == "history_clear" and req.get("all") is True:     # `agentj history clear --all` (P33-C07)
                     n = self.hist.purge()
+                    self.pend.purge()
                     self.hist_cleared()
                     await self._ctl_send(w, {"ok": True, "deleted": n, "epoch": self.hist.epoch})
                 elif cmd == "history_clear":        # `agentj history clear` while serve runs (§10.5): archive + new epoch
@@ -3538,7 +3551,8 @@ class Host:
                     self._detach(c)
                 removed = await asyncio.to_thread(self.st.remove_device, did)
         except BaseException:
-            self.st._denied.pop(did, None)
+            for d in listed:                     # refused by this call only: a removal in the account page stays
+                self.st._denied.pop(d, None)
             for c in cut:                        # still paired: it connects again
                 self._bg(self._notify_close(c), "revoke_failed")
             raise
@@ -3930,6 +3944,8 @@ class Host:
                             self.meter_update(quota_windows=windows)
                         self._bg(quota_initial(), "quota_initial")
             await self.send_app(s, {"t": "hist_meta", **self.hist_metadata()})
+            if (pend := getattr(self, "pend", None)) is not None:
+                await self.send_app(s, pend.message())
             turns, _ = self.hist.page(limit=HIST_READY)
             for t in turns:
                 await self.send_app(s, {"t": "hist_turn", "epoch": self.hist.epoch, "turn": t})
@@ -4923,7 +4939,7 @@ class Host:
                                 if selected.get(field):
                                     value[field] = selected[field]
                 agent = self.agent
-                if n % 5 == 0:
+                if n % 5 == 0 or self.busy.look:
                     await asyncio.to_thread(self.busy.reconcile_claude, None)
                 if n % 5 == 0 and hasattr(agent, "refresh_busy"):
                     await agent.refresh_busy()
@@ -5332,6 +5348,8 @@ class Host:
     def hist_emit(self, turns: list[dict]) -> None:
         from .history_delivery import for_host
         for_host(self).enqueue(turns)
+        if (pend := getattr(self, "pend", None)) is not None:
+            pend.observe(turns)
 
     def orders_cleared(self) -> None:
         """The conversation was cleared (or the clear undone): the orders queued in it end now, not at their next poll."""
@@ -5345,6 +5363,8 @@ class Host:
     def hist_meta_all(self) -> None:
         from .history_delivery import for_host
         for_host(self).enqueue(meta=True)
+        if (pend := getattr(self, "pend", None)) is not None:
+            pend.publish()                                   # a cleared page stays in the list, marked as gone
 
     def hist_add(self, src: dict, reply: str = "", end: str = "done", card: dict | None = None,
                  form: dict | None = None, login: dict | None = None) -> dict:
@@ -5435,6 +5455,8 @@ class Host:
             await asyncio.sleep(1 / media_mod.FPS)
 
     def status_changed(self) -> None:
+        if (pend := getattr(self, "pend", None)) is not None:
+            pend.touch()                                     # a question or a put-away card opened or closed
         st = self.eff_status()
         if st == "waiting" and self._open_question():
             st = "waiting:question"
@@ -5867,8 +5889,7 @@ class Host:
         use = acc.finish(billing="sub" if q1 is not None else "api", q1=q1, st=self.st)
         if not any(use.get(k) for k in usage_mod.TOKEN_KEYS):   # nothing reported (e.g. a shared session): the time only
             return None if use["s"] < 1 else {"s": use["s"], **({"h": use["h"]} if use.get("h") else {})}
-        usage_mod.record(self.st, "turn", use)
-        self.usage_today_cache = None
+        _usage_line(self, usage_mod.record(self.st, "turn", use))
         return use
 
     def usage_today(self) -> dict:
@@ -6058,17 +6079,20 @@ class Host:
         return web, machine
 
     def agent_turn_start(self, text: str, send=None, *, merged=False) -> None:
-        from . import application_ingress, approval_material, continuation, trust_taint
+        from . import automation_grant, continuation, owner_lineage, trust_taint
+        owner_lineage.turn_start(self)
         agent = getattr(self, "agent", None)
         if agent is not None and send is not None and not merged:
             continuation.accepted(agent, send, starting=True)
         trust_taint.turn_start(self, send)            # S2/S3: a new host turn starts clean, then takes its ingress's mark
-        application_ingress.note_turn(self, send)     # #0302: guest-born processes never get the owner_local frame
-        approval_material.turn_start(self, send)
+        automation_grant.turn_start(self, send)
         if (peers := getattr(self, "peers", None)) is not None:
             peers.xfer.begin_execution(send)
         self._fallback_error, self._fallback_used, self._fallback_kind = "", False, None
         self._turn_send = send                        # owner_failure: the queue clears agent.cur_send before turn end
+        if not (provenance.unattended_send(send) or getattr(send, "background_done_ids", None) is not None
+                or provenance.owner_intent(getattr(send, "source", None), send) or provenance.same_owner_send(self, send)):
+            self.outside_turn = getattr(send, "turn", None)     # the last message from outside (Elevator._held)
         if getattr(self, "heartbeat", None) is not None:
             self.heartbeat.usage_start(send)
         if (launch := getattr(getattr(self, "busy", None), "launch", None)) is not None:
@@ -6080,14 +6104,16 @@ class Host:
                     send.approval_origin = approval_review.remember(self, page, send.source, withdraw=False, forwarded=send)
             owner_words = (text if send is not None and (channel or provenance.is_owner(getattr(send, "source", None))
                                                          or owner_send(self, send)) and isinstance(text, str) else None)
-            launch.turn(self.busy.trusted(), words=privacy.redact(owner_words) if owner_words else None)
+            launch.turn(self.busy.trusted(), words=privacy.redact(owner_words) if owner_words else None,
+                        lineage=owner_lineage.current(self))
             if (cid := launch.current_chain()) is not None and agent is not None:
                 continuation.remember(agent, send, cid)
         continuation.begin(self, send)
         self._foreign_consumed = False
         if getattr(self, "agent", None) is not None:
             try:    # #502: external content plus its immediate follow-up; cannot tell → set
-                if provenance.is_owner(provenance.turn_source(self.agent)) and not provenance.untrusted_turn(self.agent):
+                if (provenance.is_owner(provenance.turn_source(self.agent)) and not provenance.untrusted_turn(self.agent)
+                        or provenance.same_owner_turn(self.agent)):
                     self._foreign_seen(False)
                 elif provenance.untrusted_turn(self.agent) and provenance.unattended_turn(self.agent) not in ("system", "scheduled_task"):
                     if not getattr(send, "verified_mail_notice", False):
@@ -6148,7 +6174,7 @@ class Host:
 
     def agent_turn_end(self) -> None:
         self._publish_isolation_progress()
-        from . import application_ingress, main_thread, silent
+        from . import main_thread, silent
         from . import continuation, todo_provenance, trust_taint
         if getattr(self, "agent", None) is not None:
             continuation.seal(self.agent)
@@ -6156,7 +6182,6 @@ class Host:
             send.continuation = None
         silent.finish_agent_reply(self)
         todo_provenance.end_window(self, trust_taint.tainted(getattr(self, "agent", None)))
-        application_ingress.close_span(self)
         main_thread.completed(self)
         if getattr(self, "voice_stream", None) is not None and self.voice_stream.wants_reply(getattr(self.agent, "cur_send", None)):
             self._post(self.voice_stream.reply, getattr(self.agent, "cur_send", None), "", True)
@@ -6315,12 +6340,12 @@ class Host:
                 **({"expires": u["expires"]} if u.get("target") else {}), "id": u["id"], "items": self.upg_items(u.get("caller")), "from": update.__version__,
                 "to": u.get("to") or "", "ttl": max(0, int(u["deadline"] - time.monotonic()))}
 
-    def upg_open(self, caller=None, *, rid=None) -> dict:
+    def upg_open(self, caller=None) -> dict:
 
         from . import auto_update
         items = self.upg_items(caller)
         latest = update.read_rec(self.st).get("latest")
-        rid = rid or secrets.token_hex(16)
+        rid = secrets.token_hex(16)
         old, self.upg = self.upg, {"id": rid, "deadline": time.monotonic() + UPG_TTL, "caller": caller,
                                     "to": latest if isinstance(latest, str) and auto_update.newer_known(self.st) else ""}
         if old is not None:
@@ -6345,12 +6370,10 @@ class Host:
                 return self.upg is card and self._upg_live() and self._upg_msg()["items"] == items
             await self.send_app(session, approval_delivery.observe_special(self, session, obj, current))
 
-    def upg_end(self, result: str, by: str | None = None, *, job=None) -> None:
+    def upg_end(self, result: str, by: str | None = None) -> None:
         u, self.upg = self.upg, None
         if u is None:
             return
-        if u.get("target") and getattr(self.peers, "same_owner", None):
-            self.peers.same_owner.upgrade_decision(u["id"], result, job=job)
         self.st.log("upg_card_done", id=u["id"], result=result, device=by)
         self._post(self._send_p33, lambda s: {"t": "upg_card_done", "id": u["id"], "result": result})
 
@@ -6490,7 +6513,15 @@ class Host:
         if why != "question":
             a.deadline = time.monotonic() + approval_level.PARK_SECS
         loop = asyncio.get_running_loop()
-        timer = loop.call_later(max(0, a.deadline - time.monotonic()), lambda: a.fut.done() or a.fut.set_result(("deny", None, None, None)))
+
+        def expire(_=None):
+            if a.fut.done():
+                return
+            if writing := list_approval.deciding(a):
+                writing.add_done_callback(expire)
+            else:
+                a.fut.set_result(("deny", None, None, None))
+        timer = loop.call_later(max(0, a.deadline - time.monotonic()), expire)
         a.fut.add_done_callback(lambda f: (timer.cancel(), self._park_settle(a, base, summary)))
         r = "questioned" if why == "question" else "unanswered" if why == "unanswered" else "offline"
         subject = getattr(a, "state_subject", None)
@@ -6573,6 +6604,8 @@ class Host:
             with contextlib.suppress(Exception):
                 send = ReadBackSend(note)
                 send.approval_origin = getattr(a, "review_origin", None)
+                from . import owner_lineage
+                owner_lineage.stamp(send, getattr(a, "lineage", None) if allowed else None)      # a denial opens nothing
                 if allowed and getattr(a,"list_model",False):
                     from . import list_approval
                     list_approval.bind_resume(self,a,send,did,sk,sig)
@@ -7048,6 +7081,9 @@ class Host:
             a.decision_pending = False
             return await refuse_verified("authority_changed")
         reserved_here, ledger = False, None
+        a.deciding = asyncio.get_running_loop().create_future()      # list_approval.deciding: until it is done the card cannot expire
+        if settings_bound:
+            settings_context.answered()
         try:
             if answer_v == 2 and ok and not getattr(a, "tg_plan_only", False):
                 ledger = self._approval_ledger()
@@ -7063,22 +7099,23 @@ class Host:
             if not list_approval.state_live(self, a):
                 list_approval.state_changed(self, a)
                 return await self.send_app(s, {"t":"answer_refused", "id":a.rid, "why":"state_authority_changed"})
-            unavailable = getattr(a, 'list_model', False) and (a.fut.done() or list_approval.waiter_unavailable(a))
-            if (a.fut.done() or time.monotonic() > a.deadline or self.stopped()
+            # No second look at the deadline: this answer was verified before it, only the write took longer.
+            unavailable = getattr(a, 'list_model', False) and (a.fut.done() or list_approval.waiter_gone(a))
+            if (a.fut.done() or self.stopped()
                     or unavailable or self.st.sign_key(s.device) != sk
                     or (not review_bound and not self._native_ask_live(a))
                     or (settings_bound and not settings_live())
                     or (review_bound and not settings_bound and _held_channel is None and (self.agent is not a.review_agent
                     or (hasattr(a, "envelope") and str(self.hist.epoch) != a.envelope["session"])
                     or not issued_live()))
-                    or (parked_wait is not None and (not self._paired_live(s) or time.monotonic() >= a.deadline))):
+                    or (parked_wait is not None and not self._paired_live(s))):
                 if reserved_here and callable(getattr(ledger, "release", None)):
                     try:
                         await asyncio.to_thread(ledger.release, a.operation_once_key, a.rid)
                     except (ValueError, OSError):
                         pass
                 if unavailable:
-                    observed("expired" if time.monotonic() >= a.deadline else "closed")
+                    observed("closed")
                     return  # do not resend an actionable card while its terminal result is on the way
                 return await refuse_verified("authority_changed")
             a.answer_v, a.answer_digest = answer_v, display_digest
@@ -7088,21 +7125,20 @@ class Host:
                         await asyncio.to_thread(self._approval_ledger().finish,a.operation_once_key,a.rid,'denied')
                     except (ValueError, OSError):
                         return await refuse_verified('operation_ledger_unavailable')
-                    if a.fut.done() or (getattr(a, 'list_model', False) and list_approval.waiter_unavailable(a)):
-                        observed("expired" if time.monotonic() >= a.deadline else "closed")
+                    if a.fut.done() or (getattr(a, 'list_model', False) and list_approval.waiter_gone(a)):
+                        observed("closed")
                         return
                 a.review_state = "denied"
                 approval_review.submit_event(self, a, "deny", secrets.token_hex(16), device=s.device)
             a.allow_add = list(picks or [])
-            if ok and parked_wait is not None:
-                # Expiry was checked after reserving the signed operation and before waking its waiter.
-                a.parked_accepted_in_time = True
+            a.accepted_in_time = True          # its waiter may wake after the deadline; the owner did answer before it
             if _held_channel is not None:
                 a._held_verified = (self,s.device,sk,sigb,display_digest)
             observed("accepted")
             a.fut.set_result((decision, s.device, sk, sigb))
         finally:
             a.decision_pending = False
+            a.deciding.set_result(None)
 
     # ------------------------------------------------------------ Agent friends (P71, PROTOCOL §17.7)
     def peer_broadcast(self, obj: dict) -> None:
@@ -7295,6 +7331,7 @@ class Host:
             continuation.invalidate(self.agent)
         rec = controls.set_estop(self.st, True, by)
         self.estop = {**rec, "by_name": name}
+        self._stops = self.__dict__.get("_stops", 0) + 1
         self.browser_profile.close("stopped")
         self.st.log("estop", status="on", device=by.split(":", 1)[1] if by.startswith("phone:") else None)
         from .core import enabled as core_enabled
@@ -7446,8 +7483,7 @@ class Host:
             self.media_later(t.get("id"))
         if isinstance(res.get("use"), dict):
             from . import usage as usage_mod
-            usage_mod.record(self.st, "task", res["use"], task=str(res["id"])[:64])
-            self.usage_today_cache = None
+            _usage_line(self, usage_mod.record(self.st, "task", res["use"], task=str(res["id"])[:64]))
             if isinstance(t, dict):
                 self.hist_update(t.get("id"), use=res["use"])
         self.push_notify("reply")
@@ -8592,6 +8628,8 @@ class Host:
         caps.append(compose.CAP_SYNC)
         caps.append("heartbeat_prompt")
         caps.append(queue_drop.CAP)      # 0378 §10.2b: answers queue_drop (remove waiting messages)
+        if getattr(self, "pend", None) is not None:
+            caps.append(pending_cards.CAP)   # §10.2c: keeps the list of confirmations nobody dealt with
         with contextlib.suppress(Exception):     # 0269-w2-assist (§41): only while a pinned official key ships (placeholder = off)
             if self.assist.available():
                 caps.append(assist_mod.CAP)
@@ -9096,10 +9134,6 @@ class Host:
             nocard = ans.get("reason") == "application_ingress_unverified"
             self.st.log("mail_card_done", result="unverified" if nocard else "deny")
             if nocard:
-                from . import application_ingress, provenance
-                send = getattr(self.agent, "cur_send", None)
-                if application_ingress.tainted(self) and send is not None and provenance.owner_intent(send.source, send):
-                    self.__dict__["_renew_own_claude"] = getattr(self.agent, "proc", None)
                 return await self._ctl_send(w, {"ok": False, "why": "unverified", "keys": keys})
             return await self._ctl_send(w, {"ok": False, "why": "denied", "keys": keys,
                                             "detail": "主人没在手机上确认，邮件设置没有改动 / the owner did not confirm on the phone; "
@@ -9247,6 +9281,8 @@ class Host:
             return
         if t == "queue_drop":              # 0378 (§10.2b): the owner removes waiting messages (one / all); never the running turn
             return await queue_drop.on_phone(self, s, obj)
+        if t in ("pend_get", "pend_fold", "pend_done"):
+            return await self.pend.on_phone(s, obj)
         if t == "turn_wait":
             more = getattr(self.agent, "wait_more", None)
             if type(obj.get("turn")) is int and obj.get("turn") == self.cur_turn and more is not None:
@@ -9577,6 +9613,8 @@ class Host:
         elif gc and gc[0] == "learn":
             from . import learn as learn_mod
             text = learn_mod.agent_words(gc[1], card_lang(self.lang))
+        elif agent_text is None and (provenance.is_owner(origin) or provenance.owner_channel(origin)):   # /pending · /待审批 from any channel, with this computer's list
+            text = self.pend.command(text, turn["src"]["text"], card_lang(self.lang))
         if held_guard is not None and not held_guard():
             return None
         send.approval_origin = approval_review.remember(self, turn, getattr(s, "provenance", None))
@@ -9608,6 +9646,10 @@ class Host:
         self.turn_by = s.name or s.device
         self.quota_resume.owner_spoke("main")
         await self._model_set_flush()
+        if recorded and say_path.taken_back(self, send):     # the last wait is over: from here to the queue nothing comes between
+            if send.prep is not None:
+                send.prep.cancel()
+            return None
         if callable(event_guard) and not event_guard():
             send.state = "cancelled"
             return None
@@ -9651,11 +9693,23 @@ class Host:
     async def on_say(self, s: Session, obj: dict) -> None:
         """A relay frame is done once the record is under way: neither the disk nor what the Agent still needs (`_admit_say`'s
         task) holds this phone's next message. Any other caller waits for all of it."""
-        rest = None
+        rest = key = None
+        say, sid, mine, rc = obj.get("pend"), obj.get("sid"), getattr(self, "pend", None), getattr(self, "receipts", None)
+        if say is None or mine is None or not wire.is_id22(sid) or self.sends.used(s.device, sid) \
+                or (rc is not None and rc.used(s.device, sid)):          # the same message once more: `dup`, as ever
+            mine = None
+        else:
+            why, key = mine.begin(s.device, sid, say)        # §10.2c: one group of buttons is answered once, by one remote
+            if why:
+                return await self.send_app(s, {"t": "say_res", "sid": sid, "ok": False, "why": why})
         self._phone_say_admissions = getattr(self, "_phone_say_admissions", 0) + 1
 
         def ended(_=None):
             self._phone_say_admissions -= 1
+            if mine is not None:             # recorded, refused or `undelivered` is known by now
+                send = self.sends.items.get((s.device, sid))
+                mine.finish(say, key, self.sends.used(s.device, sid) and getattr(send, "state", "") not in ("failed", "cancelled"), getattr(send, "turn", None),
+                            s.device, sid)
         try:
             rest = await self._admit_say(s, obj)
         finally:
@@ -9791,7 +9845,7 @@ class Host:
         dk = say_dedupe.key(text, reply_to, excerpt, more) if not att and form is None and not text.lstrip().startswith(("/", "／", "!")) else None
         if dk and (same := recording.get((s.device, "words", dk))) is not None:
             await asyncio.wait({same})
-        if (prev := say_dedupe.earlier(self, s.device, dk)) is not None:   # vr-0322: same words, new sid = a re-send
+        if (prev := say_dedupe.earlier(self, s.device, dk)) is not None and not say_path.unread(self, s.device, prev):   # vr-0322: same words, new sid = a re-send
             self.sends.add(compose.Send(s.device, sid, 0, state="delivered"))
             await _rcpt_recv(self, s.device, sid)
             _rcpt(self, s.device, sid, "done", prev)
@@ -9918,7 +9972,7 @@ class Host:
         from .term_bang import agent_text
         extra = {"term": {"out": out, "cut": bool(cut), "hidden": int(hidden), "state": state, "sid": sid}}
         text = "!" + line
-        page_only = (provenance.untrusted_turn(self.agent) or not self.agent or self.stopped() or self.seat_refusal()
+        page_only = (not provenance.owner_present(self.agent) or not self.agent or self.stopped() or self.seat_refusal()
                      or self.sends.used(s.device, sid) or self.sends.full(s.device))
         if page_only:
             src = {"k": "phone", "dev": s.device, "name": (s.name or s.device)[:64], "text": text, **extra}
@@ -10128,6 +10182,8 @@ class Host:
             page = self.hist.get(r["n"]) if r["n"] is not None else None
             if page is not None and page["end"] != "open":
                 continue
+            if r["s"] == "recv" and (pend := getattr(self, "pend", None)) is not None:
+                pend.unheard(r["d"], r["i"], r["n"])         # §10.2c: what it answered waits again
             if not upgrade_messages.matches_reply_page(self.hist, page, r["d"], r["page"]):
                 # A page number can be reused when history is switched off and on.
                 left += 1
@@ -10428,8 +10484,7 @@ class Host:
             if k == 'ctx' and isinstance(v, dict):
                 from . import context_snapshot
                 from .heartbeat import session_key
-                v = {**v, 'session_key': session_key(self.agent), 'at': v.get('at', time.time())} if (context_snapshot.percent(v) is not None or
-                     (context_snapshot.display_percent(v) is not None and (v.get('used') is None or v.get('max') is None))) else None
+                v = {**v, 'session_key': session_key(self.agent), 'at': v.get('at', time.time())} if context_snapshot.percent(v) is not None else None
             if isinstance(v, str):
                 v = clean_line(v, {"model": 100, "model_name": 64, "effort": 16}.get(k, 64)) or None
             if self.meter_state.get(k) != v:
@@ -11153,6 +11208,7 @@ class Host:
         try:
             await self.stopping.wait()
         finally:
+            stop_by = time.monotonic() + STOP_SESSION
             for a in list(self.asks.values()):      # serve stopping: every pending request is denied
                 if not a.fut.done():
                     a.fut.set_result(("deny", None, None, None))
@@ -11212,7 +11268,12 @@ class Host:
             self.st.log("serve_stop")
             from . import telegram as telegram_mod
             telegram_mod.IN_SERVE = False
+            saved = self.st.save_agent_sessions(wait=False)     # one that failed gets another try
             await diskq.aflush(STOP_FLUSH)
+            if saved is not None and not saved.done():
+                done, _ = await asyncio.wait([asyncio.wrap_future(saved)], timeout=max(0.0, stop_by - time.monotonic()))
+                if not [f.exception() for f in done]:       # an error is in the log already
+                    self.st.log("agent_session_save", result="timeout", after=STOP_SESSION)
 
 
 _IID = re.compile(r"[A-Za-z0-9_-]{22}")

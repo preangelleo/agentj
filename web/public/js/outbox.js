@@ -22,7 +22,7 @@ const TEXT_MAX = 20000;
 export function verdict(r) {
   if (r && r.ok === true) return 'sent';
   const w = r && r.why;
-  if (w === 'dup' || w === 'card_answered') return 'sent';   // §29.4: this form was already submitted (another phone)
+  if (w === 'dup' || w === 'card_answered' || w === 'settled') return 'sent';   // another device was first: §29.4 this form, §10.2c these buttons
   if (w === 'too_many' || w === 'att_open' || w === 'timeout') return 'later';
   if (w === 'offline' || w === 'lost') return 'stop';
   return 'drop';
@@ -44,6 +44,7 @@ function valid(e) {
   // P286: quotes 2…5 ({id, excerpt|null, ts, speaker}), only after rt
   if (e.more != null && !(e.rt != null && Array.isArray(e.more) && e.more.length >= 1 && e.more.length <= 4
     && e.more.every((q) => q && Number.isInteger(q.id) && (q.excerpt == null || typeof q.excerpt === 'string')))) return false;
+  if (e.pend != null && !(Number.isInteger(e.pend.id) && typeof e.pend.g === 'string')) return false;
   if (e.att != null && !(Array.isArray(e.att) && e.att.length <= 10 && e.att.every((a) => a && typeof a.name === 'string'))) return false;
   if (e.card != null && !(Number.isInteger(e.card.turn) && typeof e.card.title === 'string' && Number.isInteger(e.card.n) && e.card.answers && typeof e.card.answers === 'object')) return false;
   return !!e.text.trim() ||!!(e.att && e.att.length);

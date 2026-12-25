@@ -324,8 +324,7 @@ class SupportTicket(unittest.TestCase):
         h = _owner_host(self.st, [])
         h.agent.session = {'sessionId':'support-synthetic-native', 'pid':os.getpid(),
                            'procStart':peer_origin._stat(Path('/proc'),os.getpid())[2]}
-        h.agent.bg_live = {}        # SharedClaudeAgent's host-held background-task counter (R-0052 r0 F2): nothing running
-        h.agent.bg_known = (h.agent.session['pid'], h.agent.session['procStart'])   # r1 F1: its main Stop reported that list
+        h.agent.bg_live = {}        # SharedClaudeAgent's host-held background-task counter: nothing running
         from agentj import approval_review
         origin = approval_review.snapshot(h)
         h.agent.phone_turn = h.agent.phone_seen = True

@@ -23,9 +23,11 @@ def owner(adapter):
     host = adapter.host
     if (host.agent is not adapter or not adapter.phone_turn or not adapter.phone_seen
             or adapter.turn_closed or host.stopped() or host.stopping.is_set()
-            or provenance.untrusted_turn(adapter)):
+            or not provenance.owner_present(adapter)):
         return False
     origin = approval_review.snapshot(host)
+    if provenance.same_owner_turn(adapter):      # the owner on their other device: the same proof, no paired phone to name
+        return isinstance(origin, dict) and origin.get("verified") is True and origin.get("suspicious") is False
     return (isinstance(origin, dict) and origin.get("channel") == "phone"
             and origin.get("verified") is True and origin.get("suspicious") is False
             and approval_offlist.source(host)["type"] == "owner_remote")

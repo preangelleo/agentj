@@ -60,14 +60,15 @@ p=run('PermissionRequest')""" % change
         answer = await self.run_call('resume', prompt=False)
         self.assertEqual(answer['behavior'], 'deny')
         self.assertFalse(self.page.get('media'))
-        self.assertEqual([c for _, c in self.cards if c], [{'recovery': 'refresh_turn'}])
+        self.assertFalse(self.cards)     # the connection is fine: no notice asks the owner to restore it
 
-    async def test_missing_tool_record_offers_repair_without_clearing(self):
+    async def test_missing_tool_record_says_so_without_clearing(self):
         answer = await self.run_call('resume', 'never')
         self.assertEqual(answer['behavior'], 'deny')
         self.assertNotIn('/clear', answer['message'])
+        self.assertNotIn('连接', answer['message'])
         self.assertFalse(self.page.get('media'))
-        self.assertEqual([c for _, c in self.cards if c], [{'recovery': 'refresh_turn'}])
+        self.assertFalse(self.cards)     # the connection is fine: no notice asks the owner to restore it
 
     async def test_wrong_id_does_not_fall_back_to_input(self):
         answer = await self.run_call('resume', change="permission['tool_use_id']='different'")
@@ -79,34 +80,19 @@ p=run('PermissionRequest')""" % change
         self.assertEqual(answer['behavior'], 'deny')
         self.assertFalse(self.page.get('media'))
 
-    async def test_missing_stamp_no_card_or_replay_one_fixed_repair_notice(self):
-        from agentj import provenance
-        self.native.cur_send = self.send
-        self.native.phone_turn = True
-        self.native.pending_source = provenance.phone()
-        notices = []
-        self.host.agent_notice = lambda text, **kw: notices.append((text, kw))
-        for _ in range(2):
-            result = await self.host.elevate._secret_refused(None, 'turn_stamp_missing', 'turn_stamp_missing')
-            self.assertEqual(result['result'], 'refused')
-        self.assertFalse(self.host.elevate.cards)
-        self.assertEqual(len(notices), 1)
-        self.assertEqual(notices[0][1], {'card': {'recovery': 'refresh_turn'}})
-        self.assertNotIn('/clear', notices[0][0])
-
     async def test_peer_during_idless_wait_prevents_admission(self):
         answer = await self.run_call('resume', before_record=
             "line({'type':'user','isMeta':True,'origin':{'kind':'peer'},'message':{'content':'foreign'}})")
         self.assertEqual(answer['behavior'], 'deny')
         self.assertFalse(self.page.get('media'))
-        self.assertEqual([c for _, c in self.cards if c], [{'recovery': 'refresh_turn'}])
+        self.assertFalse(self.cards)     # the connection is fine: no notice asks the owner to restore it
 
     async def test_ambiguous_idless_calls_never_choose_one(self):
         answer = await self.run_call('resume', before_record=
             "line({'type':'assistant','message':{'content':[{'type':'tool_use','id':'other','name':'Bash','input':event['tool_input']}]}})")
         self.assertEqual(answer['behavior'], 'deny')
         self.assertFalse(self.page.get('media'))
-        self.assertEqual([c for _, c in self.cards if c], [{'recovery': 'refresh_turn'}])
+        self.assertFalse(self.cards)     # the connection is fine: no notice asks the owner to restore it
 
     async def test_peer_after_cli_before_post_cancels_attachment(self):
         answer = await self.run_call('resume', after_cli=
@@ -124,15 +110,3 @@ p=run('PermissionRequest')""" % change
         self.assertEqual(answer['behavior'], 'deny')
         self.assertFalse(self.cards)
         self.assertFalse(self.page.get('media'))
-
-    async def test_turn_repair_wire_contract(self):
-        from agentj.serve import Host
-        self.host.agent_notice = Host.agent_notice.__get__(self.host)
-        self.native.cur_send = self.send
-        self.native.phone_turn = True
-        await self.host.elevate._secret_refused(None, 'turn_stamp_missing', 'turn_stamp_missing')
-        notice = self.host.hist.get(self.page['id'] + 1)
-        self.assertIsNotNone(notice)
-        self.assertEqual(notice['src'], {'k':'sys', 'text':'', 'name':'AgentJ'})
-        self.assertEqual(notice['card'], {'recovery':'refresh_turn'})
-        self.assertEqual(notice['end'], 'done')

@@ -93,7 +93,7 @@ class SecretCardAfterTurn(unittest.TestCase):
 
     @unittest.skipUnless(__import__('sys').platform.startswith('linux') and pathlib.Path('/usr/bin/bwrap').is_file(),
                          'Linux bwrap PID namespace')
-    def test_fenced_harness_with_prior_webhook_does_not_attest_new_chat(self):
+    def test_fenced_harness_with_a_prior_webhook_still_shows_the_owners_card(self):
         import subprocess
         fence = ['/usr/bin/bwrap', '--ro-bind', '/', '/', '--unshare-pid', '--as-pid-1']
         if subprocess.run([*fence, '/bin/true'], capture_output=True).returncode:
@@ -104,7 +104,7 @@ class SecretCardAfterTurn(unittest.TestCase):
         import os
         import sys
         import subprocess
-        from agentj import application_ingress, approval_material, compose, provenance
+        from agentj import compose, provenance
         async def run():
             host = self.host
             await host.elevate.start()
@@ -127,24 +127,14 @@ class SecretCardAfterTurn(unittest.TestCase):
                         hook = compose.Send('system', 'earlier-hook', 1, source=provenance.system())
                         hook.hook_notice = 'incoming'
                         host.agent.cur_send = hook
-                        application_ingress.note_turn(host, hook)
-                        approval_material.turn_start(host, hook)
-                        application_ingress.close_span(host)
                         await asyncio.sleep(0.12)
                     source = provenance.phone()
                     turn = host.hist_add({'k':'phone', 'dev':self.s.device,'text':'Please configure the test service.'}, '', 'open')
                     send = compose.Send(self.s.device, 'first-secret', turn['id'], source=source)
                     send.approval_origin = approval_review.remember(host, turn, source)
                     host.agent.cur_send = send
-                    application_ingress.note_turn(host, send)
-                    approval_material.turn_start(host, send)
-                    await asyncio.sleep(0.12)
                     anchor.stdin.write(b'go\n')
                     await anchor.stdin.drain()
-                    if prior_webhook:
-                        self.assertEqual(await asyncio.wait_for(anchor.stdout.readline(), 5), b'secret_source\n')
-                        self.assertEqual(self.of('elev'), [])
-                        return
                     shown = await self.wait_for('elev')
                     self.assertTrue(shown['envelope']['source']['verified'])
                     self.assertIsNotNone(host.elevate.cards[shown['id']].get('_chat_input'))
@@ -152,8 +142,6 @@ class SecretCardAfterTurn(unittest.TestCase):
                     hook = compose.Send('system','test-webhook',turn['id']+1,source=provenance.system())
                     hook.hook_notice = 'incoming'
                     host.agent.cur_send = hook
-                    application_ingress.note_turn(host, hook)
-                    approval_material.turn_start(host, hook)
                     await asyncio.sleep(float(os.environ.get('AGENTJ_TEST_SECRET_WAIT', '0.1')))
                     await host._app(self.s, answer(self.ph, shown, True, 'synthetic-test-value'))
                     done = await self.wait_for('elev_done')

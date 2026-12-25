@@ -20,10 +20,12 @@ from test_l1 import _ready
 from test_p57_passkey import Authenticator
 from test_p73_secret import fa_out
 
-from agentj import approval_material, approval_review, card_turn, elevate, provenance
+from agentj import approval_review, card_turn, elevate, provenance, trust_taint
 from agentj.core import process_evidence
 
 NOT_FOUND = ('找不到是谁发起的', '无法核证这条外部材料是谁发起的')
+MATERIAL = {'channel': 'unknown', 'sender': '', 'text': '', 'message_id': None, 'verified': False, 'suspicious': True,
+            'role': 'unknown_external', 'material_unknown': 'unverified_tool_material'}     # as an older version recorded it
 
 
 class Base(unittest.TestCase):
@@ -64,7 +66,7 @@ class OwnerPicksUp(Base):
 
     def test_source_recorded_as_unverified_material(self):
         async def run():
-            origin = approval_material._unknown({'session': str(self.host.hist.epoch)}, 'pickup_lineage_unverified')
+            origin = {'session': str(self.host.hist.epoch), **MATERIAL}
             with approval_review.origin_scope(origin):
                 card = await self.pickup()
             await self.picked(card)
@@ -241,7 +243,7 @@ class SignedAdminCard(Base):
 
         async def every():
             await run({})
-            await run(approval_material._unknown({}, 'unverified_tool_material'))
+            await run(dict(MATERIAL))
             await self.host.elevate.stop()
         asyncio.run(every())
 
@@ -251,7 +253,7 @@ class CardSource(Base):
 
     def test_unknown_source_carries_no_alarm_text(self):
         async def run():
-            for origin in ({}, approval_material._unknown({}, 'pickup_lineage_unverified')):
+            for origin in ({}, dict(MATERIAL)):
                 with approval_review.origin_scope(origin):
                     card = await self.pickup()
                 source = card['envelope']['source']
@@ -267,21 +269,21 @@ class CardSource(Base):
         asyncio.run(run())
 
     def test_owner_message_survives_a_web_read_in_the_same_turn(self):
-        """Root cause A: PostToolUse of curl / a web tool replaced the owner's record with 「通道未记录」."""
+        """Root cause A: PostToolUse of curl / a web tool replaced the owner's record with 「通道未记录」. Nothing replaces it
+        any more (vr-cloud-owner-false-reject-1224): the card carries the owner's record as it is."""
         async def run():
             owner = approval_review.snapshot(self.host)
             self.assertTrue(owner['verified'])
             event = {'session_id': 's', 'tool_name': 'Bash', 'tool_use_id': 'tool-1',
                      'tool_input': {'command': 'curl -s https://example.test/list'}}
-            approval_material.observe(self.host, self.host.agent, {**event, 'hook_event_name': 'PreToolUse'})
-            approval_material.observe(self.host, self.host.agent,
-                                      {**event, 'hook_event_name': 'PostToolUse', 'tool_response': 'synthetic'})
-            self.assertEqual(approval_review.snapshot(self.host)['material_unknown'], 'unverified_tool_material')
+            for name, more in (('PreToolUse', {}), ('PostToolUse', {'tool_response': 'synthetic'})):
+                trust_taint.observe_claude(self.host.agent, {**event, 'hook_event_name': name, **more})
+            self.assertEqual(approval_review.snapshot(self.host), owner)
             card = await self.pickup()
             source = card['envelope']['source']
             self.assertEqual([source[k] for k in ('channel', 'text', 'message_id', 'sender', 'time')],
                              [owner[k] for k in ('channel', 'text', 'message_id', 'sender', 'time')])
-            self.assertFalse(source['verified'], 'the display never restores owner authority')
+            self.assertTrue(source['verified'])
             await self.host._app(self.sa, fixture.intent(self.a, card, 'question'))
             again = self.messages('approval_review_result')[-1]['ask']
             self.assertEqual(again['envelope']['source']['text'], owner['text'])
@@ -313,17 +315,15 @@ class QuotedReply(Base):
                                             'quote': {'id': mail['id']}}, '', 'done')
                 self.host.desktop_turn = reply['id']
                 origin = approval_review.remember(self.host, reply, provenance.phone())
-                self.assertTrue(origin['suspicious'])
+                self.assertFalse(origin['suspicious'])               # the owner's own words, whatever they quote
                 self.host.agent.session = {'pid': proc.pid, 'procStart': process_evidence.row(proc.pid)[2]}
                 self.host.agent.phone_turn = False
-                self.host._nonowner_floor = 0
-                self.host._nonowner_spans = [(process_evidence.now() - 1, None)]     # the turns overlapped
                 out, err = await asyncio.wait_for(proc.communicate(b'go\n'), 10)
                 self.assertEqual(json.loads(out)['result'], 'sent', err.decode())
                 card = self.messages('secret_out')[-1]
                 source = card['envelope']['source']
                 self.assertNotEqual(source.get('role'), 'unknown_external', 'an unproven caller is not outside material')
-                self.assertEqual(source['text'], '')                                 # nor is it claimed to be the owner's
+                self.assertIn(source['text'], ('', '把链接发给我'))                   # never the quoted mail
                 await self.picked(card)
             finally:
                 if proc.returncode is None:

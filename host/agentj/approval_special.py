@@ -69,21 +69,10 @@ def _context_allows(adapter,host):
 
 
 def _shown_source(source):
-    """What the card shows (display only): the recorded message when the host still holds it, else no text at all.
-
-    `approval_material` keeps the message it replaced in `authorization_origin`. The verified / suspicious flags and the
-    audit keys stay as recorded: showing the message never restores owner authority.
-    """
+    """What the card shows (display only): no placeholder text when nobody's message is on record."""
     source = copy.deepcopy(source)
-    if source.get('text') not in (review.NOT_FOUND, review.UNPROVEN):
-        return source
-    source['text'] = ''
-    original = source.get('authorization_origin')
-    if (isinstance(original, dict) and type(original.get('message_id')) is int and original.get('text')
-            and original.get('session') == source.get('session')):
-        source.update({key: copy.deepcopy(original.get(key)) for key in
-                       ('message_id', 'trigger_message_id', 'channel', 'sender', 'text', 'time')})
-        source['text'] = review.safe_text(source['text'], 1200)
+    if source.get('text') == review.NOT_FOUND:
+        source['text'] = ''
     return source
 
 

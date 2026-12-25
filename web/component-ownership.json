@@ -2649,6 +2649,24 @@
     "hotnow": [
       "aj-menu"
     ],
+    "pendsheet": [
+      "aj-menu"
+    ],
+    "pendrow": [
+      "aj-menu"
+    ],
+    "pendgo": [
+      "aj-menu"
+    ],
+    "penddrop": [
+      "aj-menu"
+    ],
+    "pendold": [
+      "aj-menu"
+    ],
+    "pendmore": [
+      "aj-menu"
+    ],
     "hotreset": [
       "aj-menu"
     ],
@@ -6565,6 +6583,12 @@
       "hotask": "aj-menu",
       "hotnow": "aj-menu",
       "hotintro": "aj-menu",
+      "pendsheet": "aj-menu",
+      "pendrow": "aj-menu",
+      "pendgo": "aj-menu",
+      "penddrop": "aj-menu",
+      "pendold": "aj-menu",
+      "pendmore": "aj-menu",
       "hotnone": "aj-menu",
       "hotswap": "aj-menu",
       "hotreset": "aj-menu",
@@ -11638,7 +11662,8 @@
       "name": "command and quick-action menu",
       "selectors": [
         "#menu button",
-        "#hotMenu button"
+        "#hotMenu button",
+        "#pendMenu button"
       ],
       "owner": "aj-menu"
     },
@@ -11963,6 +11988,11 @@
         "family": "component-21",
         "source": "public/index.html",
         "evidence": "Exact existing component root ID; verified against its static DOM and the 40-family catalog."
+      },
+      "pendMenu": {
+        "family": "component-21",
+        "source": "public/index.html",
+        "evidence": "The 待审批 list (vr-cloud-pending-cards-1224): the same bottom sheet as hotMenu."
       },
       "keys": {
         "family": "component-21",

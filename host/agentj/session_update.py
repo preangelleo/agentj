@@ -23,23 +23,47 @@ async def start(host, pid, caller) -> dict:
     from . import phone_update, update, upgrade_friend, __version__
     if update.market_managed():
         return {"ok": False, "why": "market_managed"}
-    if upgrade_friend._agent_tree(host, pid) is not True:      # security U2: a caller we cannot see is not ours
+    if caller != "fenced" and upgrade_friend._agent_tree(host, pid) is not True:   # security U2: a caller we cannot see is not ours
+        return {"ok": False, "why": "not_hosted"}
+    from . import owner_lineage, provenance
+    send = getattr(host.agent, "cur_send", None)
+    peer = send if provenance.turn_source(host.agent).get("kind") == "same_owner" else None
+    if caller == "fenced" and peer is None:         # the owner's own fenced turn keeps its path (update._apply)
         return {"ok": False, "why": "not_hosted"}
     if host.stopped():
         return {"ok": False, "why": "estop"}
-    if upgrade_friend.origin(host, pid, caller) is not None:
+    if upgrade_friend.origin(host, pid, caller) is not None or peer is not None and not provenance.same_owner_turn(host.agent):
         return {"ok": False, "why": "friend_request"}
+    if peer is not None and peer.owner.upgrade_bound(peer):     # one request, one upgrade
+        return {"ok": False, "why": "upgrade_in_progress"}
     if not await asyncio.to_thread(phone_update.reserve, host.st):
         return {"ok": False, "why": "upgrade_in_progress"}
-    try:
-        await asyncio.to_thread(host.st.write_private, host.st.root / MARKER,
-                                json.dumps({"at": time.time(), "from": __version__}).encode())
-    except OSError:
+    target = job = None
+
+    async def refuse(why):
+        if job:
+            await asyncio.to_thread(phone_update.record_outcome, host.st, job, target, "failed")
         await asyncio.to_thread(phone_update.release, host.st)
-        return {"ok": False, "why": "state_unwritable"}
+        return {"ok": False, "why": why}
+    if peer is not None:
+        found = await asyncio.to_thread(update.check)
+        if found.get("status") != "newer":
+            return await refuse("version_changed")
+        target, job = found["latest"], secrets.token_hex(16)
+        if not await peer.owner.start_upgrade(peer, target, job):
+            return await refuse("request_changed")
+        if host.stopped() or not provenance.same_owner_turn(host.agent) or host.agent.cur_send is not peer:
+            return await refuse("estop" if host.stopped() else "request_changed")
+    try:
+        await asyncio.to_thread(host.st.write_private, host.st.root / MARKER, json.dumps(
+            {"at": time.time(), "from": __version__, **({"peer": True} if peer is not None else {}),
+             "lineage": owner_lineage.current(host)}).encode())
+    except OSError:
+        return await refuse("state_unwritable")
     host.upgrade_turn = None
-    host.phone_upgrade_task = asyncio.create_task(host.phone_upgrade(None, None, session=True))
-    host.st.log("session_update", result="accepted")
+    host.phone_upgrade_task = asyncio.create_task(
+        host.phone_upgrade(None, None, target, job, session=True) if job else host.phone_upgrade(None, None, session=True))
+    host.st.log("session_update", result="accepted", **({"kind": "same_owner"} if job else {}))
     return {"ok": True, "accepted": True, "from": __version__}
 
 
@@ -97,6 +121,9 @@ def text(rec: dict, marker: dict, lang: str, receipt: str = "") -> str:
         lines = [head, f"结果：{'成功' if ok else '失败'}（{reason}）", f"版本：{old} → {new}（主机现在仍在运行 {__version__}）"
                  if not ok else f"版本：{old} → {new}（主机现在运行 {__version__}）", f"自检：{doctor}"]
         tail = "用一两句把结果如实告诉主人，失败就照实说失败。不要再运行升级命令。"
+    if marker.get("peer") is True:
+        tail += (" The host sends the result to the device that asked; do not send it again." if en else
+                 "主机会把结果发回请求升级的那台设备，不用再发。")
     if receipt:
         lines.append(("Host receipt: " if en else "主机回执：") + receipt)
     return "\n".join(lines + [tail])
@@ -111,7 +138,7 @@ async def report(host, rec: dict, *, receipt: str = "", wait_agent: float = 0) -
     end = time.monotonic() + wait_agent
     while getattr(host, "agent", None) is None and time.monotonic() < end:
         await asyncio.sleep(.5)
-    from . import privacy, provenance
+    from . import owner_lineage, privacy, provenance
     from .compose import Send
     lang = "en" if getattr(host, "lang", "zh") == "en" else "zh"
     body = text(rec, marker, lang, receipt)
@@ -121,6 +148,7 @@ async def report(host, rec: dict, *, receipt: str = "", wait_agent: float = 0) -
     page = host.hist_add({"k": "agent", "via": "auto", "name": "agentj update", "text": privacy.owner_text(body)}, "", "open")
     send = Send("session_update", secrets.token_urlsafe(16), page["id"], text=body, by="session_update")
     send.source = provenance.system()
+    owner_lineage.stamp(send, marker.get("lineage"))
     host.agent.submit(send)
     host.st.log("session_update", result="reported", reason=str(rec.get("reason"))[:48])
     return True

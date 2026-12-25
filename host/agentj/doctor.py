@@ -7,6 +7,7 @@ the API probe posts an empty body and expects `400 bad_request` (no ledger is wr
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import errno
 import json
@@ -460,11 +461,56 @@ def check_agent(st: State) -> dict:
     if not os.path.isdir(c["dir"]):
         return _c("agent", FAIL, f"{AGENT_LABEL[c['kind']]} · 目录不存在 / folder missing {tilde(c['dir'])}",
                   f"agentj agent {c['kind']} --dir <folder>")
+    if c["kind"] == "opencode" and c.get("session_mode") == "shared" and c.get("shared_opencode_port") and (why := _owner_attach(st, c)):
+        from . import shared
+        return _c("agent", FAIL, f"OpenCode · {tilde(c['dir'])} · 接不上你自己开的 OpenCode：{shared.owner_why(c, why, 'zh')} / "
+                  f"your own OpenCode cannot be attached: {shared.owner_why(c, why, 'en')}", shared.owner_back(c))
     fz = "shared (native owner session; outside independent fence)" if c.get("session_mode") == "shared" else "fenced" if c.get("fence", True) else "isolation off"
     if c.get("fence", True) and c.get("docker"):
         return _c("agent", WARN, f"{AGENT_LABEL[c['kind']]} · {tilde(c['dir'])} · fenced, docker allowed (--allow-docker): "
                   "容器引擎能挂载整台Agent J 主机的文件 / the container engine can mount every file", f"agentj agent {c['kind']} --dir <folder>  (docker hidden again)")
     return _c("agent", OK, f"{AGENT_LABEL[c['kind']]} · {tilde(c['dir'])} · {fz}")
+
+
+def _owner_attach(st: State, c: dict) -> str | None:
+    """The attach the next phone message will make on the owner's own server, really asked (no turn). None = it works. The
+    service's own password first; when only this terminal has one, or it is refused, the service's own state decides."""
+    from . import opencode_start
+    from .agent_opencode import Client
+    port, names_ = c["shared_opencode_port"], ("OPENCODE_SERVER_PASSWORD", "OPENCODE_SERVER_USERNAME")
+    if type(port) is not int or not 1 <= port <= 65535:
+        return "owner_port"
+    if c.get("high_risk_warnings"):
+        return "owner_risk"
+    env = {}
+    with contextlib.suppress(service.ServiceError, OSError):
+        env = service.private_env(service.env_file(service.name()), names_)
+    mine = not env and {k: os.environ[k] for k in names_ if os.environ.get(k)}
+    env = env or mine
+    why = asyncio.run(opencode_start._answers(Client(port, env.get(names_[0], ""), env.get(names_[1], "opencode")),
+                                              str(c.get("shared_session_id") or ""), None, c["dir"]))
+    live = (_serve_status(st) or {}).get("harness_readiness") or {}
+    if why == "owner_password" and live.get("ready") is True:
+        return None
+    return why or ("owner_password" if mine and live.get("code") == "owner_password" else None)
+
+
+def check_opencode(st: State) -> dict | None:
+    """Starts OpenCode once, like the next message; the phone's words (startup_help.WHY)."""
+    c = st.agent_config() if st.exists() else None
+    if not c or c["kind"] != "opencode" or c.get("session_mode") == "shared" and c.get("shared_opencode_port") or not os.path.isdir(c["dir"]):
+        return None
+    from . import opencode_start, startup_help
+    if c["fence"] and fence.problem(st, c["dir"]):
+        return None  # the isolation row says it
+    live = (_serve_status(st) or {}).get("harness_readiness") or {}
+    if live.get("ready") is not True:
+        why, at = opencode_start.trouble(st, c)
+        last = why or live.get("code")
+        if why or last in startup_help.WHY and last != "plugin":  # WARN: starts now, not for the last message
+            zh, en, line, note, note_en = startup_help.why(last, at)
+            return _c("opencode", FAIL if why else WARN, f"{'' if why else '上次 / last time: '}{zh} / {en}", f"{line}   {note} {note_en}")
+    return _c("opencode", OK, "OpenCode 能启动 / starts")
 
 
 def check_harness_setup(st: State) -> dict | None:
@@ -1750,6 +1796,8 @@ def run(st: State | None = None, offline: bool = False, diag: bool = False) -> l
         out.append(mig)
     out += list(filter(None, [check_local_files(st), check_wechat(st), check_mail_owner(st), check_install_dir()]))
     out += [check_agent(st), check_heartbeat_prompt()]
+    if not diag and not _fenced() and (row := check_opencode(st)):
+        out.append(row)
     out += list(filter(None, [check_heartbeat_pickup(st)]))
     setup_row = check_harness_setup(st)
     if setup_row:

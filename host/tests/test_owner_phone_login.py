@@ -1,4 +1,10 @@
-"""Paired phone ingress, native execution identity and the browser login CLI."""
+"""Paired phone ingress, native execution identity and the browser login CLI.
+
+vr-cloud-owner-false-reject-1224 reversed the refusals of the owner's own Agent here. The product principle: Agent J only
+guards the connection and the fingerprint inside its own commands, so it does not guess from the command's shape, from which
+part of the Agent runs it, or from a follow-up turn whether "this is really the owner". Someone else's running turn and an
+unpaired phone are still refused.
+"""
 import _hermetic  # noqa: F401
 
 import asyncio
@@ -187,7 +193,6 @@ class PhoneLogin(unittest.IsolatedAsyncioTestCase):
             agent.transcript = self.root / "fixture-transcript.jsonl"
             agent.transcript.write_text("")
             agent.offset = 0
-            agent.bg_known = (worker.pid, process[2])
             self.enterContext(patch.object(shared, "claude_sessions", return_value=[agent.session]))
         else:
             agent.proc = worker
@@ -242,9 +247,8 @@ class PhoneLogin(unittest.IsolatedAsyncioTestCase):
     def assert_refused(self, result):
         self.assertEqual(result, {**REFUSED, "detail": browser.CHANNELS_OWNER_HINT})
         detail = result["detail"]
-        self.assertIn("已配对手机", detail)
-        self.assertIn("主对话", detail)
-        self.assertIn("恢复视频号登录", detail)
+        self.assertIn("不是主人发起的", detail)          # the reason
+        self.assertIn("恢复视频号登录", detail)          # the next step
 
     async def call(self, worker, argv=None):
         return await self.run_cli(worker, argv or shlex.split(COMMAND), 125)
@@ -305,9 +309,9 @@ class PhoneLogin(unittest.IsolatedAsyncioTestCase):
                 }}})
                 agent._on_note("turn/started", {"threadId": "native-child", "turn": {"id": "child-turn"}})
                 await self.record_codex(agent, thread="native-child", turn="child-turn", cid="child")
-                self.assert_refused(await self.call(agent.proc))
-                self.runtime.assert_not_called()
-                self.assertEqual([msg["t"] for _, msg in self.events if msg.get("t") == "login_qr_err"], [])
+                self.assertEqual(await self.call(agent.proc), PASSED_GATE)      # a sub-agent of the owner's turn (principle)
+                self.assertEqual([cid for cid, msg in self.events if msg.get("t") == "login_qr_err"], [self.phone.cid])
+                self.runtime.reset_mock()
                 agent._on_note("turn/completed", {"threadId": "native-child",
                                                    "turn": {"id": "child-turn", "status": "completed"}})
                 await self.record_codex(agent, cid="new-root-call")
@@ -357,26 +361,21 @@ class PhoneLogin(unittest.IsolatedAsyncioTestCase):
                     "type": "commandExecution", "id": turn, "status": "failed", "exitCode": 125,
                 }})
 
-    async def test_codex_same_turn_background_shell_has_no_main_witness(self):
+    # Principle for the next five: the command's shape and which process of the owner's Agent runs it decide nothing.
+    async def test_codex_background_shell_of_the_owners_turn(self):
         agent = await self.choose("codex", "main")
         await self.begin(agent)
-        self.assert_refused(await self.call(agent.proc))
-        text = await self.run_cli(agent.proc, shlex.split(COMMAND)[:-1], 125, as_json=False)
-        self.assertEqual(text.partition(" — ")[2], browser.CHANNELS_OWNER_HINT)
-        self.runtime.assert_not_called()
+        self.assertEqual(await self.call(agent.proc), PASSED_GATE)       # no native tool record at all
 
-    async def test_codex_existing_background_shell_cannot_borrow_a_new_main_witness(self):
+    async def test_codex_shell_started_before_the_owners_turn(self):
         agent = await self.choose("codex", "main")
         await self.begin(agent)
         self.assertEqual(await self.worker_request(agent.proc, {"start_old": NATIVE}), b"ready\n")
         await self.record_codex(agent)
-        self.assert_refused(await self.call(agent.proc, {"old": shlex.split(COMMAND)}))
-        self.runtime.assert_not_called()
+        self.assertEqual(await self.call(agent.proc, {"old": shlex.split(COMMAND)}), PASSED_GATE)
         self.assertEqual(await self.call(agent.proc), PASSED_GATE)
-        self.assert_refused(await self.call(agent.proc))
-        self.runtime.assert_called_once()
 
-    async def test_codex_main_witness_requires_exact_authenticated_standalone_call(self):
+    async def test_codex_command_shape_does_not_matter(self):
         agent = await self.choose("codex", "main")
         await self.begin(agent)
         for cid, options in (
@@ -386,27 +385,34 @@ class PhoneLogin(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(case=cid):
                 await self.record_codex(agent, cid=cid, **options)
-                self.assert_refused(await self.call(agent.proc))
-        self.runtime.assert_not_called()
+                self.assertEqual(await self.call(agent.proc), PASSED_GATE)
 
-    async def test_codex_unrecognized_persistent_wrapper_stays_refused(self):
-        # An arbitrary persistent wrapper is not the native process pin.
-        # No relaxation may let an old process borrow this newer phone turn.
+    async def test_codex_behind_a_persistent_wrapper(self):
         agent = await self.choose("codex", "main", launcher=True)
         await self.begin(agent)
         await self.record_codex(agent)
-        self.assert_refused(await self.call(agent.proc))
-        self.runtime.assert_not_called()
+        self.assertEqual(await self.call(agent.proc), PASSED_GATE)
 
-    async def test_codex_system_completion_refused(self):
+    async def test_codex_follow_up_turn_of_the_agent(self):
         agent = await self.choose("codex", "main")
         previous = await self.begin(agent)
         callback = await self.begin(agent, provenance.system())
-        # A Host callback can carry the old root for display. It never owns its authority.
         callback.approval_origin = previous.approval_origin.copy()
         await self.record_codex(agent)
-        self.assert_refused(await self.call(agent.proc))
-        self.runtime.assert_not_called()
+        self.assertEqual(await self.call(agent.proc), PASSED_GATE)
+
+    async def test_someone_elses_running_turn_is_refused(self):
+        for source in (provenance.HostFriend(kind="friend_task"), provenance.email_guest("fixture@example.test")):
+            for harness in ("codex", "claude"):
+                with self.subTest(source=source["kind"], harness=harness):
+                    self.runtime.reset_mock()
+                    agent = await self.choose(harness, "main")
+                    await self.begin(agent)
+                    await self.begin(agent, source)
+                    self.assert_refused(await self.call(self.worker))
+                    text = await self.run_cli(self.worker, shlex.split(COMMAND)[:-1], 125, as_json=False)
+                    self.assertEqual(text.partition(" — ")[2], browser.CHANNELS_OWNER_HINT)
+                    self.runtime.assert_not_called()
 
 
     async def call_req(self, worker, req):
@@ -428,27 +434,19 @@ class PhoneLogin(unittest.IsolatedAsyncioTestCase):
                 self.runtime.assert_called_once()
                 self.assertEqual([cid for cid, msg in self.events if msg.get("t") == "login_qr_err"], [self.phone.cid])
                 self.runtime.reset_mock()
-                await self.begin(agent, provenance.system())
-                self.assert_refused(await self.call(self.worker))
-                self.runtime.assert_not_called()
+                await self.begin(agent, provenance.system())            # the Agent's own follow-up turn (principle)
+                self.assertEqual(await self.call(self.worker), PASSED_GATE)
+                self.runtime.assert_called_once()
 
     async def test_claude_owner_direct_and_callback(self):
         await self.assert_browser_owner("claude")
 
-    async def test_claude_shared_first_command_waits_for_native_record(self):
+    async def test_claude_shared_first_command_does_not_wait_for_native_record(self):
         agent = await self.choose("claude", "shared")
         await self.begin(agent, flush_native=False)
-        pending = asyncio.create_task(self.call(self.worker))
-        try:
-            await asyncio.sleep(.25)
-            self.assertFalse(agent.phone_seen)
-            self.native_claude_record(agent)
-            self.assertEqual(await pending, PASSED_GATE)
-            self.assertTrue(agent.phone_seen)
-            self.runtime.assert_called_once()
-        finally:
-            pending.cancel()
-            await asyncio.gather(pending, return_exceptions=True)
+        self.assertEqual(await self.call(self.worker), PASSED_GATE)
+        self.assertFalse(agent.phone_seen)
+        self.runtime.assert_called_once()
 
     async def test_revoked_phone_cannot_reuse_the_original_request(self):
         agent = await self.choose("codex", "main")
@@ -477,23 +475,25 @@ class PhoneLogin(unittest.IsolatedAsyncioTestCase):
                 for mode in ("main", "shared", "isolated"):
                     with self.subTest(harness=harness, mode=mode):
                         agent = await self.choose(harness, mode)
-                        for owner in (True, False):
-                            with self.subTest(owner=owner):
-                                await self.begin(agent, None if owner else provenance.system())
-                                await self.assert_consumer_routes(owner)
+                        for who, source in (("owner", None), ("follow-up", provenance.system()),
+                                            ("friend", provenance.HostFriend(kind="friend_task"))):
+                            with self.subTest(who=who):
+                                await self.begin(agent, source)
+                                await self.assert_consumer_routes(who)
                         # Each cell must own its own offer rather than reuse an
                         # offer opened by another harness in this test.
                         if self.host.upg:
                             self.host.upg["deadline"] = 0
 
-    async def assert_consumer_routes(self, owner):
+    async def assert_consumer_routes(self, who):
+        # The Agent's follow-up turn reaches every consumer (principle); a friend's turn reaches none.
+        owner = who != "friend"
         key = await self.call_req(self.worker, {"t": "secret", "name": "FIXTURE_ONLY", "purpose": "QA",
                                               "dest": "file:" + str(self.root / "unused-secret-target"), "wait": 2})
         if owner:
-            self.assertEqual(key, {"result": "fixture", "chat": True})
+            self.assertEqual(key, {"result": "fixture", "chat": who == "owner"})
         else:
-            # 2c55911bfa / 8c0d51f8d8: a secret request whose caller origin is not a verified owner turn is
-            # refused at the socket before any card (test_0355_feedback_owner pins the same refusal).
+            # Refused at the socket before any card (test_0355_feedback_owner pins the same refusal).
             from agentj.elevate import SECRET_SOURCE_DETAIL
             self.assertEqual(key, {"result": "refused", "why": "secret_source", "detail": SECRET_SOURCE_DETAIL})
         switch = await self.call_req(self.worker, {"t": "harness_job", "kind": "switch", "target": "opencode"})

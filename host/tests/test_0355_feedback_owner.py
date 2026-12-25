@@ -17,7 +17,7 @@ from test_feedback import DRAFT
 from test_inline_media_stream import PNG
 from test_l1 import Phone, _host, _ready, _state
 
-from agentj import application_ingress, approval_material, compose, diskq, privacy, privacy_host, provenance, shared, shared_turn_origin, support
+from agentj import approval_material, compose, diskq, privacy, privacy_host, provenance, shared, shared_turn_origin, support
 from agentj.browser_login import RequestPhone
 from agentj.peer_origin import _stat
 
@@ -78,9 +78,6 @@ class SharedFeedback(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(shared, "claude_sessions", side_effect=lambda *args: [self.agent.session]))
         self.agent.transcript = root / "transcript.jsonl"
         self.agent.transcript.touch()
-        # Native's empty Stop was observed during attach. It has no retained work.
-        self.agent.bg_known = (self.native.pid, row[2])
-        self.host._nonowner_floor = approval_material._continuous() - 3
         self.reviews = []
         self.model_drafts = []
         self.posts = []
@@ -211,107 +208,58 @@ class SharedFeedback(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.secret_request())["result"], "pending")
         self.assertEqual(await self.secret_source_events(), [])
 
-    async def test_main_background_with_nonowner_overlap_refuses_foreground_secret(self):
+    # vr-cloud-owner-false-reject-1224: Agent J is a tunnel. It checks the paired connection and the fingerprint inside its own
+    # commands, never what else ran in this Claude. The next three asserted a refusal before.
+    async def test_main_background_with_nonowner_overlap_keeps_foreground_secret(self):
         from test_f17 import enroll
 
         enroll(self.st, self.phone)
-        application_ingress.open_span(self.host)
-        application_ingress.close_span(self.host)
-        await self.begin()
+        await self.begin(provenance.automation("fixture-hook"))
         self.note_main_background()
+        self.host.agent_turn_end()
         await self.begin()
         self.note_safari_delivery()
         self.assertTrue(self.agent.phone_seen)
         result = await self.secret_request()
-        self.assertEqual((result["result"], result["why"]), ("refused", "secret_source"))
-        self.assertFalse(self.host.elevate.cards)
-        self.assertEqual(await self.secret_source_events(), [
-            {"ev": "secret_source_refused", "code": "background_nonowner_overlap",
-             "outcome": "background_nonowner_overlap", "status": "source_missing"},
-        ])
+        self.assertEqual(result["result"], "pending", result)
+        self.assertEqual(list(self.host.elevate.cards), [result["id"]])
+        self.assertEqual(await self.secret_source_events(), [])
 
-    async def test_safari_secret_refusal_describes_unverified_current_caller(self):
+    async def test_an_unresolved_native_child_does_not_refuse_the_owner(self):
+        from test_f17 import enroll
+
+        enroll(self.st, self.phone)
         self.remote.name = "Synthetic macOS Safari"
         await self.begin()
         self.note_safari_delivery()
         self.assertTrue(self.agent.phone_seen)
-        # This generation has an unresolved prior native child. Even a fresh
-        # CLI descendant cannot establish main-turn authority in that state.
         self.agent._bg_unresolved(["prior-native-child"])
         result = await self.secret_request()
-        self.assertEqual((result["result"], result["why"]), ("refused", "secret_source"), result)
-        self.assertIn("无法核实此命令属于主人当前回合", result["detail"])
-        self.assertNotIn("手机", result["detail"])
-        self.assertFalse(self.host.elevate.cards)
-        self.assertEqual(await self.secret_source_events(), [
-            {"ev": "secret_source_refused", "code": "background_origin_unresolved",
-             "outcome": "background_origin_unresolved", "status": "source_missing"},
-        ])
+        self.assertEqual(result["result"], "pending", result)
 
-    async def test_safari_secret_missing_native_record_nonce_stays_refused(self):
+    async def test_safari_secret_without_the_native_record_nonce_reaches_the_owner(self):
+        """The running turn is the paired phone's message; how far the host has read the transcript is no reason to refuse."""
+        from test_f17 import enroll
+
+        enroll(self.st, self.phone)
         self.remote.name = "Synthetic macOS Safari"
         await self.begin()
         self.note_safari_delivery(record_id=False)
         self.assertFalse(self.agent.phone_seen)
         result = await self.secret_request()
-        self.assertEqual((result["result"], result["why"]), ("refused", "secret_source"), result)
-        self.assertFalse(self.host.elevate.cards)
-        self.assertEqual(await self.secret_source_events(), [
-            {"ev": "secret_source_refused", "code": "native_delivery_unproven",
-             "outcome": "native_delivery_unproven", "status": "source_missing"},
-        ])
+        self.assertEqual(result["result"], "pending", result)
 
-    async def test_delegated_native_secret_request_stays_refused(self):
+    async def test_a_native_secret_request_of_unknown_origin_gets_a_card_that_says_so(self):
         await self.begin(source=provenance.normalize("same_owner"))
         self.native_record(prompt_id="delegated-prompt")
         self.agent.read_transcript()
         result = await self.secret_request()
-        self.assertEqual((result["result"], result["why"]), ("refused", "secret_source"), result)
-        self.assertFalse(self.host.elevate.cards)
+        # vr-cloud-owner-false-reject-1224: a fill-in card does not depend on who started the turn; its fingerprint decides.
+        self.assertEqual(result["result"], "pending", result)
+        (card,) = self.host.elevate.cards.values()
+        self.assertIn("没有查到这一轮是谁发起的", card["review_adapter"].envelope["source"]["text"])
 
-    def pending_prompt(self, prompt_id="synthetic-prompt"):
-        att = self.agent.native_request
-        body = provenance.envelope(self.agent.session["messagingSocketPath"], att.body, att.source)
-        return shared_turn_origin.phone_prompt(self.agent, {"session_id": self.agent.session["sessionId"],
-                                                          "prompt_id": prompt_id, "prompt": body})
-
-    async def test_exact_phone_attestation_removes_only_its_provisional_span(self):
-        await self.begin()
-        application_ingress.open_span(self.host, native=True)
-        application_ingress.close_span(self.host)
-        spans = self.host._nonowner_spans
-        prior = spans[0]
-        application_ingress.open_span(self.host, native=True, pending_phone_prompt=self.pending_prompt())
-        self.assertEqual(len(spans), 2)
-        self.native_record(prompt_id="synthetic-prompt")
-        self.agent.read_transcript()
-        self.assertTrue(self.agent.phone_seen)
-        self.assertEqual(self.agent.native_request.attested_prompt, "synthetic-prompt")
-        self.assertEqual(spans, [prior])
-        self.assertIs(spans[0], prior)
-
-    async def test_shared_phone_attestation_cannot_remove_foreign_or_mismatched_span(self):
-        for scenario in ("prior", "observed_foreign", "different_prompt", "different_session", "different_send", "nonce_missing"):
-            with self.subTest(scenario=scenario):
-                application_ingress.close_span(self.host)
-                await self.begin()
-                if scenario == "prior":
-                    application_ingress.open_span(self.host, native=True)
-                application_ingress.open_span(self.host, native=True, pending_phone_prompt=self.pending_prompt())
-                foreign = self.host._nonowner_spans[-1]
-                if scenario == "observed_foreign":
-                    application_ingress.open_span(self.host, native=True)
-                self.native_record(
-                    record_id=scenario != "nonce_missing",
-                    prompt_id="other-prompt" if scenario == "different_prompt" else "synthetic-prompt",
-                    session_id="other-session" if scenario == "different_session" else None)
-                if scenario == "different_send":
-                    self.agent.cur_send = compose.Send(self.remote.device, "different-send", 999)
-                self.agent.read_transcript()
-                self.assertIs(self.host._nonowner_spans[-1], foreign)
-                self.assertIsNone(foreign[1])
-
-    async def test_proactive_hook_reusing_attested_prompt_opens_a_guest_span(self):
+    async def test_proactive_hook_cannot_reuse_the_attested_prompt(self):
         await self.begin()
         self.native_record(prompt_id="same-native-id")
         self.agent.read_transcript()
@@ -320,8 +268,7 @@ class SharedFeedback(unittest.IsolatedAsyncioTestCase):
                  "hook_event_name": "UserPromptSubmit", "prompt": "<task-notification>foreign</task-notification>"}
         self.assertIsNone(shared_turn_origin.phone_prompt(self.agent, event))
         await self.agent.hook_event(event)
-        self.assertIsNone(self.host._nonowner_spans[-1][1])
-        self.assertNotIn("_pending_phone_span", self.host.__dict__)
+        self.assertNotEqual(self.agent.native_source, provenance.phone())
 
     async def test_paired_shared_feedback_waits_for_exact_native_delivery(self):
         # 0311 always-send: support no longer waits for (or needs) the exact native delivery proof — sent at once

@@ -1,6 +1,6 @@
 """P285: the reply card's bottom-left hot key is `ui.card_hot_action` — one user-tier setting the phone writes through
 `pref_set` (the same schema check as every phone setting) and the Agent / owner writes with `agentj config set`.
-- default web-page-report (the share icon keeps doing what P216 did); a command or skill name, a leading / allowed;
+- default pending (vr-cloud-pending-cards-1224; before: web-page-report); a command or skill name, a leading / allowed;
 - anything that is not a plain name (spaces, shell, control characters, too long) is refused by both paths, nothing written;
 - the phone's broadcast lists it as settable, and the effective preferences carry it (the phone repaints the button from it).
 """
@@ -21,7 +21,7 @@ BAD = ("rm -rf ~", "", "/", "-x", "status\n", "状态", "a" * 65, 5, None, True,
 
 class Schema(unittest.TestCase):
     def test_default_and_pattern(self):
-        self.assertEqual(preferences.get(preferences.defaults(), KEY), "web-page-report")
+        self.assertEqual(preferences.get(preferences.defaults(), KEY), "pending")
         self.assertEqual(preferences.SCHEMA[KEY]["tier"], "user")
         for v in GOOD:
             self.assertEqual(preferences.get(preferences.validate({"ui": {"card_hot_action": v}}), KEY), v, v)
@@ -48,7 +48,7 @@ class PhoneSet(_AsyncEnv):
             res = await self.pref(bad)
             self.assertEqual(res[0]["problem"], "bad_value", repr(bad))
         self.assertEqual(preferences.get(preferences.effective(self.st), KEY), "status", "a refused value wrote nothing")
-        res = await self.pref("web-page-report")   # 「恢复默认」 is the default value written back
+        res = await self.pref("pending")   # 「恢复默认」 is the default value written back
         self.assertTrue(res[0]["ok"])
 
 
@@ -65,7 +65,7 @@ class AgentCli(_Env):
         self.assertNotEqual(r.returncode, 0, "the validator refuses a non-name")
         self.assertEqual(json.loads(self._cli("get", KEY).stdout)["value"], "compact")
         self.assertEqual(self._cli("unset", KEY).returncode, 0)
-        self.assertEqual(json.loads(self._cli("get", KEY).stdout)["value"], "web-page-report")
+        self.assertEqual(json.loads(self._cli("get", KEY).stdout)["value"], "pending")
         found = json.loads(self._cli("keys", "快捷技能").stdout)["keys"]
         self.assertIn(KEY, found, "the Chinese alias finds it")
 

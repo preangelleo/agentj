@@ -59,6 +59,25 @@ def _write_private(path: pathlib.Path, data: bytes) -> None:
     _WRITES[0] += 1
 
 
+class _Sessions:
+    """What this process changed in one agent.json and the disk does not have yet (None: the key goes away)."""
+
+    def __init__(self):
+        self.lk = threading.RLock()                  # memory only: nobody touches the disk while holding it
+        self.changes: dict[str, str | None] = {}
+        self.depth = self.failed = 0
+
+
+_SESSIONS: dict[str, _Sessions] = {}                 # agent.json path → shared by every State of this process
+_GONE = object()
+
+
+def together(st):
+    """`with together(st):` every set_agent_session inside reaches the disk in one replace, or not at all (`/clear` moves the
+    current id to `.prev`: never only half of it). No await and no agent_session inside. Another kind of `st` writes as ever."""
+    return st._together() if isinstance(st, State) else contextlib.nullcontext()
+
+
 class State:
     def __init__(self, root: pathlib.Path | None = None):
         self.root = root or state_dir()
@@ -192,7 +211,7 @@ class State:
 
     # ------------------------------------------------------------ allowlist
     DEVICES_TTL = 2.0
-    def devices(self) -> dict:
+    def devices(self, strict: bool = False) -> dict:
         """P292: every phone frame asks `is_allowed` — the parsed allowlist is kept, keyed by the file's identity (inode, size,
         mtime, ctime) and this process's own private-write count, and read again at least every DEVICES_TTL s. Every writer
         replaces the file by rename (a new inode, a new ctime), so a change by any process is seen at the next call; the count
@@ -205,7 +224,7 @@ class State:
         key = (stt.st_ino, stt.st_size, stt.st_mtime_ns, stt.st_ctime_ns, _WRITES[0])
         hit = getattr(self, "_devices_cache", None)
         if hit is not None and hit[0] == key and time.monotonic() - hit[2] < self.DEVICES_TTL:
-            return self._live_devices(copy.deepcopy(hit[1]))
+            return self._live_devices(copy.deepcopy(hit[1]), strict)
         try:
             d = json.loads(self.devices_path.read_text())
         except FileNotFoundError:
@@ -213,7 +232,7 @@ class State:
         if not isinstance(d, dict):
             raise ValueError("devices.json is not an object")      # unreadable, as broken JSON is
         self._devices_cache = (key, d, time.monotonic())
-        return self._live_devices(copy.deepcopy(d))
+        return self._live_devices(copy.deepcopy(d), strict)
 
     @contextlib.contextmanager
     def denied(self, dids):
@@ -225,12 +244,14 @@ class State:
         for did in dids:
             deny.pop(did, None)
 
-    def _live_devices(self, devices):
+    def _live_devices(self, devices, strict=False):
         from . import credential_revoke
         try:
             journal, deny = credential_revoke.read(self), self.__dict__.get("_denied", ())
             return {k:v for k,v in devices.items() if k not in deny and not credential_revoke.blocked(self,k,v,journal)}
         except (OSError, ValueError, TypeError):
+            if strict:
+                raise  # this list is about to be written back
             return {}  # damaged tombstone journal fails closed
 
     @contextlib.contextmanager
@@ -441,6 +462,7 @@ class State:
             d = self.devices()
             if did not in d and did not in self.__dict__.get("_denied", ()):     # `revoke` refuses it already, hence filtered
                 return False
+            d = self.devices(strict=True)
             d.pop(did, None)
             _write_private(self.devices_path, json.dumps(d, indent=1, ensure_ascii=False).encode())
         self.note_removed(did, why)
@@ -707,6 +729,7 @@ class State:
         root = preferences.get(prefs, "agent.working_root")
         directory = os.path.realpath(os.path.expanduser(root)) if root else a["dir"]
         owner_pin = preferences.get(prefs, "agent.shared_session_id", "")
+        mode = session_choice.mode_in(self, prefs)
         return {"kind": a["kind"], "dir": directory, "working_root": directory,
                 **({"opencode_binary":a["opencode_binary"]} if a["kind"] == "opencode" and "opencode_binary" in a else {}),
                 "instructions": preferences.get(prefs, "agent.instructions", ""),
@@ -718,10 +741,10 @@ class State:
                 "fence": preferences.get(prefs, "agent.isolation", True) is True,
                 "_isolation_strict": (isolation.choice(self) or {}).get("strict") is True,
                 "docker": a.get("docker") is True or preferences.get(prefs, "agent.allow_docker", False) is True,
-                "session_mode": session_choice.mode_in(self, prefs),
+                "session_mode": mode,
                 "shared_session_id": shared_pin.resolve(self, a["kind"], owner_pin, directory),
                 "shared_pin_owner": owner_pin if isinstance(owner_pin, str) else "",
-                "shared_opencode_port": preferences.get(prefs, "agent.shared_opencode_port", 0),
+                "shared_opencode_port": preferences.get(prefs, "agent.shared_opencode_port", 0) if mode == "shared" else 0,
                 "high_risk_warnings": preferences.get(prefs, "agent.high_risk_warnings", False),
                 "main_thread_guard": preferences.get(prefs,"agent.main_thread_guard",True),
                 "main_thread_work_calls": preferences.get(prefs,"agent.main_thread_work_calls",8),
@@ -836,23 +859,80 @@ class State:
                 return True
             return False
 
-    def agent_session(self, kind: str) -> str | None:
+    # vr-cloud-session-save-1225: the harness names its session on serve's loop, so agent.json is a diskq job: what the disk does
+    # not have yet is in `_Sessions`, every reader of this process sees it there, and a job writes the newest of it whole.
+    @property
+    def _sessions(self) -> _Sessions:
+        return _SESSIONS.setdefault(str(self.agent_path), _Sessions())
+
+    def _stored_sessions(self) -> dict | None:
         try:
             d = json.loads(self.agent_path.read_text())
         except (FileNotFoundError, ValueError, UnicodeDecodeError):
             return None
-        v = d.get(kind) if isinstance(d, dict) else None
+        return d if isinstance(d, dict) else None
+
+    def agent_session(self, kind: str) -> str | None:
+        mem = self._sessions
+        with mem.lk:
+            v = mem.changes.get(kind, _GONE)
+        if v is _GONE:
+            v = (self._stored_sessions() or {}).get(kind)
         return v if isinstance(v, str) and 0 < len(v) <= 128 and all(c.isalnum() or c in "-_" for c in v) else None
 
     def set_agent_session(self, kind: str, sid: str | None) -> None:
+        """On the loop a failed write is logged and stays in memory: the next call, or serve's stop, tries it again. Off the
+        loop the caller waits for the disk and gets the OSError, as from a direct write."""
+        with self._together() as mem:
+            mem.changes[kind] = sid or None
+
+    @contextlib.contextmanager
+    def _together(self):
+        mem = self._sessions
+        with mem.lk:
+            mem.depth += 1
+            try:
+                yield mem
+            finally:
+                mem.depth -= 1
+        if not mem.depth:
+            self.save_agent_sessions()
+
+    def save_agent_sessions(self, *, wait: bool = True):
+        """Hand what the disk does not have yet to the disk thread. → its future, None when the disk has everything."""
+        mem = self._sessions
+        if not mem.changes:
+            return None
         try:
-            d = json.loads(self.agent_path.read_text())
-            d = d if isinstance(d, dict) else None
-        except (FileNotFoundError, ValueError, UnicodeDecodeError):
-            d = None
-        new = {k: v for k, v in (d or {}).items() if k != kind} | ({kind: sid} if sid else {})
-        if new != d:                                     # every turn names its session again; mostly it is the same one
-            _write_private(self.agent_path, json.dumps(new).encode())
+            return diskq.later("file:" + str(self.agent_path), lambda: self._land_sessions(mem), wait=wait)
+        except OSError:
+            if not diskq.on_loop():
+                raise
+
+    def _land_sessions(self, mem: _Sessions) -> None:
+        with mem.lk:                                     # waits for the end of a `together`: never half of it
+            now = dict(mem.changes)
+        if not now:
+            return                                       # a job before this one wrote it
+        try:
+            with self.file_lock("agent"):                # the terminal (`agentj agent reset`) changes the same file
+                d = self._stored_sessions()
+                new = {k: v for k, v in (d or {}).items() if k not in now} | {k: v for k, v in now.items() if v}
+                if new != d:                             # every turn names its session again; mostly it is the same one
+                    _write_private(self.agent_path, json.dumps(new).encode())
+        except OSError as e:
+            mem.failed += 1
+            with contextlib.suppress(OSError):
+                self.log("agent_session_save", result="failed", errno=e.errno, count=mem.failed)
+            raise
+        with mem.lk:
+            for k, v in now.items():
+                if mem.changes.get(k, _GONE) == v:
+                    del mem.changes[k]
+        if mem.failed:                                   # a full disk may have refused the line above, too
+            n, mem.failed = mem.failed, 0
+            with contextlib.suppress(OSError):
+                self.log("agent_session_save", result="ok", retried=n)
 
     def append_private(self, path: pathlib.Path, line: str) -> None:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)

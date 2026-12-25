@@ -26,10 +26,6 @@ class Maintenance(unittest.IsolatedAsyncioTestCase):
         # (handoff.own_state → state.state_dir()). Point both at the same fixture root as a live install does, rather than
         # inheriting the gate runner's unrelated AGENTJ_STATE_DIR.
         self.env=patch.dict(os.environ,HOME=str(self.home),CODEX_HOME=str(self.home/".codex"),AGENTJ_STATE_DIR=str(self.host.st.root));self.env.start();self.addCleanup(self.env.stop)
-        try:
-            from agentj import ordinary_maintenance
-            self.roots=patch.object(ordinary_maintenance,'TEMP_ROOTS',(str(Path(self.base.tmp.name).parent),));self.roots.start();self.addCleanup(self.roots.stop)
-        except ImportError:pass
         self.host.agent.submit=lambda send:setattr(self.host.agent,'cur_send',send)
         await self.host._app(self.s,{'t':'msg','text':'Maintain my old temporary test directories and write the handoff.'})
         self.old=Path(self.base.tmp.name)/'old-test';self.old.mkdir();os.utime(self.old,(time.time()-90000,)*2)
@@ -124,37 +120,7 @@ class Maintenance(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(log.call_args.args, ('native_delete',))
             self.assertEqual(log.call_args.kwargs['program'], 'rm')
 
-    async def test_permission_change_during_inspection_cannot_adopt_old_grant(self):
-        from agentj import ordinary_maintenance, approval_level
-        original=ordinary_maintenance.qualify
-        def inspect(*args,**kwargs):
-            result=original(*args,**kwargs)
-            section,key=approval_level.KEY.split('.')
-            self.host.preferences={**self.host.preferences,section:{**self.host.preferences.get(section,{}),key:'safe'}}
-            return result
-        receipt={}
-        with patch.object(ordinary_maintenance,'qualify',side_effect=inspect) as consulted:
-            result=await self.host.ask('Bash',{'command':'rm -rf '+str(self.old)},_receipt=receipt)
-        # R-0049 S6: Host.ask is list_approval.ask; the maintenance grant is never consulted, so no old grant exists to
-        # adopt. The request is the ADR-0307 owner off-list answer (the Agent J level does not gate ordinary tools:
-        # ADR-uv-list "Ordinary tool authority follows the underlying harness"), no card.
-        self.assertEqual(consulted.call_count,0)
-        self.assertEqual((result['behavior'],receipt['reason'],receipt['approval_card_shown'],receipt['source']),
-                         ('allow','harness',False,'owner_remote'))
-
     async def test_parent_replaced_by_symlink_after_inspection_cannot_borrow_tmp(self):
-        from agentj import ordinary_maintenance
-        original=ordinary_maintenance.qualify
-        def inspect(*args,**kwargs):
-            result=original(*args,**kwargs)
-            self.old.rename(self.old.with_name('old-saved'))
-            self.old.symlink_to(self.home/'.codex',target_is_directory=True)
-            return result
-        with patch.object(ordinary_maintenance,'qualify',side_effect=inspect) as consulted:
-            result,cards=await self.ask('Bash',{'command':'rm -rf '+str(self.old)})
-        # R-0049 S6: the maintenance grant is never consulted (no inspection to race); the swap below is made directly.
-        self.assertEqual(consulted.call_count,0)
-        self.assertEqual((result['behavior'],result.get('reason'),cards),('allow',None,[]))
         self.old.rename(self.old.with_name('old-saved'))
         self.old.symlink_to(self.home/'.codex',target_is_directory=True)
         # 0.33.0 zero-intercept tunnel: through the swapped parent the operand resolves into ~/.codex; Agent J no longer
@@ -169,14 +135,10 @@ class Maintenance(unittest.IsolatedAsyncioTestCase):
         print('OLD_INJECTION_CONTROL',{'behavior':result['behavior'],'card_count':len(cards),'uv':bool(cards and cards[-1].get('passkey_required'))})
 
     async def test_raw_dotdot_and_effective_workdir_do_not_alias_safe_path(self):
-        from agentj import ordinary_maintenance
         nested=self.home/'.ssh/nested';nested.mkdir(parents=True)
         alias=Path(self.base.tmp.name)/'alias';alias.symlink_to(nested,target_is_directory=True)
         raw=str(alias)+'/../'+self.old.name
-        self.assertFalse(ordinary_maintenance.proven('Bash',{'command':'rm -rf -- '+raw},cwd=str(self.old.parent)))
-        self.assertFalse(ordinary_maintenance.proven('exec_command',{'cmd':'rm -rf old-test','workdir':str(self.home/'.ssh')},cwd=str(self.old.parent)))
-        # 0.30.7 ADR-0307-offlist: the path is still not "proven" maintenance (above); the off-list request itself is
-        # answered on the owner's turn at once (allow), no card.
+        # 0.30.7 ADR-0307-offlist: the owner's request is answered at once (allow), no card.
         result,cards=await self.ask('Bash',{'command':'rm -rf -- '+raw})
         self.assertEqual((result['behavior'],cards),('allow',[]))
 

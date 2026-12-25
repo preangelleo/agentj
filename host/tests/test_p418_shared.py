@@ -421,7 +421,7 @@ class OwnerDown(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.native, [("GET", "/session/status")])   # another turn is running: no instance dispose
         self.assertFalse(a.risk.ready.is_set())
         self.assertTrue(a.failed_start)
-        self.assertIn("连不上它或它里面没有指定的会话", host.notices[-1])
+        self.assertIn("没接上你自己开的 OpenCode", host.notices[-1])
 
     async def test_i_will_handle_it_gives_the_text_and_never_asks_again(self):
         host = OCHost(answer=("answer", [[2]]))
@@ -430,7 +430,7 @@ class OwnerDown(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(await a._spawn())
             self.assertTrue(a.failed_start)
             self.assertIn("Agent J 不动它", host.notices[-1])
-            self.assertIn(shared._UNSET, host.notices[-1])
+            self.assertIn("agentj config set agent.session_mode independent && agentj service restart", host.notices[-1])
             self.assertFalse(await a._spawn())                  # the next message: text only, no second card
         self.assertEqual(len(host.cards), 1)
         self.assertEqual(self.execs, [])
@@ -443,7 +443,7 @@ class OwnerDown(unittest.IsolatedAsyncioTestCase):
             a = self.agent(host)
             self.assertFalse(await a._spawn())
             self.assertIn("Agent J 主机重启后它不会自己起来", host.notices[-1])
-            self.assertIn(shared._UNSET, host.notices[-1])
+            self.assertIn("agentj config set agent.session_mode independent && agentj service restart", host.notices[-1])
 
     async def test_host_without_cards_gets_the_text(self):
         host = OCPlain()
@@ -481,7 +481,7 @@ class OwnerDown(unittest.IsolatedAsyncioTestCase):
         a = self.agent(host)
         self.assertFalse(await a._spawn())
         self.assertEqual(host.cards, [])
-        self.assertIn(f"端口 {self.port}），但 Agent J 连不上它或它里面没有指定的会话", host.notices[-1])
+        self.assertIn(f"会话不在，端口 {self.port} 上没有设置里指定的会话", host.notices[-1])
 
 
 class OwnerDownPassword(OwnerDown):

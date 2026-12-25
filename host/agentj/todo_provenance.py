@@ -81,9 +81,10 @@ def _state(host) -> dict:
 
 
 def _save(host, st) -> None:
+    from . import diskq
     from .state import _write_private
-    try:
-        _write_private(host.st.root / FILE, json.dumps({"v": 1, "clean": st["clean"]}).encode("utf-8"))
+    try:                       # at a turn's start and end, on serve's loop
+        diskq.save(host.st.root / FILE, json.dumps({"v": 1, "clean": st["clean"]}).encode("utf-8"), write=_write_private)
     except Exception:  # noqa: BLE001 — not persisted: after a restart these items are unknown
         pass
 

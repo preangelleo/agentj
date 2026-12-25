@@ -30,6 +30,7 @@
     "agentj-multi-seat",
     "agentj-obsidian",
     "agentj-pair",
+    "agentj-pending",
     "agentj-recall",
     "agentj-reconnect",
     "agentj-relay-check",
@@ -144,6 +145,9 @@
       "SKILL.md"
     ],
     "agentj-pair": [
+      "SKILL.md"
+    ],
+    "agentj-pending": [
       "SKILL.md"
     ],
     "agentj-recall": [

@@ -1,6 +1,6 @@
 """vr-cloud-test-tmp-hygiene-1222: a test removes only the folders it created itself.
 
-test_0315b_r0084_refusal_notice used to `rmtree` the whole /tmp/claude-<uid> on clean-up: every Claude session running on the
+A test (test_0315b_r0084_refusal_notice, since removed) used to `rmtree` the whole /tmp/claude-<uid> on clean-up: every Claude session running on the
 developer's machine lost its temporary files. This guard reads the test sources (Python, JS / TS, shell) and goes red when a
 whole-folder removal (or a move / copy over a whole folder) aims at a shared place — the system temp folder, the real HOME, a
 state / config folder named by the environment — or at a fixed name under one.
@@ -21,7 +21,7 @@ A test may remove only what it created. Do this instead:
   JS / TS  const dir = mkdtempSync(join(tmpdir(), 'aj-x-')); … rmSync(dir, { recursive: true, force: true })
   shell    d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
 Code under test that insists on a fixed place (<TMPDIR>/claude-<uid>, ~/.config/…): give it a TMPDIR / HOME of this test alone
-(for a child process: env={**os.environ, "TMPDIR": own}) and remove that — see test_0315b_r0084_refusal_notice.setUp and
+(for a child process: env={**os.environ, "TMPDIR": own}) and remove that — see
 temp_home() in test_0315b_r0081_owner_channel. Never add an exception here for a shared folder."""
 
 ENV_SHARED = re.compile(r"^(TMPDIR|TMP|TEMP|HOME|USERPROFILE|XDG_\w+|AGENTJ_(STATE_DIR|TEST_TMP|SCRATCH_DIR)|TEST_TMP|"

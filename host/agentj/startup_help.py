@@ -30,6 +30,31 @@ def domestic_note(lang='zh'):
             '先确认套餐与 API 兼容性，不自动购买或启用付费模型；密钥只填手机密钥卡。')
 
 
+# Why OpenCode did not start (phone, doctor): zh, en, the line, a note on it zh, en
+WHY = {
+    "missing": ("后台服务没找到 OpenCode", "the background service finds no OpenCode", "agentj service install", "先装好 OpenCode。", "Install OpenCode first. "),
+    "plugin": ("另一个 Agent J 的插件挡住了这一个：{at}/agentj-dispatch", "another Agent J's plugin is in the way: {at}/agentj-dispatch", "rm -rf {at}/agentj-dispatch && agentj service restart",
+               "那个 Agent J 不用了才删。", "Only if that Agent J is no longer used. "),
+    "fence": ("隔离开着，沙箱挡住了 OpenCode 和 Agent J 的联系", "isolation keeps OpenCode from reaching Agent J", "agentj config set agent.isolation false",
+              "先更新 Agent J；还不行，再由你决定要不要关掉隔离，手机会请你确认。", "Update Agent J first. Turning isolation off is your choice; the phone asks you. "),
+    "slow": ("OpenCode 启动超时", "OpenCode was not ready in time", "agentj service restart", "", ""),
+    "exited": ("OpenCode 刚启动就退出了", "OpenCode ended as it started", "cd {at} && opencode serve", "看它自己报什么错。", "See its own error. "),
+    "api": ("OpenCode 的回答和这个版本的 Agent J 对不上", "OpenCode answers in a way this Agent J does not know", "opencode upgrade && agentj service restart", "", ""),
+}
+
+
+def why(cause, at) -> list:
+    import shlex
+    return [x.replace("{at}", shlex.quote(str(at))) for x in WHY[cause]]
+
+
+def why_notice(cause, at, phase, lang="zh") -> str:
+    zh, en, line, note, note_en = why(cause, at)
+    return ((f"OpenCode did not start and your message was not delivered: {en}.\n{note_en}In a terminal on the computer:" if lang.startswith("en") else
+             f"OpenCode 没起来，这条消息没有交给它。原因：{zh}。\n{note}在 Agent J 主机的终端里粘贴：")
+            + f"\n```sh\n{line}\n```\nAJ_START_OPENCODE_{phase.upper()}")
+
+
 def guidance(kind: str, phase: str, lang: str = "zh", *, reason=None) -> str:
     phase = phase if phase in CODES else "start_failed"
     code = "AJ_START_" + kind.upper() + "_" + phase.upper()

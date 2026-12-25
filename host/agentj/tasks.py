@@ -786,7 +786,7 @@ class Scheduler:
         owner_schedule = bool(trigger in ("schedule", "catch_up") and on.get("tsha") == e["tsha"]
                               and str(on.get("by", "")).startswith(("phone:", "account:")))
         rec["owner_notify"] = owner_schedule and notify.task_allowed(getattr(self.host, "preferences", None), tid, e["task"])
-        rec["completion_known"] = owner_schedule or (trigger == "manual" and caller_known is True) or (trigger == "dispatch" and not provenance.untrusted_turn(getattr(self.host, "agent", None)))
+        rec["completion_known"] = owner_schedule or (trigger == "manual" and caller_known is True) or (trigger == "dispatch" and provenance.owner_present(getattr(self.host, "agent", None)))
         # 1220b: or started by the owner personally, bound to this request's kernel-verified caller (never turn state
         # alone, 0310 H1-r): the owner's local terminal, or a process of the current owner turn (`agent`, or
         # `desktop` typed into the shared session). Never from inside a live run (a terminal frame already excludes
@@ -799,12 +799,9 @@ class Scheduler:
         if via and run.get("live") and any(p.returncode is None and workflow_mail.descendant(frame.pid, p.pid, token)
                                            for p, token in run.get("mail_roots", [])):
             via = None      # a caller inside the live run's pinned process tree (defense in depth for the terminal frame)
-        scope = approval_material._direct_scope(self.host, frame.pid) if via == "native" else None
-        proof = (approval_material.verified_caller_origin(self.host, frame.pid)
-                 if isinstance(scope, dict) and scope.get("kind") in ("agent", "desktop") else None)
+        scope = approval_material.scope(self.host, frame.pid) if via in ("native", "task_local") else None
         rec["owner_started"] = owner_schedule or via == "terminal" or (
-            via in ("owner_local", "native") and not provenance.untrusted_turn(agent)
-            and (via == "owner_local" or isinstance(proof, dict) and proof.get("verified") is True and not proof.get("suspicious")))
+            scope is not None and scope["kind"] != "unit" and provenance.owner_present(agent))
         def change(d):
             if len(d["runs"]) >= 1000:
                 raise TaskError("busy", "运行记录已满；请先核对未确认的运行 / Run journal full; review uncertain runs first")

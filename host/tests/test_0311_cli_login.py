@@ -22,7 +22,7 @@ from urllib.parse import quote, urlencode
 
 import segno
 
-from agentj import application_ingress, automation_grant, browser, browser_login, browser_sites, elevate, login_cli, provenance
+from agentj import application_ingress, approval_material, browser, browser_login, browser_sites, elevate, login_cli, provenance
 from agentj.state import State
 from agentj.serve import Host, Session
 
@@ -118,9 +118,9 @@ class ChallengeTests(unittest.TestCase):
 
     def test_owner_refusal_points_to_vendor_terminal_login(self):
         message = browser.CLI_LOGIN_MSG["not_owner_turn"]
-        self.assertIn("只有主人在手机或主人渠道里发起的对话才能弹抖音登录卡；"
-                      "主人在电脑前可以直接在终端运行 douyin-open-cli auth login 扫码。", message)
-        self.assertIn("owner channel", message)
+        self.assertIn("这一轮不是主人发起的，没发抖音登录卡；"
+                      "主人也可以直接在 Agent J 主机的终端运行 douyin-open-cli auth login 扫码。", message)
+        self.assertIn("not started by the owner", message)
         self.assertIn("douyin-open-cli auth login in a terminal", message)
 
     def test_expiry_requires_offset_and_is_within_15_minutes(self):
@@ -196,7 +196,6 @@ class CardTests(unittest.IsolatedAsyncioTestCase):
         self.host.agent = SimpleNamespace(cur_send=SimpleNamespace(source=provenance.phone()))
         self.login = self.host.elevate.login
         self.tmp = Path(tmp)
-        self.owner_facts = self.enterContext(patch.object(automation_grant, "owner_facts", return_value=(False, False)))
 
     async def asyncTearDown(self):
         self.login.end_all("gone")
@@ -382,58 +381,66 @@ class CardTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotEqual(after["id"], sent["id"])
             self.assertLessEqual(after["ttl"], browser_login.TTL_MAX)
 
-    async def test_terminal_and_task_refused_and_owner_phone_can_open_card(self):
+    async def test_no_request_frame_is_refused_and_owner_phone_can_open_card(self):
         with patch.object(login_cli, "parse_envelope", wraps=login_cli.parse_envelope) as parse:
-            self.owner_facts.return_value = (True, False)
-            self.assertTrue(automation_grant.owner_turn(self.host, None, (True, False)))
             self.assertEqual(await self.ask(kind=None), {"result": "failed", "reason": "not_owner_turn"})
-            with self.ingress(kind="terminal"):
-                self.assertTrue(application_ingress.allowed(self.host))
-                self.assertEqual(await self.ask(kind=None), {"result": "failed", "reason": "not_owner_turn"})
-            self.owner_facts.return_value = (False, True)
-            self.assertEqual(await self.ask(), {"result": "failed", "reason": "not_owner_turn"})
-            self.owner_facts.return_value = (False, False)
-            with provenance.task_run(owner=True):
-                self.assertEqual(await self.ask(), {"result": "failed", "reason": "not_owner_turn"})
             parse.assert_not_called()
             self.assertFalse(self.host.sent)
             result = await self.ask()
             self.assertEqual(result["result"], "sent")
             parse.assert_called_once()
 
+    async def test_the_owners_terminal_opens_the_card(self):
+        """vr-cloud-owner-false-reject-1224: typing in the terminal counts as talking from the phone."""
+        with self.ingress(kind="terminal"):
+            self.assertEqual((await self.ask(kind=None))["result"], "sent")
+
     async def test_owner_ingress_refuses_non_owner_turn_shapes(self):
-        """Review 1205 (merged on main's provenance): hook notices, system / chained host completions, native
-        continuations without a send, and same-owner / friend / assist turns never open a Douyin card or parse a code."""
-        phone = provenance.phone()
+        """Webhook notices and same-owner-claim / friend / assist / WeChat turns never open a Douyin card or parse a code;
+        the turns the host starts itself do (vr-cloud-owner-false-reject-1224: the Agent goes on after a background job)."""
+        def turn(source, **kw):
+            return SimpleNamespace(cur_send=SimpleNamespace(source=source, **kw))
+
+        def delegated(kind):
+            return turn(provenance.HostDelegated({"kind": kind, "role": "task"}))
         shapes = {
-            "hook notice": SimpleNamespace(cur_send=SimpleNamespace(source=phone, hook_notice=True)),
-            "system turn": SimpleNamespace(cur_send=SimpleNamespace(source=provenance.system())),
-            "chained host completion": SimpleNamespace(cur_send=SimpleNamespace(
-                source=provenance.system(), owner_chain={"at": time.time()})),
-            "native continuation without a send": SimpleNamespace(cur_send=None),
-            "same-owner request": SimpleNamespace(cur_send=SimpleNamespace(source=phone),
-                                                  pending_source=provenance.HostDelegated({"kind": "same_owner", "role": "task"})),
-            "friend task": SimpleNamespace(cur_send=SimpleNamespace(source=phone),
-                                           pending_source=provenance.HostDelegated({"kind": "friend_task", "role": "task"})),
-            "official assist": SimpleNamespace(cur_send=SimpleNamespace(source=phone),
-                                               pending_source=provenance.HostDelegated({"kind": "official_assist", "role": "task"})),
-            "same-owner turn": SimpleNamespace(cur_send=SimpleNamespace(
-                source=provenance.HostDelegated({"kind": "same_owner", "role": "task"}))),
-            "friend turn": SimpleNamespace(cur_send=SimpleNamespace(
-                source=provenance.HostDelegated({"kind": "friend_task", "role": "task"}))),
-            "wechat task turn": SimpleNamespace(cur_send=SimpleNamespace(source=provenance.wechat_task("r1"))),
+            "hook notice": (turn(provenance.system(), hook_notice=True), False),
+            "unknown turn": (SimpleNamespace(cur_send=None), False),
+            "same-owner claim": (delegated("same_owner"), False),
+            "friend turn": (delegated("friend_task"), False),
+            "official assist": (delegated("official_assist"), False),
+            "wechat task turn": (turn(provenance.wechat_task("r1")), False),
+            "scheduled task": (delegated("scheduled_task"), False),
+            "system turn": (turn(provenance.system()), True),
+            "owner": (self.host.agent, True),
         }
-        owner = self.host.agent
-        with patch.object(login_cli, "parse_envelope", wraps=login_cli.parse_envelope) as parse:
-            for name, agent in shapes.items():
-                for kind in ("owner_local", "task_local", "native", None):
-                    with self.subTest(name, frame=kind):
-                        self.host.agent = agent
-                        self.assertEqual(await self.ask(kind=kind), {"result": "failed", "reason": "not_owner_turn"})
-            parse.assert_not_called()
+        peer = os.getpid()
+        with patch.object(login_cli, "parse_envelope", wraps=login_cli.parse_envelope) as parse, \
+                patch.object(approval_material, "anchor", return_value=(1, "t")), \
+                patch.object(approval_material, "descends", return_value="t"), \
+                patch.object(approval_material, "_turn_origin", return_value={"verified": True}), \
+                patch.object(application_ingress.ctl_auth, "refusal", return_value="agent"):
+            for name, (agent, want) in shapes.items():
+                with self.subTest(name):
+                    self.host.agent, before = agent, parse.call_count
+                    with application_ingress.native(self.host, SimpleNamespace(is_closing=lambda: False), b"{}", peer, os.getuid()):
+                        res = await self.ask(kind=None)
+                    if want:
+                        self.assertEqual(res["result"], "sent")
+                        self.login.end_all("gone")
+                        self.login.cli_requests = type(self.login.cli_requests)()
+                    else:
+                        self.assertEqual(res, {"result": "failed", "reason": "not_owner_turn"})
+                        self.assertEqual(parse.call_count, before)
+                        self.assertFalse(self.host.sent)
+            # a task the owner set up, at its hour, while the owner's own turn is open: the run asks, not the owner
+            self.host.agent, before = shapes["owner"][0], parse.call_count
+            self.host.sent.clear()
+            with provenance.task_run(owner=True), \
+                    application_ingress.native(self.host, SimpleNamespace(is_closing=lambda: False), b"{}", peer, os.getuid()):
+                self.assertEqual(await self.ask(kind=None), {"result": "failed", "reason": "not_owner_turn"})
+            self.assertEqual(parse.call_count, before)
             self.assertFalse(self.host.sent)
-            self.host.agent = owner
-            self.assertEqual((await self.ask())["result"], "sent")
 
     async def test_cancelled_challenge_cannot_redisplay(self):
         await self.ask()
@@ -473,7 +480,6 @@ class CardTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await request(),
                                  {"result": "failed", "reason": "rate_limited"})
                 self.assertEqual(native.call_count, 2)
-                self.assertEqual(self.owner_facts.call_count, 2)
                 parse.assert_not_called()
                 log.assert_not_called()
                 self.assertFalse(self.login.cli_requests.recent)

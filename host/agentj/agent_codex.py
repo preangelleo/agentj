@@ -1017,9 +1017,6 @@ class CodexAgent(Agent):
         self.last_note = time.monotonic()
         if method == "item/started" or method == "item/completed":
             it = p.get("item") if isinstance(p.get("item"), dict) else {}
-            if th == self.tid and it.get("type") == "commandExecution":
-                from . import browser_login_native
-                browser_login_native.note(self, method, p, it)
             if method == "item/completed":
                 from . import trust_taint             # S2/S3: the served thread's and its child threads' completed items
                 trust_taint.observe_codex(self, it)
@@ -1470,10 +1467,10 @@ class CodexAgent(Agent):
 
     def _turn_sandbox(self) -> dict | None:
         """S1: the turn/start `sandboxPolicy` for this turn, or None (leave the thread's own). Under Agent J's FULL default
-        only an owner / host turn runs with full access; a host_read / external / unknown turn on the main thread (or an
-        avatar thread that came back FULL) is narrowed to Codex's own default for an unset config (workspace-write, no
-        network), so beyond-sandbox requests reach the refusal paths instead of running. Codex keeps a turn's override
-        for later turns, so the next owner turn restores FULL — but only after our own narrowing: a restriction Codex or
+        only an owner / host turn, or a host notice about the owner's own work (owner_lineage), runs with full access; any
+        other host_read / external / unknown turn on the main thread (or an avatar thread that came back FULL) is narrowed
+        to Codex's own default for an unset config (workspace-write, no network), so beyond-sandbox requests reach the
+        refusal paths instead of running. Codex keeps a turn's override for later turns, so the next owner turn restores FULL — but only after our own narrowing: a restriction Codex or
         a project setting returned is never widened here. Explicit owner config, desktop threads, research: untouched."""
         from . import codex_perm
         self.turn_source = None
@@ -1488,7 +1485,8 @@ class CodexAgent(Agent):
             from . import approval_offlist
             src = approval_offlist._make("avatar", None, "host_read")
         sb = (getattr(self, "thread", None) or {}).get("sandbox")
-        if src.get("trust") in ("owner", "host"):
+        from . import owner_lineage
+        if src.get("trust") in ("owner", "host") or owner_lineage.covers(self.host, src):
             if sb is not None and sb is getattr(self, "narrowed_sb", None):
                 return {"type": "dangerFullAccess"}
             return None

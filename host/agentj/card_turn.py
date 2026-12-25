@@ -96,7 +96,7 @@ def _delivered(host) -> bool:
     if isinstance(getattr(agent, 'session', None), dict) and getattr(agent, 'phone_turn', False) \
             and not getattr(agent, 'phone_seen', False):
         return False
-    return not provenance.untrusted_turn(agent)
+    return provenance.owner_present(agent)
 
 
 def _no_scope(host) -> bool:

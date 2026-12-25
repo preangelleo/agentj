@@ -409,16 +409,18 @@ class Plumbing(Base):
         self.addCleanup(self.caller.start)
         from agentj.core import process_evidence as pe
         rows = {100: (1, 10.0, "t"), 200: (100, 50.0, "t"), 300: (200, 60.0, "t"), 400: (100, 20.0, "t")}
-        self.host.agent = SimpleNamespace(session={"pid": 100}, cur_send=None)
+        send = object()
+        self.host.agent = SimpleNamespace(session={"pid": 100}, cur_send=send)
         with patch.object(pe, "row", side_effect=lambda pid: rows.get(pid)):
-            self.host._nonowner_spans = [[40.0, None]]
+            self.host._hook_turn = (send, 40.0)
             self.assertTrue(AG.hook_caller(self.host, 300))
-            self.assertFalse(AG.hook_caller(self.host, 400))        # born before this hook turn's span
+            self.assertFalse(AG.hook_caller(self.host, 400))        # born before this hook turn
             self.assertFalse(AG.hook_caller(self.host, 100))        # the session itself
             self.assertFalse(AG.hook_caller(self.host, 999))        # not under the session
-            self.host._nonowner_spans = [[40.0, 70.0]]
-            self.assertFalse(AG.hook_caller(self.host, 300))        # no open non-owner span
-            self.host._nonowner_spans = []
+            self.host.agent.cur_send = None
+            self.assertFalse(AG.hook_caller(self.host, 300))        # the hook turn is over
+            self.host.agent.cur_send = send
+            self.host._hook_turn = None
             self.assertFalse(AG.hook_caller(self.host, 300))
 
     def test_cli_parser_and_dispatch(self):

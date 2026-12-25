@@ -372,6 +372,11 @@ export function toastOff() {
   for (const node of noticeNodes()) hideNotice(node);
   el('notice-fifo')?.replaceChildren();
 }
+/** Put away exactly this sentence if it is up; any other notice stays. */
+export function toastDrop(t) {
+  const box = el('toast');
+  if (t && box?.classList.contains('on') && box.querySelector('.nt-body')?.textContent === t) hideNotice(box);
+}
 // Action deadline begins now; ordinary FIFO notices never replace or postpone it.
 export function toastAction(t, label, fn, ms) { notify({ kind: 'confirm', text: t, actions: [{ label, fn }], ms: ms || 5000 }); }
 // a held notice is a layer like any other: Esc puts it away (transient ones go by themselves)

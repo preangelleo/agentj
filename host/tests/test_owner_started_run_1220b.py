@@ -71,15 +71,14 @@ class OwnerStarted(unittest.IsolatedAsyncioTestCase):
     @contextlib.contextmanager
     def caller(self, kind, origin=None, scope="agent"):
         """Kernel caller facts only (the real application_ingress.native frame and verified_caller_origin run):
-        terminal = owner's local shell; native = a process with a host-held scope (`agent` = the current turn's own
-        process; `unit` = a busy unit, never owner-started); owner_local = the session's own tree; None = no proof."""
+        terminal = owner's local shell; native = a process with a host-held scope (`agent` = a process of the live
+        Agent; `unit` = a busy unit, never owner-started); None = no proof."""
         scoped = {"kind": scope, "origin": origin, "agent": self.agent, "send": self.agent.cur_send} if kind == "native" else None
         with mock.patch.object(shared_hook, "peer_pid", return_value=(os.getpid(), os.getuid())), \
                 mock.patch.object(ctl_auth, "refusal", return_value=None if kind == "terminal" else "agent"), \
                 mock.patch.object(ctl_auth, "has_tty", return_value=kind == "terminal"), \
-                mock.patch.object(approval_material, "_direct_scope", return_value=scoped), \
-                mock.patch.object(approval_material, "_scope_live", return_value=True), \
-                mock.patch.object(application_ingress, "_owner_tree", return_value=kind == "owner_local"), \
+                mock.patch.object(approval_material, "scope", return_value=scoped), \
+                mock.patch.object(approval_material, "scope_live", return_value=True), \
                 mock.patch.object(diskq, "aflush", new=mock.AsyncMock(return_value=True)):
             yield
 
@@ -138,11 +137,9 @@ class OwnerStarted(unittest.IsolatedAsyncioTestCase):
 
     async def test_main_session_cli_manual_run(self):
         await self.owner_run_answers_without_card(await self.ctl_run(self.workflow(), "native", self.origin))
-        await self.owner_run_answers_without_card(await self.ctl_run(self.workflow(), "owner_local"))
 
     async def test_main_session_dispatch(self):
         await self.owner_run_answers_without_card(self.dispatch(self.workflow()))
-        await self.owner_run_answers_without_card(self.dispatch(self.workflow(), "owner_local"))
 
     # ------------------------------------------------------------------ external / tainted / unverified → refused
     async def test_unverified_caller_runs_are_refused(self):
@@ -174,7 +171,6 @@ class OwnerStarted(unittest.IsolatedAsyncioTestCase):
         self.host.task_label = "running workflow"          # what Scheduler._step sets for the run's whole duration
         try:
             await self.refused_without_card(await self.ctl_run(self.workflow(), "native", self.origin))
-            await self.refused_without_card(await self.ctl_run(self.workflow(), "owner_local"))
             await self.refused_without_card(self.dispatch(self.workflow()))
         finally:
             self.host.task_label = None
@@ -229,13 +225,7 @@ class OwnerStarted(unittest.IsolatedAsyncioTestCase):
         for _ in range(2):
             await self.owner_run_answers_without_card(self.dispatch(self.workflow(), "native", origin, scope="desktop"))
 
-    async def test_desktop_turn_refuses_foreign_or_unverified_sources_only(self):
-        origin = self.desktop_turn()
-        for name, kw in (("unverified origin", dict(origin=dict(origin, verified=False))),
-                         ("suspicious origin", dict(origin=dict(origin, suspicious=True)))):
-            with self.subTest(name):
-                await self.refused_without_card(await self.ctl_run(self.workflow(), "native", kw["origin"], scope="desktop"))
-                await self.refused_without_card(self.dispatch(self.workflow(), "native", kw["origin"], scope="desktop"))
+    async def test_desktop_turn_refuses_foreign_sources_only(self):
         for source in (provenance.email_guest("guest@example.test"), provenance.telegram_group(-1, 2, "proxy", 1)):
             with self.subTest(kind=source["kind"]):
                 foreign = self.desktop_turn(source)
@@ -246,18 +236,9 @@ class OwnerStarted(unittest.IsolatedAsyncioTestCase):
         await self.owner_run_answers_without_card(await self.ctl_run(self.workflow(), "native", origin, scope="desktop"))
         await self.owner_run_answers_without_card(self.dispatch(self.workflow(), "native", origin, scope="desktop"))
 
-    async def test_unknown_agent_scope_is_refused(self):
-        await self.refused_without_card(await self.ctl_run(self.workflow(), "native", self.origin, scope="unknown_agent"))
-        await self.refused_without_card(self.dispatch(self.workflow(), "native", self.origin, scope="unknown_agent"))
-
-    async def test_suspicious_origin_manual_run_is_refused(self):
-        quoted = dict(self.origin, suspicious=True)
-        await self.refused_without_card(await self.ctl_run(self.workflow(), "native", quoted))
-
     async def test_owner_main_session_runs_continue_after_mail(self):
         trust_taint.mark(self.agent, "mail")
         await self.owner_run_answers_without_card(await self.ctl_run(self.workflow(), "native", self.origin))
-        await self.owner_run_answers_without_card(await self.ctl_run(self.workflow(), "owner_local"))
         await self.owner_run_answers_without_card(self.dispatch(self.workflow()))
 
     async def test_external_turn_runs_are_refused(self):

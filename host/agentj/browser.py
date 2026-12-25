@@ -1504,14 +1504,15 @@ def _ask(req: dict, local_ok: bool = True) -> dict:
     return res
 
 
-CHANNELS_OWNER_HINT = "请在原已配对手机的主对话里重新发「恢复视频号登录」，让主 Agent 在这一轮单独运行 agentj browser login channels-weixin --wait --json。"
+CHANNELS_OWNER_HINT = ("没有发登录卡：这一轮不是主人发起的，或这条命令不是从主人的 Agent 会话里运行的。请主人自己说一次「恢复视频号登录」。"
+                       " / No sign-in card: this turn was not started by the owner, or the command did not run in their Agent session.")
 
 
 LOGIN_MSG = {
     "sent": "已发登录二维码卡到主人的已配对手机（{ttl} 秒内有效）。请主人在手机上扫码；成功由浏览器自己确认，不要相信「扫好了」这句话。"
             "/ A sign-in QR card is on the owner's paired phone ({ttl} s). Success is confirmed by the browser itself.",
-    "unconfirmed": "登录卡的数据已发出，尚未确认手机显示。若没看到，请在原已配对手机的主对话里发「恢复视频号登录」来获取新码。"
-                   " / Login card sent; display on the paired phone is unconfirmed. If it is missing, request a fresh code in the original paired phone chat.",
+    "unconfirmed": "登录卡的数据已发出，尚未确认手机显示。若没看到，再说一次「恢复视频号登录」来获取新码。"
+                   " / Login card sent; display on the paired phone is unconfirmed. If it is missing, ask again for a fresh code.",
     "shown": "已配对手机确认显示二维码。扫码后由专用浏览器确认登录。 / The paired phone confirmed display. The dedicated browser checks sign-in after scanning.",
     "done": "已登录，体检已确认。/ Signed in; confirmed by a check.",
     "already": "这个网站已经是登录状态。/ Already signed in.",
@@ -1523,13 +1524,15 @@ LOGIN_MSG = {
     "page_not_ready": "Agent J 未能确认登录页已加载。/ Agent J could not confirm the sign-in page was ready.",
     "qr_not_found": "登录页已加载，Agent J 未识别到可用的二维码。/ The sign-in page loaded, but Agent J could not identify a usable QR code.",
     "capture_timeout": "等待取得稳定的二维码图像超时。/ Timed out waiting for a stable QR image.",
-    "capture_blank": "找到了二维码，但未取得可用图像。请点亮主机屏幕，在原已配对手机的主对话里发「恢复视频号登录」。"
-                     " / The browser found a QR code without a usable image. Wake the host display, then request a fresh sign-in code from the original paired phone chat.",
-    "not_delivered": "未能将登录卡发给原手机。/ The sign-in card could not be sent to the requesting phone.",
+    "capture_blank": "找到了二维码，但未取得可用图像。请点亮主机屏幕，再说一次「恢复视频号登录」。"
+                     " / The browser found a QR code without a usable image. Wake the host display, then ask again for a fresh sign-in code.",
+    "not_delivered": "未能将登录卡发给手机。/ The sign-in card could not be sent to the phone.",
     "owner_phone_required": CHANNELS_OWNER_HINT,
-    "expired": "二维码已过期，浏览器未确认登录。可从原已配对手机的主对话申请新码。/ The code expired before the browser could confirm sign-in. Request a fresh code from the original paired phone chat.",
+    "expired": "二维码已过期，浏览器未确认登录。再说一次即可获取新码。/ The code expired before the browser could confirm sign-in. Ask again for a fresh code.",
     "cancelled": "主人在手机上关掉了登录卡。不要追问。/ The owner closed the card.",
     "no_device": "没有已配对的手机。/ No paired phone.",
+    "offline": "已配对的手机现在都没连上，登录码没有发出。打开手机上的 Agent J 再说一次。"
+               " / No paired phone is connected, so no code was sent. Open Agent J on the phone and ask again.",
     "no_browser": "Agent J 的浏览器没在运行：agentj browser setup。/ The browser is not running.",
     "disabled": "主人关闭了浏览器（browser.enabled=false）。/ The owner turned the browser off.",
     "stopped": "已急停。/ Everything is stopped.",
@@ -1545,8 +1548,8 @@ CLI_LOGIN_MSG = {
     "expired": "扫码卡已过期。/ The scan card expired.",
     "remote_too_old": "手机上的 Agent J 页面太旧，刷新或更新后再试。/ The Agent J page on your phone is out of date. Refresh or update it, then try again.",
     "busy": "已有扫码卡等待处理，或打开的卡片太多。/ A scan card is already pending, or too many cards are open.",
-    "not_owner_turn": "只有主人在手机或主人渠道里发起的对话才能弹抖音登录卡；主人在电脑前可以直接在终端运行 douyin-open-cli auth login 扫码。"
-                      " / Douyin sign-in cards require an owner turn from the phone or an owner channel. "
+    "not_owner_turn": "这一轮不是主人发起的，没发抖音登录卡；主人也可以直接在 Agent J 主机的终端运行 douyin-open-cli auth login 扫码。"
+                      " / This turn was not started by the owner, so no Douyin sign-in card was sent. "
                       "At your computer, scan via douyin-open-cli auth login in a terminal.",
     "challenge_reused": "请申请新码。/ Request a new QR code.",
     "rate_limited": "扫码请求太频繁。/ Too many scan requests.",

@@ -610,8 +610,8 @@
       "scope": "chat",
       "target": {
         "selector": "#webReportBtn",
-        "zh": "回复卡左下角快捷技能键（默认「分享成网页报告」）",
-        "en": "Reply card, bottom left: the hot key (default: share as a web report)"
+        "zh": "回复卡左下角「待审批」按钮（快捷技能键）",
+        "en": "Reply card, bottom left: the waiting-for-you button (hot key)"
       },
       "gestures": [
         {
@@ -624,10 +624,10 @@
           "combo": "W"
         }
       ],
-      "zh": "快捷技能键：默认分享成网页报告（输入框放好 /web-page-report，可补一句，不自动发送；在旧卡上点同时引用这张）；换绑后执行你选的命令或技能，/clear 照旧先确认",
-      "en": "Hot key: by default share as a web report (puts /web-page-report in the message box, never sends; on an older reply also quotes it); once rebound, runs the command or skill you chose — /clear still asks first",
-      "gesture_zh": "点左下角圆形分享图标",
-      "gesture_en": "Tap the round share icon at the bottom left"
+      "zh": "有待审批就打开清单；没有时把 /pending 放进输入框，不自动发送，原来的字留着；换绑后没有待审批时执行你选的命令或技能，/clear 照旧先确认",
+      "en": "Opens the list of what waits for you; when empty, drafts /pending (never sent) or runs what you chose — /clear still asks first",
+      "gesture_zh": "点左下角圆形印章图标",
+      "gesture_en": "Tap the round stamp icon at the bottom left"
     },
     {
       "id": "card.hot_pick",
@@ -648,9 +648,32 @@
       "keys": [],
       "zh": "换快捷技能键绑定的命令或技能（可搜索，确认后保存；图标不变）",
       "en": "Change which command or skill the hot key runs (search, confirm, saved; the icon stays the same)",
-      "gesture_zh": "长按左下角圆形分享图标",
-      "gesture_en": "Hold the round share icon at the bottom left",
+      "gesture_zh": "长按左下角圆形印章图标",
+      "gesture_en": "Hold the round stamp icon at the bottom left",
       "nokey": "a hold opens a picker sheet; W already taps it"
+    },
+    {
+      "id": "card.pending",
+      "since": "0.33.3",
+      "impl": "code",
+      "scope": "chat",
+      "target": {
+        "selector": "#pendCardsBtn",
+        "zh": "回复卡左下角「待审批」图标",
+        "en": "Reply card, bottom left: the waiting-for-you icon"
+      },
+      "gestures": [
+        {
+          "type": "tap",
+          "pointer": "any"
+        }
+      ],
+      "keys": [],
+      "zh": "打开待审批清单，点一条回到那条消息，处理完自动到下一条",
+      "en": "Open the list of what waits for you; tap one to go to it, then the next opens",
+      "gesture_zh": "有待审批时，点左下角带数量的圆形图标",
+      "gesture_en": "Tap the round icon with a number at the bottom left",
+      "nokey": "W opens the same list (card.web_report); every action in it is a tap on the message itself"
     },
     {
       "id": "file.preview",

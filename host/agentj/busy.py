@@ -1240,7 +1240,7 @@ def launched_agent(result, text) -> tuple[bool, str | None]:
 
 
 class Board:
-
+    look = False        # a Stop left out a background task: busy_loop reads the transcripts now
 
     def __getstate__(self):      # H2: copy.deepcopy / pickle of anything that holds the Board must not carry the lock
         return {k: v for k, v in self.__dict__.items() if k != "_lock"}
@@ -1265,6 +1265,7 @@ class Board:
                                       and isinstance(v.get("generation"), str) and re.fullmatch(r"[0-9a-f]{32}", v["generation"])}
             except (OSError, ValueError, TypeError, AttributeError):
                 pass
+        self.launched_before = frozenset(self.launched)       # started before this host did: only the file knows them
         self.context: dict[str, dict] = {}
         self.mem: dict[str, dict] = {}
         self.outside: list[dict] = []
@@ -1285,6 +1286,8 @@ class Board:
         self.child: dict[str, dict] = {}
         self.launch = None                     # #450: serve's busy_launch.Launch (the CLI never judges launches)
         self.chain = None                      # 0269-w3-policy E2: serve's "owner chain of the running turn" (or None)
+        self.links = None                      # serve's native_owner_launch.links: what the owner can take back from a native job
+        self.lineage = None                    # serve's owner_lineage.current: whose request the running turn goes back to (or None)
         if self.root is not None:
             with contextlib.suppress(OSError, ValueError, TypeError):
                 c = json.loads((busy_dir(self.root) / "colors.json").read_text(encoding="utf-8"))
@@ -1311,6 +1314,8 @@ class Board:
                 it["bg"] = True
         if not old and session and late:
             it["foreign"] = self.launched.get(key) is not False  # historical launch, independent of this recovery turn
+            if not it["foreign"] and saved.get("lineage") is not None:
+                it["lineage"] = saved["lineage"]
         elif (old or {}).get("foreign") or (not old and session and self.trusted and not self.trusted()):
             it["foreign"] = True
         elif old and old.get("foreign") is False or not old and session and not late and self.trusted and self.trusted():
@@ -1321,9 +1326,15 @@ class Board:
                 with contextlib.suppress(Exception):
                     if c := self.chain():
                         it["chain"] = c       # E2: launched in an owner turn — its completion may carry the owner's words
+            if old and old.get("lineage") is not None:
+                it["lineage"] = old["lineage"]
+            elif not old and callable(self.lineage) and (known := self.lineage()) is not None:
+                it["lineage"] = known
         if session and not old and not (late and key in self.launched):
             self.launched[key] = bool(it.get("foreign") or not self.trusted)
-            self.native_starts[key] = {"since": it["since"], "generation": it["generation"], "label": it["label"]}
+            self.native_starts[key] = {"since": it["since"], "generation": it["generation"], "label": it["label"],
+                                       **({"lineage": list(it["lineage"])} if "lineage" in it else {}),
+                                       **({"links": self.links()} if callable(self.links) else {})}
             while len(self.launched) > 64:
                 self.launched.pop(next(iter(self.launched)))
             self.native_starts = {k: v for k, v in self.native_starts.items() if k in self.launched}
@@ -1511,7 +1522,11 @@ class Board:
                     self.stop(f"{scope}:{sid}:{clean(str(t.get('id')), 80)}", fg=True, exit_code=event_exit(t),
                               outcome=NATIVE_OUTCOME.get(t.get("status")), end_reason="stop_hook")
 
-            self.stop_where(lambda k, v: v.get("session") == f"{scope}:{sid}" and k not in live, fg=True)
+            # One that ended on its own is only missing here; how it ended is in the transcript, which busy_loop now reads
+            # before it reports anything.
+            gone = len(self.finished)
+            self.stop_where(lambda k, v: v.get("session") == f"{scope}:{sid}" and k not in live, fg=True, end_reason="not_listed")
+            self.look = self.look or len(self.finished) > gone
 
     @_board_locked
     def _background(self, scope: str, sid: str, t: dict, late=False) -> str:
@@ -1975,6 +1990,7 @@ class Board:
     def reconcile_claude(self, scope, transcript=None):
         lock = self._unlocked()
         with lock:
+            self.look = False
             paths = {scope: transcript} if transcript else dict(self.claude_transcripts)
             seen = self.__dict__.setdefault("_reconciled", {})
         for owner, path in paths.items():
@@ -2012,7 +2028,7 @@ class Board:
             clock_bound = False
             # Same native evidence contract as the shared tailer/recovery reader:
             # an enqueue alone is not completion; consume only its exact removal.
-            from .completion_recovery import native_ids
+            from .completion_recovery import native_ids, native_text
             enqueued = set()
             for line in lines:
                 try:
@@ -2028,12 +2044,7 @@ class Board:
                 content = message.get("content") if isinstance(message, dict) else None
                 ids = native_ids(ev, enqueued)
                 if ids:
-                    content_text = ev.get("content") if ev.get("type") == "queue-operation" else content
-                    text = (content_text if isinstance(content_text, str) else
-                            "".join(b.get("text", "") for b in content_text
-                                    if isinstance(b, dict) and isinstance(b.get("text"), str))
-                            if isinstance(content_text, list) else "")
-                    for notification in re.findall(r"<task-notification>(.*?)</task-notification>", text, re.S):
+                    for notification in re.findall(r"<task-notification>(.*?)</task-notification>", native_text(ev), re.S):
                         tid = re.search(r"<task-id>([A-Za-z0-9_-]{1,80})</task-id>", notification)
                         status = re.search(r"<status>(completed|failed|stopped|killed|error)</status>", notification)
                         if tid and status and tid.group(1) in ids:
@@ -2567,7 +2578,7 @@ def _queue_details(tasks, root):
         age = max(0, int(now - task["since"]))
         task.update(waited_seconds=age, limited_by=task.get("waiting_for", reason),
                     load1=c["load1"], mem_available_mib=c["mem_available_mib"])
-        if age >= WARN_AFTER:
+        if age >= WARN_AFTER and task.get("waiting_for") != "predecessor":     # that one is meant to wait
             task["warning"] = WARNING[0]
             task["warning_en"] = WARNING[1]
 
@@ -2614,19 +2625,26 @@ def notify_queue(host, now=None):
     board = host.busy
     now = time.time() if now is None else now
     queued = {v["key"]: v for v in board.outside if v.get("status") == "queued"}
+    # Waiting for the job before it is what was asked for: its 10 minutes start when that job is over.
+    ahead = host.__dict__.setdefault("_busy_queue_ahead", {})
+    ahead.update((key, now) for key, v in queued.items() if v.get("waiting_for") == "predecessor")
+    for key in ahead.keys() - queued.keys():
+        del ahead[key]
     told = host.__dict__.setdefault("_busy_queue_warned", set())
     told.intersection_update(queued)
     if not queued or host.agent is None or host.stopped():
         return
     overdue = {key for key, v in queued.items() if key not in told
-               and (since := _verified_since(host, v)) is not None and now - since >= WARN_AFTER}
+               and (since := _verified_since(host, v)) is not None and now - max(since, ahead.get(key, since)) >= WARN_AFTER}
     if not overdue:
         return
-    from . import local_service_notice, provenance
+    from . import local_service_notice, owner_lineage, provenance
     from .compose import Send
     text = WARNING[host.lang == "en"]
     page = local_service_notice.open_page(host, "busy_wait", text)
     send = Send("busy_wait", uuid.uuid4().hex, page["id"], text=text, by="busy_wait", source=provenance.system())
+    fields = getattr(board.launch, "fields", lambda key: {})
+    owner_lineage.stamp(send, owner_lineage.union([fields(key).get("lineage") for key in overdue]))
     host.agent.submit(send)
     told.update(overdue)
 

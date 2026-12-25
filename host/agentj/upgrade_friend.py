@@ -1,4 +1,9 @@
-"""R-0060: an upgrade a friend asks for — a Same owner device included — never runs on the friend's authority.
+"""R-0060: an upgrade a friend asks for never runs on the friend's authority.
+
+A device paired as Same owner is not a friend here: its request is the owner's own words, so it upgrades like the owner's
+own `agentj update apply` — no card, no notice (vr-cloud-sameowner-upgrade-1223). That holds only while this host itself
+proves it (provenance.same_owner_turn: the task it minted for the running turn, the signed link and its generation still
+active); a revoked link, a wrong signature or a source that only says so stays refused below.
 
 A consistency gate, not a security boundary: it makes every harness behave the same for a friend's request. Same-uid code
 can always reach the installer by other means; the boundaries stay the fence (read-only install tree) and the signed-wheel
@@ -24,10 +29,11 @@ import secrets
 import time
 
 # Turns carrying third-party data into the main session (a friend, a handed-over friend message, a WeChat request, an
-# official remote-assist task). scheduled_task is left out on purpose: it is the owner's own automation.
+# official remote-assist task). scheduled_task is left out on purpose: it is the owner's own automation. same_owner stands
+# for one this host could not prove; a proven one never gets here (origin).
 KINDS = ("same_owner", "friend_task", "wechat_task", "official_assist")
 RESULT_SECONDS = 2700           # installer 1800s, deferred idle wait 600s, startup and delivery grace
-CLAIM_SECONDS = 3600            # includes the 600s card lifetime before the approved job starts
+CLAIM_SECONDS = 3600            # the requesting device keeps its request open this long while the upgrade runs
 RATE = 600                      # s: one card + notice per friend
 MUTATING_OPS = ("pending", "service", "prepare", "rollback", "marker", "clear")
 
@@ -51,9 +57,10 @@ def _agent_tree(host, pid) -> bool | None:
 
 
 def origin(host, pid=None, caller=None) -> dict | None:
-    """{"kind", "fid"} when the main Agent's running turn came from a friend and the caller is that Agent, else None.
-    caller="fenced": the elevate.sock peer is the fenced Agent by construction. Otherwise the caller is decided by process
-    ancestry when the peer pid is known; an unknown peer fails closed (treated as the Agent)."""
+    """{"kind", "fid"} when the main Agent's running turn came from a friend and the caller is that Agent, else None (a
+    proven Same owner request too: it is the owner's). caller="fenced": the elevate.sock peer is the fenced Agent by
+    construction. Otherwise the caller is decided by process ancestry when the peer pid is known; an unknown peer fails
+    closed (treated as the Agent)."""
     agent = getattr(host, "agent", None)
     send = getattr(agent, "cur_send", None) if agent is not None else None
     src = getattr(send, "source", None)
@@ -62,6 +69,10 @@ def origin(host, pid=None, caller=None) -> dict | None:
     if caller != "fenced":
         if _agent_tree(host, pid) is False:
             return None                 # the owner's terminal / own separate session (0319 S3: unknown peer = the Agent)
+    if src["kind"] == "same_owner":
+        from . import provenance
+        if provenance.same_owner_turn(agent):
+            return None
     fid = getattr(send, "fid", None)
     return {"kind": src["kind"], "fid": fid if isinstance(fid, str) else ""}
 
@@ -129,27 +140,9 @@ def reply_line(cur: str, to: str, fenced: bool, recent: bool = False) -> str:
 
 
 VERSION = r"[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}(?:(?:a|b|rc)[0-9]{1,4})?"
-REQUEST = re.compile(
-    r"(?:agentj update request-owner --version |(?:请\s*)?(?:把\s*(?:本机|Agent J)\s*)?升级(?:到|至)\s*[vV]?|"
-    r"(?:please\s+)?(?:upgrade|update)(?:\s+Agent J)?\s+to\s+v?)(" + VERSION + r")[。.!！]?", re.I)
-
-def requested_version(text, *, mentions=()):
-    if isinstance(text, str) and mentions and len(text) <= 512:
-        # Only prefixes naming verified recipients of a device-group message count as addressing.
-        from .owner_group import _word
-        names = sorted((name for name in mentions if isinstance(name, str) and name), key=len, reverse=True)
-        while text.lstrip().startswith('@'):
-            text = text.lstrip()
-            name = next((n for n in names if text[:len(n)+1].casefold() == ('@'+n).casefold()
-                         and (len(text) == len(n)+1 or not (_word(n[-1]) and _word(text[len(n)+1])))), None)
-            if not name:
-                return None
-            text = text[len(name)+1:].lstrip()
-    match = REQUEST.fullmatch(text.strip()) if isinstance(text, str) and len(text) <= 160 else None
-    return match.group(1) if match else None
 
 
-async def open_card(host, who: dict, fenced: bool = False, *, requested=None, live=None, bind=None) -> dict:
+async def open_card(host, who: dict, fenced: bool = False, *, requested=None, live=None) -> dict:
     """At most ONE upgrade card: a live card (the owner's own P203 card too) is reused, never replaced; one card + notice
     per friend per RATE s. Serialised: concurrent requests wait for the first and then see its card."""
     lock = host.__dict__.get("_upg_friend_lock")
@@ -160,18 +153,6 @@ async def open_card(host, who: dict, fenced: bool = False, *, requested=None, li
             return {"friend": who["kind"], "to": requested, "card": reason}
         if live is not None and not live():
             return unavailable("relationship_changed")
-        async def prepare(rid):
-            if bind is None:
-                return True
-            from . import diskq
-            # This coroutine returns directly to synchronous publication. Housekeeping must not expire the
-            # reserved ID while its binding is flushing. A host restart clears reservations and the unpublished card.
-            preparing = host.__dict__.setdefault('_upg_preparing', set())
-            preparing.add(rid)
-            try:
-                return bind(rid) and await diskq.aflush() and (live is None or live())
-            finally:
-                preparing.discard(rid)
         to = known_latest(host)
         if requested is not None:
             from . import update
@@ -195,31 +176,19 @@ async def open_card(host, who: dict, fenced: bool = False, *, requested=None, li
         if has_card and requested and host.upg.get("target") != requested:
             return unavailable("other_card_pending")
         if has_card or key in seen:
-            rid = host.upg['id'] if has_card else None
-            if rid and not await prepare(rid):
-                return unavailable('binding_changed')
             host.st.log("upgrade_friend", kind=who["kind"], fenced=fenced, result="reused" if has_card else "rate_limited")
-            return {"id": rid, "friend": who["kind"], "to": to, "card": "reused" if has_card else "rate_limited"}
+            return {"id": host.upg["id"] if has_card else None, "friend": who["kind"], "to": to, "card": "reused" if has_card else "rate_limited"}
         name = await asyncio.to_thread(_name, host, who["fid"]) if who["fid"] else ""
         if live is not None and not live():
             return unavailable("relationship_changed")
         if getattr(host, "upg", None) is not None and host._upg_live():      # recheck after the await
             if requested and host.upg.get("target") != requested:
                 return unavailable("other_card_pending")
-            rid = host.upg['id']
-            if not await prepare(rid):
-                return unavailable('binding_changed')
-            return {"id": rid, "friend": who["kind"], "to": to, "card": "reused"}
-        rid = secrets.token_hex(16) if bind else None
-        if rid:
-            if not await prepare(rid):
-                return unavailable('binding_changed')
-            if getattr(host, 'upg', None) is not None and host._upg_live():
-                return unavailable('other_card_pending')
+            return {"id": host.upg["id"], "friend": who["kind"], "to": to, "card": "reused"}
         seen[key] = now
         while len(seen) > 64:
             seen.pop(next(iter(seen)))
-        res = host.upg_open("agent", **({"rid": rid} if rid else {}))
+        res = host.upg_open("agent")
         if requested:
             host.upg.update(target=requested, to=requested, expires=int(time.time() * 1000) + int(max(0, host.upg["deadline"] - time.monotonic()) * 1000))
         host.upg["friend"] = key
@@ -233,22 +202,19 @@ async def open_card(host, who: dict, fenced: bool = False, *, requested=None, li
 
 async def phone_offer(host, version, peer):
     """A read-only Agent may offer the official release. Only the paired phone can install it."""
-    from . import approval_material, provenance, update
-    agent = host.agent
-    send = getattr(agent, 'cur_send', None)
+    from . import approval_material, update
+    held = await asyncio.to_thread(approval_material.scope, host, peer)
     def live():
-        proof = approval_material.verified_phone_chat(host, peer)
-        return (proof and proof[0] is agent and send is not None and agent.cur_send is send
-                and proof[1] == send.approval_origin and not host.stopped()
-                and not provenance.untrusted_turn(agent) and not provenance.owner_grant_required(agent)
-                and send.device and host.st.sign_key(send.device))
+        return (held is not None and held['kind'] != 'unit' and not host.stopped()
+                and approval_material.scope_live(host, held, peer))
     if update.market_managed():
         return {'ok': False, 'why': 'market_managed'}
     if not isinstance(version, str) or not re.fullmatch(VERSION, version):
         return {'ok': False, 'why': 'release_unverified'}
-    await approval_material.observe_phone_delivery(host, peer)
     if not live():
         return {'ok': False, 'why': 'stopped' if host.stopped() else 'owner_phone_required'}
+    if not host._approvers():
+        return {'ok': False, 'why': 'no_device'}
     check = await asyncio.to_thread(update.check, timeout=3)
     if not live():
         return {'ok': False, 'why': 'stopped' if host.stopped() else 'owner_phone_required'}
@@ -258,7 +224,7 @@ async def phone_offer(host, version, peer):
         if host.upg.get('target') != version:
             return {'ok': False, 'why': 'other_card_pending'}
         return {'ok': True, 'card': 'reused', 'id': host.upg['id']}
-    turn = (str(host.hist.epoch), send.turn, send.device)
+    turn = (str(host.hist.epoch), held['send'], held['typed'])
     if getattr(host, '_update_offer_turn', None) == turn:
         return {'ok': False, 'why': 'offer_closed'}
     card = host.upg_open('agent')
@@ -271,7 +237,8 @@ async def phone_offer(host, version, peer):
 async def owner_request(host, version, pid=None, fenced=False):
     from . import update
     who = origin(host, pid, "fenced" if fenced else None)
-    if host.stopped() or who is None:
+    # A Same owner request never waits for a card: proven → `agentj update apply` (who is None); unproven → refused.
+    if host.stopped() or who is None or who["kind"] == "same_owner":
         return {"ok": False, "why": "no_friend_request"}
     if not isinstance(version, str) or not re.fullmatch(VERSION, version):
         return {"ok": False, "why": "invalid_version"}
@@ -285,16 +252,7 @@ async def owner_request(host, version, pid=None, fenced=False):
     def live():
         return (not host.stopped() and host.agent is agent and getattr(agent, "cur_send", None) is send
                 and (not isinstance(send, ForwardSend) or send.delivery_allowed()))
-    if who['kind'] == 'same_owner' and not (isinstance(send, ForwardSend) and not send.approved
-            and not send.data.get('irt') and not send.data.get('end') and send.owner is host.peers.same_owner and live()):
-        return {"ok": False, "why": "no_friend_request"}
-    def bind(rid):
-        return send.owner.bind_upgrade(send.fid, send.data['mid'], send.token, send.turn, version, rid)
-    result = await open_card(host, who, fenced, requested=version, live=live,
-                             bind=bind if who['kind'] == 'same_owner' else None)
-    if result['card'] == 'binding_changed':
-        return {"ok": False, "why": "no_friend_request"}
-    return {"ok": True, **result}
+    return {"ok": True, **await open_card(host, who, fenced, requested=version, live=live)}
 
 
 def request_owner(st, version):
@@ -313,10 +271,13 @@ def request_owner(st, version):
 
 
 async def answer(host, pid=None, caller=None, fenced=False) -> dict:
-    """control.sock `upgrade_friend` / elevate.sock op `friend`: always `ok` + an explicit `friend` (None = not a friend)."""
+    """control.sock `upgrade_friend` / elevate.sock op `friend`: always `ok` + an explicit `friend` (None = not a friend).
+    `same_owner` (fenced caller): origin just proved this turn is the owner's request from their other device."""
     who = origin(host, pid, "fenced" if fenced else caller)
     if who is None:
-        return {"ok": True, "friend": None}
+        from . import provenance
+        proven = fenced and provenance.turn_source(getattr(host, "agent", None)).get("kind") == "same_owner"
+        return {"ok": True, "friend": None, **({"same_owner": True} if proven else {})}
     res = await open_card(host, who, fenced=fenced)
     return {"ok": True, "friend": res["friend"], "to": res["to"], "card": res["card"]}
 
@@ -337,7 +298,8 @@ def _refused(reason: str, to: str, fenced: bool, card: str | None = None) -> dic
 
 
 def guard(st, action: str) -> dict | None:
-    """The one check every mutating `agentj update` entrypoint runs first. None = go on; else the refusal to print."""
+    """The one check every mutating `agentj update` entrypoint runs first. None = go on; {"same_owner": True} = go on, a
+    proven request from the owner's other device; else the refusal to print."""
     from . import fence, update
     from .names import ctl_call
     agent = agent_caller()
@@ -357,7 +319,7 @@ def guard(st, action: str) -> dict | None:
         to = ans.get("to") if isinstance(ans.get("to"), str) and update.parse(ans["to"]) is not None else ""
         return _refused("friend_request", to, fenced, ans.get("card"))
     if ok:
-        return None
+        return {"same_owner": True} if ans.get("same_owner") is True else None
     if not agent and not fenced:
         return None                     # the owner at a terminal without a running host: unchanged
     return _refused("host_unverified", "", fenced)
@@ -365,7 +327,6 @@ def guard(st, action: str) -> dict | None:
 
 async def phone_decision(host, session, obj):
     """Consume the exact live offer on its paired device's signed decision. The generic /update has no card identity."""
-    import secrets
     from . import controls, diskq, humane, phone_update, slash, update, wire
     rid = obj.get("r")
     if not wire.is_rid(rid):
@@ -396,7 +357,7 @@ async def phone_decision(host, session, obj):
                  n=obj.get("n") if why is None else None, ts=obj.get("ts") if why is None else None,
                  extra={"card": offer["id"], "job": job} if offer and job else {})
     if why is None:
-        host.upg_end("started" if job else "cancelled", by=session.device, job=job)
+        host.upg_end("started" if job else "cancelled", by=session.device)
     if job:
         if not await diskq.aflush() or host.stopped() or not host._paired_live(session):
             phone_update.record_outcome(host.st, job, target["version"], "failed")

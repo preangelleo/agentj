@@ -55,9 +55,11 @@ class NotAccepted(RuntimeError):
     exit_code = 3
 
     def __init__(self, category, error):
+        from .refusal_intent import dispatch_note
         self.category = category
         super().__init__(f'未接单 / not_accepted (category={category}): {error}; nothing was queued or started, '
-                         'the background list stays empty; tell the owner why, fix the cause, then dispatch again')
+                         'the background list stays empty; tell the owner why, fix the cause, then dispatch again. '
+                         + dispatch_note(category))
 
 
 class OutcomeUnknown(RuntimeError):

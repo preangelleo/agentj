@@ -270,11 +270,13 @@ export function upgradeComponents(root){
 export const repaintCards=root=>{for(const box of root.querySelectorAll('.reply-component'))cardUI.get(box)?.paint();};
 /** cardSay(words, {title, n, answers}) → sent?; cardState(title, n) → {s: open | saved | sending | sent, rows, answers} or null. */
 export function wireComponents(root,on,draft,say,scope,cardSay=say,cardState=null){
- const occurrences=new Map();
+ const occurrences=new Map();let asks=0;
  for(const box of root.querySelectorAll('.reply-component')){
   const inQuote=box.parentElement?.closest('blockquote');
   const enabled=!!on&&(!inQuote||inQuote===root);
-  ctx.set(box,{on:enabled,draft,say});
+  // the n-th card of the reply that asks something: two devices tapping the same one reach the Agent once (§10.2c)
+  const g=(!inQuote||inQuote===root)&&/^(confirm|choose|form)$/.test(box.dataset.component)?'c'+asks++:null;
+  ctx.set(box,{on:enabled,draft,say:words=>say(words,g)});
   const card=cardUI.get(box);
   if(card){
    const seen=occurrences.get(card.title)||0;occurrences.set(card.title,seen+1);

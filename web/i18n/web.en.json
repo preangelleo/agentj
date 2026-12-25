@@ -2443,6 +2443,7 @@
   "p207set.usage.title": "Usage",
   "p207set.usage.ctx": "Context",
   "p207set.usage.ctxPost": "updating after the compaction",
+  "p207set.usage.ctxNone": "no reading right now",
   "ix": {
     "page": {
       "prev": "Previous page (older)",
@@ -2464,8 +2465,9 @@
       "copy_source": "Copy the whole message (a voice-only message: its transcript)",
       "reply": "Reply to this one (the quote shows above the message box, focus stays in it; Esc cancels); Alt+Shift+A also works while typing",
       "quote_selection": "Select some words to quote them; each further selection adds one more (up to 5, from any replies, also in the full-screen reader)",
-      "web_report": "Hot key: by default share as a web report (puts /web-page-report in the message box, never sends; on an older reply also quotes it); once rebound, runs the command or skill you chose — /clear still asks first",
+      "web_report": "Opens the list of what waits for you; when empty, drafts /pending (never sent) or runs what you chose — /clear still asks first",
       "hot_pick": "Change which command or skill the hot key runs (search, confirm, saved; the icon stays the same)",
+      "pending": "Open the list of what waits for you; tap one to go to it, then the next opens",
       "remote_reader": "Large-screen full-screen reader (two OK presses under 400 ms)"
     },
     "file": {
@@ -2623,8 +2625,9 @@
       "copy_source": "Tap the copy icon just left of expand / collapse at the card's bottom right",
       "reply": "Tap the curved-arrow icon",
       "quote_selection": "Select words in the reply",
-      "web_report": "Tap the round share icon at the bottom left",
-      "hot_pick": "Hold the round share icon at the bottom left",
+      "web_report": "Tap the round stamp icon at the bottom left",
+      "hot_pick": "Hold the round stamp icon at the bottom left",
+      "pending": "Tap the round icon with a number at the bottom left",
       "remote_reader": "Double-press OK on a large-screen remote"
     },
     "file": {
@@ -6709,7 +6712,6 @@
   "p0318.busy.queuedFor": "Queued for {d}",
   "p0320.cwd": "Working directory",
   "p0320.domain": "Warning: Agent J does not recognize {host}. Enter a value only if you know this service.",
-  "p0322.checkChat": "Check this chat connection. Reply “Connected” only. Do not run or retry anything.",
   "mail.testOff": "Connected. Mail is still off. Check the allowlist and turn on mail.",
   "mail.addOff": "Added to the allowlist. Mail is still off.",
   "mail.addEnable": "Add and turn on mail",
@@ -6748,5 +6750,25 @@
     "noReplyN": "No reply in {n} s",
     "otherRun": "Another repair is running",
     "noPasskey": "Fingerprint not accepted"
-  }
+  },
+  "p299.sk.agentj-pending": "Lists what is waiting for your decision, one by one.",
+  "p299.su.agentj-pending": "Send /pending, or ask \"what is waiting for me?\"",
+  "p285.do.pending": "Tap: opens the list while something waits for you; otherwise puts {cmd} in the message box. Send it and I'll explain this button.",
+  "pend.alias": "/pending",
+  "pend.idle": "Waiting for you",
+  "pend.hint": "Nothing is waiting for you. Send /pending and I'll explain this button",
+  "pend.resetDesc": "{cmd} · see what is waiting for you",
+  "pend.btn": "{n} waiting for you: open the list",
+  "pend.title": "Waiting for you ({n})",
+  "pend.drop": "Not needed",
+  "pend.dropAria": "Not needed: {title}",
+  "pend.old": "{n} older than 7 days",
+  "pend.untitled": "This message needs your decision",
+  "pend.allDone": "All done",
+  "pend.gone": "This message has been cleared and can't be opened",
+  "pend.elsewhere": "Already answered on another device",
+  "pend.notSent": "That message was already dealt with, so “{say}” was not sent",
+  "pend.fieldBusy": "The message box is not empty: send or clear it first",
+  "pend.queued": "Offline. Saved, and sent once you're connected",
+  "pend.offline": "Offline. Earlier messages open once you're connected"
 }

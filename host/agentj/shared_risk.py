@@ -96,8 +96,8 @@ class RiskGuard:
 
     def authentic(self, event):
         # An owner's own server (shared._ExternalServer) or a stopped one has no process Agent J started: nothing to
-        # compare with the peer's kernel ancestry, so the path stays unauthenticated (only shared Codex's
-        # browser_login_native reads the mark). Session id, folder and the list still decide every call below.
+        # compare with the peer's kernel ancestry, so the path stays unauthenticated (owner_broker reads
+        # the mark). Session id, folder and the list still decide every call below.
         pid = getattr(getattr(self.adapter, 'proc', None), 'pid', None)
         event['_agentj_path_authenticated'] = type(pid) is int and pid in (event.get('_agentj_chain') or [])
         return True  # keep the existing shared policy decision for every hook
@@ -130,8 +130,6 @@ class RiskGuard:
         tool=event.get('tool_name','?');inp=event.get('tool_input') or {}
         if getattr(a,'kind',None) == 'codex':
             tool=policy_registry.codex_hook_tool(tool)
-            from . import browser_login_native
-            browser_login_native.prehook(a, event, tool, inp)
         # Only exact Codex aliases above enter the action registry. An unknown
         # alias must not be evaluated as a normal dispatch, even by a peer adapter.
         if _codex_alias_collision(tool):
@@ -189,8 +187,7 @@ class NativePathGuard:
         tool, inp = event.get('tool_name', '?'), event.get('tool_input') or {}
         if a.kind == 'codex':
             tool = policy_registry.codex_hook_tool(tool)
-            from . import browser_login_native, feedback_native
-            browser_login_native.prehook(a, event, tool, inp)
+            from . import feedback_native
             feedback_native.codex_prehook(a, event, tool, inp)
         from . import delete_redirect
         delete_redirect.audit(tool, inp, host=a.host, event=event, cwd=event.get('cwd') or a.cfg.get('dir'))

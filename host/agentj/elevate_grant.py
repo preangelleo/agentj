@@ -325,8 +325,17 @@ def _owner_binding(host, *, verified_answer=False):
         # It never substitutes for the live Host turn whose grant is issued.
         token = provenance._PAIRED_REQUEST.set(provenance._UNSET)
         try:
-            if agent is None or not provenance.owner_intent(provenance.turn_source(agent), getattr(agent, 'cur_send', None)):
+            if agent is None:
                 return None
+            if not provenance.owner_intent(provenance.turn_source(agent), getattr(agent, 'cur_send', None)):
+                # The owner on their other device shares the window; a task under its own signed grant keeps that grant.
+                from .owner_grant import owner_grant_source
+                outer = provenance._REQUEST.set(provenance._UNSET)     # refused above unless it is the owner's
+                try:
+                    if owner_grant_source(agent) or not provenance.same_owner_turn(agent):
+                        return None
+                finally:
+                    provenance._REQUEST.reset(outer)
             # Ignore frozen ORIGIN/REQUEST/TASK when resolving the actual Host turn;
             # the creator's stricter contexts were independently refused above.
             origin, task = approval_special._current_context(host)

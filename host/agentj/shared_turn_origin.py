@@ -216,18 +216,17 @@ def delivered(agent, item, text):
         return
     att.consumed = True
     agent.native_source = att.source
+    agent.resumes_outsider, agent.rests_on = False, ()
     agent.phone_seen = True
     agent.input_seen.set()
     if agent.untrusted_state == "pending":
-        agent._mark_untrusted("running", not provenance.unattended_send(att.send))
+        agent._mark_untrusted("running", agent._outsiders(att.send))
     origin = getattr(att.send, "approval_origin", None)
     if provenance.is_owner(att.source) and not agent.untrusted() and _valid(agent, origin):
         agent._owner_approval_origin = (sid, copy.deepcopy(origin))
         prompt = item.get("promptId")
         if att.source == provenance.phone() and isinstance(prompt, str) and prompt:
-            from . import application_ingress
             att.attested_prompt = prompt
-            application_ingress.attest_phone_span(agent.host, att, prompt)
     if getattr(att.send, 'continuation', None):
         from . import continuation
         continuation.link(agent.host)
@@ -358,14 +357,20 @@ def snapshot(agent):
 
 
 def notification_trusted(agent,ids):
+    """The jobs' launch records. This host keeps the exact one in memory; after a restart the board's own file decides
+    (the caller checks board.launched: the turn that started the job was not an outsider's)."""
     if agent.__dict__.get('_owner_cancel_overflow'):return False
     sid=(agent.session or {}).get('sessionId')
     rows=agent.__dict__.get('_native_task_origins',{})
     cancelled=agent.__dict__.get('_owner_cancelled_tasks',set())
-    starts=getattr(getattr(agent.host,'busy',None),'native_starts',{})
+    board=getattr(agent.host,'busy',None)
+    starts=getattr(board,'native_starts',{})
+    before=getattr(board,'launched_before',None)
     for tid in ids:
         key=f'shared-{agent.kind}:{sid}:{tid}'
         row=rows.get(key)
+        if row is None and isinstance(before,frozenset) and key in before:
+            row={'trusted':True,'generation':starts.get(key,{}).get('generation')}
         if (key in cancelled or not row or row.get('trusted') is not True or not row.get('generation')
                 or row['generation']!=starts.get(key,{}).get('generation')):return False
-    return bool(ids)
+    return bool(ids) and native_owner_launch.woken_by(agent,ids) is not None

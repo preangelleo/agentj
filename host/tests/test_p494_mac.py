@@ -227,12 +227,14 @@ class MissingExecutable(unittest.IsolatedAsyncioTestCase):
         from agentj.agent_codex import CodexAgent
         from agentj.agent_opencode import OpenCodeAgent
         for cls,kind in ((CodexAgent,'codex'),(OpenCodeAgent,'opencode')):
-            a=object.__new__(cls);a.host=Mock(lang='zh');a.fail_notice=Mock();a.cfg={'dir':tempfile.gettempdir()}
+            a=object.__new__(cls);a.host=Mock(lang='zh');a.proc=a.client=None;a.fail_notice=Mock();a.cfg={'dir':tempfile.gettempdir()}
             target='agentj.agent._bin' if kind=='codex' else 'agentj.agent_opencode._bin'
             with patch(target,return_value=None):
                 self.assertFalse(await a._spawn())
             self.assertTrue(a.failed_start)
             text=a.fail_notice.call_args.args[0]
-            for required in ('AJ_START_'+kind.upper()+'_LAUNCH','PATH','HOME','agentj doctor --offline','原因分类：unknown'):
+            # vr-oc-fence-prepare-1225: OpenCode names the reason and one line instead of "unknown"
+            for required in ('AJ_START_'+kind.upper()+'_LAUNCH',*(('PATH','HOME','agentj doctor --offline','原因分类：unknown') if kind=='codex'
+                             else ('没找到 OpenCode','agentj service install'))):
                 self.assertIn(required,text)
             self.assertNotIn('agentj provider bailian',text)  # missing executable does not diagnose a provider/key fault

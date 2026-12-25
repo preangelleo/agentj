@@ -55,8 +55,9 @@ class Errors(Base, unittest.IsolatedAsyncioTestCase):
         self.phone = self.session(1)
         self.other = self.session(2)
         self.binding = bl.RequestPhone.from_session(self.host, self.phone)
-        self.host.agent = SimpleNamespace(cur_send=SimpleNamespace(turn=7, phone_binding=self.binding))
-        self.proof = (self.host.agent, {"session": "3", "message_id": 7})
+        self.host.agent = SimpleNamespace(cur_send=SimpleNamespace(turn=7, device=self.phone.device, phone_binding=self.binding))
+        self.proof = {"kind": "agent", "agent": self.host.agent, "send": self.host.agent.cur_send, "typed": None,
+                      "origin": {"session": "3", "message_id": 7}}
         bs.add(self.st, bl.CHANNELS)
 
     def session(self, n):
@@ -77,7 +78,7 @@ class Errors(Base, unittest.IsolatedAsyncioTestCase):
     async def test_first_failure_only_to_verified_origin_and_enum_only(self):
         self.host.send_app = AsyncMock()
         injected = {"site": bl.CHANNELS, "device": self.other.device, "reason": "untrusted"}
-        with patch.object(approval_material, "verified_phone_chat", return_value=self.proof) as verify, \
+        with patch.object(approval_material, "scope", return_value=self.proof) as verify, \
                 patch.object(self.host, "stopped", return_value=False), \
                 patch.object(browser, "settings", return_value={"enabled": True}), \
                 patch.object(browser, "runtime", return_value=None):
@@ -101,7 +102,7 @@ class Errors(Base, unittest.IsolatedAsyncioTestCase):
         async def fail(*args, **kwargs):
             self.st.add_device(self.phone.pub, "replacement", b'r' * 32)
             return {"result": "failed", "reason": "page_not_ready"}
-        with patch.object(approval_material, "verified_phone_chat", return_value=self.proof), \
+        with patch.object(approval_material, "scope", return_value=self.proof), \
                 patch.object(self.cards, "request", side_effect=fail):
             await self.cards.request_from_agent({"site": bl.CHANNELS}, 41)
         self.host.send_app.assert_not_awaited()
@@ -244,7 +245,7 @@ class Errors(Base, unittest.IsolatedAsyncioTestCase):
         c = self.fixture_card()
         fresh = self.session(self.phone.cid)
         self.assertEqual((fresh.device, fresh.sign_pub), (self.phone.device, self.phone.sign_pub))
-        with patch.object(approval_material, "verified_phone_chat", return_value=self.proof), \
+        with patch.object(approval_material, "scope", return_value=self.proof), \
                 patch.object(self.cards, "request", new=AsyncMock(return_value={"result": "failed"})), \
                 patch.object(self.host, "send_app", new_callable=AsyncMock) as send:
             await self.cards.request_from_agent({"site": bl.CHANNELS}, 41)
@@ -285,7 +286,7 @@ class Errors(Base, unittest.IsolatedAsyncioTestCase):
         async def fail(*args, **kwargs):
             started.set()
             return {"result": "failed"}
-        with patch.object(approval_material, "verified_phone_chat", return_value=self.proof), \
+        with patch.object(approval_material, "scope", return_value=self.proof), \
                 patch.object(self.cards, "request", side_effect=fail):
             async with self.host.send_lock:
                 task = asyncio.create_task(self.cards.request_from_agent({"site": bl.CHANNELS}, 41))

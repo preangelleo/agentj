@@ -20,7 +20,6 @@ from .approval_context import CONTEXT
 REVIEW_CONTEXT = 'agentjarvis/approval-review/v2'
 ORIGIN = contextvars.ContextVar('approval_message_origin', default=None)
 NOT_FOUND = '找不到是谁发起的'      # placeholder source text: no origin record at all
-UNPROVEN = '无法核证这条外部材料是谁发起的'      # placeholder source text: the origin record was replaced (approval_material)
 
 
 def canonical(value):
@@ -234,24 +233,11 @@ def remember(host, turn, source, *, withdraw=True, forwarded=None):
                     and turn['id'] == forwarded.turn and src.get('via') == 'same-owner'
                     and src.get('friend') == forwarded.fid and src.get('mid') == forwarded.data.get('mid')
                     and provenance.verified_owner_turn(host.agent, same_owner_only=True))
-    # External material remains suspicious even when carried by an owner-authenticated channel.
-    suspicious = not verified
     entry = {'host_received_monotonic': str(time.monotonic()), 'message_id': turn['id'], 'root_message_id': turn['id'], 'session': str(host.hist.epoch),
              'channel': kind, 'time': turn['ts'], 'sender': safe_text(src.get('name') or '你', 80),
-             'text': safe_text(src.get('text'), 1200), 'verified': verified, 'suspicious': suspicious,
+             'text': safe_text(src.get('text'), 1200), 'verified': verified, 'suspicious': not verified,
              'history_outside_window': False, 'initiator': '主 Agent J', 'task_record': f'message:{host.hist.epoch}:{turn["id"]}',
-             'chain': []}
-    quote = src.get('quote') or {}
-    trigger = host.hist.get(quote.get('id')) if isinstance(quote, dict) and type(quote.get('id')) is int else None
-    if trigger and (trigger.get('src') or {}).get('k') in ('email', 'wechat', 'telegram', 'friend_report', 'support'):
-        material = trigger['src']
-        entry['root'] = {'message_id': turn['id'], 'session': str(host.hist.epoch), 'channel': kind,
-                         'text': entry['text'], 'verified': verified}
-        entry.update(message_id=trigger['id'], channel=material['k'], sender=safe_text(material.get('name') or material['k'], 80),
-                     text=safe_text(material.get('text'), 1200), time=trigger['ts'], suspicious=True)
-        entry['trigger_message_id'] = trigger['id']
-    else:
-        entry['trigger_message_id'] = turn['id']
+             'trigger_message_id': turn['id'], 'chain': []}
     from .owner_channels import received
     received(host, turn['id'], source)
     refs = host.__dict__.setdefault('_approval_origins', {})
@@ -288,10 +274,6 @@ def bind(host, ask, origin=None, typed=None):
     else:
         details = shown(ask.summary, 24000)
     source = copy.deepcopy(origin if origin is not None else snapshot(host))
-    from . import approval_material
-    material_source = approval_material.snapshot(host, source)
-    if material_source is not None:
-        source = material_source
     if source:
         # Presentation from an earlier envelope is never proof for a new bind.
         source.pop('verified_same_owner', None)
@@ -301,7 +283,7 @@ def bind(host, ask, origin=None, typed=None):
                   'time': None, 'sender': '', 'text': NOT_FOUND, 'verified': False, 'suspicious': True,
                   'history_outside_window': False, 'initiator': '主 Agent J', 'task_record': '', 'chain': []}
     else:
-        source['history_outside_window'] = (type(source.get('message_id')) is int and source.get('channel') != 'unknown' and not source.get('material_unknown') and (source['session'] != str(host.hist.epoch) or source['message_id'] not in set(list(host.hist.turns)[-500:])))
+        source['history_outside_window'] = (type(source.get('message_id')) is int and source.get('channel') != 'unknown' and (source['session'] != str(host.hist.epoch) or source['message_id'] not in set(list(host.hist.turns)[-500:])))
         if source['history_outside_window']:
             source['text'] = ''
     if isinstance(typed, dict) and typed.get('type'):
@@ -336,6 +318,11 @@ def bind(host, ask, origin=None, typed=None):
     ask.review_revision = getattr(ask, 'review_revision', 0) + 1
     ask.review_state = 'pending'
     ask.review_origin = source
+    if not hasattr(ask, 'lineage'):
+        # Only a request of the main turn itself: a background job's card can open while an unrelated turn runs.
+        from . import host_turns, owner_lineage
+        main = isinstance(typed, dict) and typed.get('type') not in (None, 'unknown', 'busy_dispatch', 'avatar', 'scheduled_task')
+        ask.lineage = owner_lineage.current(host) if main and host_turns._main_send(host) is not None else None
     operation = {'channel':host.channel, 'session':source.get('session'),
                  'root':source.get('root_message_id'), 'tool':ask.tool, 'input':ask.input_sha}
     if getattr(ask, 'list_model', False):
@@ -362,7 +349,7 @@ def bind(host, ask, origin=None, typed=None):
     # A live forwarded Plaza task can identify its device without claiming a local owner message.
     # Only the signed display gets this marker. Review events and recovered origin records do not.
     if (getattr(ask, 'list_model', False) and ask.tool == 'agentj plaza'
-            and raw_record is None and material_source is None and isinstance(typed, dict)
+            and raw_record is None and isinstance(typed, dict)
             and typed.get('type') == 'same_owner' and typed.get('trust') == 'external'):
         from .approval_offlist import _same_owner_live
         if _same_owner_live(typed):
@@ -626,7 +613,7 @@ def retry_events(host):
             continue
         from . import compose, provenance
         send = compose.Send('approval-review', item['event_id'], item['turn'], text=item['text'], by='approval-review')
-        send.source = provenance.system()
+        send.source = provenance.system()      # no owner_lineage: this turn explains a card, it does not run the operation
         send.approval_origin = item.get('origin')
         send.approval_review = {'id': item['request_id'], 'event_id': item['event_id'], 'op': item['op']}
         try:

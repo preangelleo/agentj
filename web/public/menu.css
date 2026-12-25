@@ -285,6 +285,16 @@ body:is([data-view="mem"],[data-view="act"],[data-view="tasks"],[data-view="mode
 .hotask button.yes{background:var(--ui-action-bg);border-color:var(--ui-action-bg);color:var(--ui-action-fg)}
 .hotask button:disabled{opacity:.45;cursor:default}
 @media (prefers-reduced-motion:reduce){.hotask{animation:none}}
+/* vr-cloud-pending-cards-1224 · 待审批: the same sheet; a row opens its message, the pill at its end takes it off the list. */
+.pendsheet .menulist{list-style:none;margin:0;padding:0 0 var(--sp-2)}
+.pendsheet .pendrow{display:flex;align-items:center;gap:var(--sp-2);padding-right:var(--ui-space-content);border-top:1px solid var(--menu-line)}
+.pendsheet .pendrow:first-child{border-top:0}
+.pendsheet .menulist .pendgo{flex:1;min-width:0;min-height:60px;display:block;text-align:left;border:0;background:none;padding:var(--ui-space-line) 0 var(--ui-space-line) var(--ui-space-content);color:var(--menu-text);font:inherit;cursor:pointer}
+.pendsheet .pendgo>b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font:600 var(--ui-fs-body)/1.4 var(--font-body)}
+.pendsheet .pendgo>span{display:block;margin-top:2px;color:var(--menu-muted)}
+.pendsheet .menulist .penddrop{flex:none;width:auto;min-height:44px;padding:0 14px;border:0;border-radius:var(--ui-radius-pill);background:var(--menu-chip);color:var(--menu-text);font:500 var(--ui-fs-small)/1 var(--font-body);cursor:pointer}
+.pendsheet .menulist .pendold,.pendsheet .pendmore{display:flex;align-items:center;width:100%;min-height:48px;padding:0 var(--ui-space-content);border:0;border-top:1px solid var(--menu-line);background:none;color:var(--menu-muted);font:500 var(--ui-fs-small)/1.4 var(--font-body);text-align:left;cursor:pointer}
+.pendsheet .pendmore{color:var(--menu-text)}
 .menubody{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;
   padding:var(--menu-gap) max(var(--menu-pad), calc((100% - var(--menu-max)) / 2)) var(--page-end)}   /* P398 #157 (app.css) */
 .menubody::-webkit-scrollbar{display:none}

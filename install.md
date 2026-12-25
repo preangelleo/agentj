@@ -1,15 +1,15 @@
 ---
 document: agentj-install
-version: 0.28.141
-released: 2026-12-24
+version: 0.28.142
+released: 2026-12-26
 status: beta (anyone can sign up; not advertised yet, pages are not indexed)
 host_package: agentj (the `agentj` command)
-host_version: 0.33.4
-source_tag: v0.33.4
-host_wheel: agentj-0.33.4-py3-none-any.whl
-host_wheel_sha256: f0a1d152424ccb0b69de390ee4dd9c190b4ff2fa8852c9ee1fe99e075dc552dd
-host_sdist: agentj-0.33.4.tar.gz
-host_sdist_sha256: bd6a3e299c05d760cf0af123feff2881436a8259db0218b25df53599211ae0df
+host_version: 0.33.5
+source_tag: v0.33.5
+host_wheel: agentj-0.33.5-py3-none-any.whl
+host_wheel_sha256: 26f6ea2fc6be5d20a3ec5767a882c74e4958083575dcf57a3bf540a22a8016fa
+host_sdist: agentj-0.33.5.tar.gz
+host_sdist_sha256: 867ebfb6b5e050bb563826c593631e98ce95dfd6b951d1949e0d03645222174c
 canonical_url: https://agentj.app/install.md
 sha256_url: https://agentj.app/install.md.sha256
 docs_index: https://agentj.app/llms.txt (also https://agentj.app/docs/index.json; every page as raw Markdown at https://agentj.app/docs/<slug>/en.md and /zh.md)
@@ -829,7 +829,7 @@ DeepSeek says a preview may break; Agent J was measured on 0.2.0-rc.2.
 carry over). So start every command line from here on with `export PATH="$HOME/.local/bin:$PATH";` — or call
 `~/.local/bin/agentj` by its full path. This document writes `agentj` for short.
 
-The program is pinned to one release: the tag `v0.33.4` (front matter `source_tag`). The tag never moves, and its
+The program is pinned to one release: the tag `v0.33.5` (front matter `source_tag`). The tag never moves, and its
 `host/` folder is byte for byte the same code as the two files on our site whose SHA-256 is in this document's front matter.
 ```bash
 cd ~/.agentj-install
@@ -871,13 +871,13 @@ uv tool install "./$W"          # the wheel; its dependencies come from PyPI or 
 `https://agentj.app/dl/latest.txt` and `https://agentj.app/dl/latest-sdist.txt` name the same two files. `agentj --version` is the program's own version (`0.26.9`); it is
 numbered separately from this document (`0.27.7`).
 
-Alternative from the matching published source tag: `uv tool install "git+https://github.com/preangelleo/agentj@v0.33.4#subdirectory=host"`.
+Alternative from the matching published source tag: `uv tool install "git+https://github.com/preangelleo/agentj@v0.33.5#subdirectory=host"`.
 
-Alternative without uv: `pipx install "git+https://github.com/preangelleo/agentj@v0.33.4#subdirectory=host"` (needs Python 3.11+).
+Alternative without uv: `pipx install "git+https://github.com/preangelleo/agentj@v0.33.5#subdirectory=host"` (needs Python 3.11+).
 
 **What each route checks.** The wheel and the source archive above are checked against the SHA-256 in this document. Each
 also has a minisign signature beside it (`<file>.minisig`, key `B79F925B0585F9D4` — front matter `signature`), which
-`agentj update apply` and the nightly automatic upgrade verify before they install (Section U). The two `git+https://…@v0.33.4`
+`agentj update apply` and the nightly automatic upgrade verify before they install (Section U). The two `git+https://…@v0.33.5`
 routes check **neither**: Git trusts GitHub's HTTPS and the tag name, and nothing compares that code with this document.
 Use them only when the checked files cannot be downloaded, and say so in the final feedback.
 `agentj doctor` lists what is ready and what is not (prerequisites, the fence, connectivity, which agents are usable).
@@ -1185,7 +1185,7 @@ agentj agent | grep -F "<model you set>"    # self-check by script (OpenCode / a
   changed. **During the install do not ask about sessions and do not set up the shared session** — no session question,
   no phone-ingress or hook setup: a mistake there could block the session your human works in, and they may not be able
   to fix it in a terminal. Attaching the phone to the session your human already has open is an advanced option
-  (Section A); you mention it once at the handover (Step 13) and set it up only when they ask.
+  (Section A): never suggest it; set it up only when they ask for it by name.
 - An install **upgraded** from an older version that already ran the shared session keeps it (the upgrade writes
   `agent.session_mode: "shared"` into the settings file; it is never switched silently). `agentj agent` shows which one
   is in effect.
@@ -1682,10 +1682,9 @@ checked it — in plain words, without commands:
   0.15.2+), 「用 Face ID 连回Agent J 主机」 on that screen reconnects without a new pairing; otherwise pair once more from there.
 - An Android phone without Google services (Step 11) → lock-screen alerts may not arrive on this phone.
 
-**Always end with one sentence about the advanced option** (in your human's language, no setup now), for example:
-「高级：以后想让手机直接接入你在Agent J 主机终端里正在用的那个会话，可以在手机「设置」→「会话模式」里改，随时能改回来。」 /
-"Advanced: if you later want the phone to join the session you already use in a terminal on the Agent J host, change it in
-the phone's Settings → Session mode; you can switch back any time." (Section A.)
+**Do not suggest the shared session here.** When your human later tells you 「接管 / 接手 Agent J」 or "take over Agent J",
+they mean: work with what is installed. Leave `agent.session_mode` at `independent`. Only 「共享会话」 / "shared session",
+named by them, is a request for Section A.
 
 **Before your human leaves the Agent J host (host 0.18.0+).** Once both remotes are paired, the main Agent offers once to
 prepare everything remote work will need while your human is still at the Agent J host. If you are still with them, you may
@@ -1769,8 +1768,8 @@ Answer in your human's words, from what you read — never from guesses. Anythin
 
 ## A. Advanced, optional: share the session your human already uses — stage `6-host`
 
-Only when your human asks for it (or picks 「共享Agent J 主机会话」 / "Share the Agent J host session" in the phone's Settings). Never
-during the install.
+Only when your human asks for it by name (or picks 「共享Agent J 主机会话」 / "Share the Agent J host session" in the phone's Settings).
+「接管 / 接手 Agent J」 or "take over" is not such a request. Never during the install.
 
 **What it is.** In the default **independent** session Agent J starts its own Claude Code / Codex / OpenCode session
 with the host’s current isolation setting. In the **shared** session the phone instead joins the session your human has open in a terminal (or
@@ -1800,6 +1799,9 @@ none = the first phone message starts one.
 agentj config set agent.session_mode independent      # (or: agentj agent <agent> --independent)
 agentj service restart
 ```
+The independent session does not start in the home folder. If the work folder is `~`, first run
+`mkdir -p ~/coding && agentj config set agent.working_root ~/coding`. The OpenCode port and session ID may stay set; only the
+shared session reads them.
 The Claude Code ingress and status-line changes stay as they are unless your human also wants them reverted:
 `agentj config claude-inbound off`, `agentj config claude-statusline off` (restores the original status line exactly).
 An independent Claude session needs a Claude login the background service can use: if the switch refuses with
@@ -1917,7 +1919,7 @@ agentj doctor
 The matching published tag is another source, after verifying the tag object against the upgrade email (no signature or
 hash check on this route — Step 4):
 ```bash
-uv tool install --force "git+https://github.com/preangelleo/agentj@v0.33.4#subdirectory=host"
+uv tool install --force "git+https://github.com/preangelleo/agentj@v0.33.5#subdirectory=host"
 ```
 **0.14 independent session** (`agent.session_mode=independent`): 0.14's fence keeps Agent J's own program read-only and
 hides the service manager, so the Agent on the phone cannot reinstall or restart from inside it (measured: the install
@@ -2417,7 +2419,7 @@ or logs out Claude Code / Codex / OpenCode (nor removes a model key), and never 
 When you enter or switch to a shared Claude Code, Codex or OpenCode session, the phone shows a one-time notice that fades after 3.5 seconds. Refreshing or reconnecting to the same session does not repeat it. Read-only conflicts, failed sends and requests that need your action remain visible.
 
 进入或切换到共享的 Claude Code、Codex 或 OpenCode 会话时，手机会提示一次，3.5 秒后自动淡出。同一会话刷新或重连不重复提示；会话被占用、发送失败或需要你处理的提示会继续保留。
-The default `agent.session_mode=shared` follows the native harness permissions.
+The advanced `agent.session_mode=shared` (not the default, Section A) follows the native harness permissions.
 Agent J adds no permission decision of its own (0.15, F14); the extra high-risk
 warnings (`agent.high_risk_warnings`, spending, public deletion, external
 send/publish, credential access) are optional and off by default. Credential values
@@ -2515,14 +2517,15 @@ require `agent.shared_session_id`; `agentj agent claude` lists them and lets the
 workspace trust remains a native owner choice, and `claude --resume` can continue its
 saved ID. Existing terminal interruption requires an exact Herdr route; an owned
 ordinary session uses one Esc. Permission dialogs are never answered with Esc.
-OpenCode attaches using an exact session ID and `agent.shared_opencode_port` when
-an owner server is already running; otherwise it starts an owned ordinary session.
+OpenCode attaches to an owner server only when the owner set its session ID and `agent.shared_opencode_port`;
+otherwise it starts an owned ordinary session. A changed port, password, session or folder ends the attachment:
+the phone names the cause and one line back to the independent session, and `agentj doctor` shows ✗.
 Codex resumes an exact/stored thread and alternates owner/phone turns; it does not
 claim simultaneous TUI attachment. Unknown custom permission profiles fail closed.
 Shared mode deliberately uses the native owner's local OS authority outside the
 independent fence. Never disable native permissions to suppress approvals.
 
-Upgrading 0.12 adds the shared default without deleting state or requiring re-pairing.
+Upgrading 0.12 needs no re-pairing and deletes no state.
 Install only the published tag and files named in the front matter; never a local
 candidate as a workaround.
 
@@ -2545,7 +2548,7 @@ A proxy that needs a username and password is not written into the settings. Ask
 
 OpenCode needs a provider connection and a matching `provider/model`. An existing v1 `auth.json` or v2 `opencode.db` does not prove a working key. The v1 runtime diagnostic uses `GET /provider` and its `connected` list; this records configured connections, not a live balance or key test. After you replace a key with `opencode auth login`, Agent J restarts the OpenCode it started before your next message and keeps the conversation; you can also ask the Agent to run `agentj agent restart`. If Agent J is attached to your own desktop OpenCode server, restart that server yourself. Phone failure lines and `agentj doctor` name the kind of failure: sign-in or key (401), region (403/451), access (403), balance or quota, rate limit, model name, network.
 
-Both OpenCode v1 and v2 work: the v2 official script and `npm i -g @opencode/cli@2` install the newest 2.x (what Agent J recommends), and Agent J detects the version when it starts OpenCode, in the default settings (shared session) and in the independent mode alike. v2 can store several keys for one provider (for example "DeepSeek 2"), but only the selected one is used; after adding a new key, run `opencode auth switch <provider>` to select it. If OpenCode has no key at all for the selected provider (for example, the key is only exported in your terminal, which the background service cannot see), the phone says so and names the provider; use the provider-specific secret card offered on the phone, then send again. For an env-backed custom provider, the host reloads its service environment before starting its owned OpenCode child; `opencode auth login` is not the recovery path for that environment variable. An OpenCode server you started yourself (`agent.shared_opencode_port` and `agent.shared_session_id` set) can be attached on v1 and v2: the phone sends text and answers approvals, and what you type at the Agent J host (and the replies) shows up on the phone; configured OpenCode models can be selected from the phone’s Models & Key menu; unsupported native slash commands stay on the Agent J host. On a v2 server of your own, high-risk warnings are unavailable — to use them, remove the port setting so Agent J starts OpenCode itself. If your server has a password, Agent J never reads another program's environment: the phone shows an `agentj secret request --name OPENCODE_SERVER_PASSWORD --purpose "Your OpenCode server password" --dest "env:<Agent J service env file>#OPENCODE_SERVER_PASSWORD"` line — run it on the Agent J host, paste the password on the phone's secret card, then `agentj service restart`. HTTP 403 can mean region or account/model access restrictions, not necessarily an invalid key.
+Both OpenCode v1 and v2 work: the v2 official script and `npm i -g @opencode/cli@2` install the newest 2.x (what Agent J recommends), and Agent J detects the version when it starts OpenCode, in the independent (default) and the shared mode alike. v2 can store several keys for one provider (for example "DeepSeek 2"), but only the selected one is used; after adding a new key, run `opencode auth switch <provider>` to select it. If OpenCode has no key at all for the selected provider (for example, the key is only exported in your terminal, which the background service cannot see), the phone says so and names the provider; use the provider-specific secret card offered on the phone, then send again. For an env-backed custom provider, the host reloads its service environment before starting its owned OpenCode child; `opencode auth login` is not the recovery path for that environment variable. An OpenCode server you started yourself (`agent.shared_opencode_port` and `agent.shared_session_id` set) can be attached on v1 and v2: the phone sends text and answers approvals, and what you type at the Agent J host (and the replies) shows up on the phone; configured OpenCode models can be selected from the phone’s Models & Key menu; unsupported native slash commands stay on the Agent J host. On a v2 server of your own, high-risk warnings are unavailable — to use them, remove the port setting so Agent J starts OpenCode itself. If your server has a password, Agent J never reads another program's environment: the phone shows an `agentj secret request --name OPENCODE_SERVER_PASSWORD --purpose "Your OpenCode server password" --dest "env:<Agent J service env file>#OPENCODE_SERVER_PASSWORD"` line — run it on the Agent J host, paste the password on the phone's secret card, then `agentj service restart`. HTTP 403 can mean region or account/model access restrictions, not necessarily an invalid key.
 
 If a third-party provider gave you a base_url and a key (OpenAI-compatible or Anthropic-compatible), run `agentj provider add <name> --base-url <url> --model <model>`: it declares the provider in OpenCode's config, which references the key by variable name only (`{env:<NAME>_API_KEY}`); then run the `agentj secret request` line it prints so the owner pastes the key on the phone's secret card (you never see it), switch with `agentj agent opencode --dir <dir> --model <name>/<model>` and `agentj service restart`.
 

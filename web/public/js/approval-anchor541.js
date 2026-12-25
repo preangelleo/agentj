@@ -8,6 +8,8 @@ export function setApprovalAnchor(key,value){
  paint();
 }
 export function refreshApprovalAnchor(){paint();}
+/** A fingerprint / key card that was put away: {count, open}, or null. It never joins the 待审批 list, only its sheet's foot. */
+export const specialAnchor=()=>{const e=entries.get('special');return e?.collapsed?{count:e.count,open:()=>e.open?.()}:null;};
 function paint(){
  const original=document.getElementById('webReportBtn');if(!original)return;
  if(!anchor){anchor=original.cloneNode(false);anchor.id='pending541';anchor.setAttribute('data-aj-owner','aj-reply-action');anchor.removeAttribute('aria-haspopup');const svg=document.createElementNS(SVG,'svg');svg.setAttribute('viewBox','0 0 36 36');svg.setAttribute('aria-hidden','true');for(const [cls,r]of [['disc',18],['halo541',5],['heart541',4]]){const circle=document.createElementNS(svg.namespaceURI,'circle');circle.setAttribute('class',cls);for(const [key,v]of [['cx',18],['cy',18],['r',r]])circle.setAttribute(key,String(v));svg.append(circle);}const badge=document.createElement('span');badge.className='count541';anchor.append(svg,badge);original.after(anchor);}

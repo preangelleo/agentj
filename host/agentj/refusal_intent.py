@@ -61,14 +61,39 @@ def _owner_texts():
         return frozenset(('用户在手机上拒绝了这个操作。', 'The owner declined this on the phone.'))
 
 
+# Who refused decides what the Agent can do next (vr-cloud-sameowner-turns-1224): the harness, Agent J, or the owner.
+HARNESS_NEXT = ('Next step: do it another way inside that sandbox, or tell the owner which setting blocks it. Only the owner '
+                'changes that setting: `agentj codex-sandbox status` on this computer shows it.')
+AGENTJ_NEXT = ('Next step: continue with what does not need this step, and tell the owner what is left; it runs when the owner '
+               'asks for it from their remote, the local terminal or their other linked device. Do not retry it in this turn.')
+OWNER_NEXT = 'Next step: do not retry it or look for a way around; ask the owner what they want instead.'
+
+
+def dispatch_note(category):
+    """After a refused background dispatch: Agent J decided, and the one thing that changes the answer."""
+    if category == 'host_unreachable':
+        return 'Nobody refused it: the Agent J host did not answer. Next step: check `agentj service status`, then dispatch once more.'
+    text = 'Refused by Agent J, not by the owner and not by the harness. Next step: '
+    if category in ('source_unverified', 'caller_unverified', 'caller_not_live'):
+        return text + ('run the same command directly in the current session, in a turn from the owner, their other linked device '
+                       'or a notice about work they started; if this already was one, do the work in this turn instead.')
+    if category == 'stopped':
+        return text + 'wait until the owner lifts the emergency stop.'
+    return text + 'correct what the message names, then dispatch once more.'
+
+
 def model_note(result, why, cls=None):
     """The model-facing line for a declined native request. `result` is the host decision dict (its `reason`, if any)."""
     why = why.strip() if isinstance(why, str) else ''
     msg = result.get('message') if isinstance(result, dict) else None
     if cls is None and (owner_denied(result) or reason(result) == 'owner_denied_before'
                         or (isinstance(msg, str) and msg.strip() in _owner_texts())):
-        return 'Agent J approval result: refused by the owner on a paired device. ' + why
+        return ' '.join(('Agent J approval result: refused by the owner on a paired device.', why, OWNER_NEXT))
     cls = cls or reason(result)
+    if cls == 'outside_codex_sandbox':
+        return ' '.join(('Harness result: NOT refused by the owner (ignore the native "rejected by user" wording) and not by an '
+                         'Agent J rule; the step is outside the Codex sandbox or approval setting this session runs with.',
+                         why, HARNESS_NEXT))
     if cls in ('dismissed', 'verification_failed', 'timeout', 'unresolved_execution'):
         detached = cls == 'unresolved_execution' and msg == ' / '.join(DETACHED_BASH)
         return ('Agent J approval result (use this in place of the native decline label): '
@@ -82,4 +107,6 @@ def model_note(result, why, cls=None):
         # ls -t, a path outside the working folder, a pipe or redirect): say so instead of claiming the command writes.
         text += (' Note: this class covers every request outside the closed read list for this source (for example find, '
                  'grep, journalctl, a pipe or redirect, or a path outside the working folder), not only commands that write.')
-    return text
+    if cls == 'arguments_too_large':
+        return text + ' Next step: send shorter arguments, for example a file path instead of its content.'
+    return text + ' ' + AGENTJ_NEXT

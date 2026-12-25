@@ -91,7 +91,7 @@ def keep(agent, item) -> bool:
     from . import provenance
     if (item.device in PASS or getattr(item, "compact_resume", False)
             or item.device == "longtask" and getattr(item, "approval_origin", None) is not None
-            or provenance.owner_intent(getattr(item, "source", None), item)):
+            or provenance.owner_intent(getattr(item, "source", None), item) or provenance.same_owner_send(host, item)):
         return False
     vars(agent).setdefault("held", []).append((time.time(), item))
     host.st.log("hold_queued", kind=str(item.device)[:40])

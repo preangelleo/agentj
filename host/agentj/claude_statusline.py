@@ -347,14 +347,15 @@ def measured(blob):
     if not isinstance(sid, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', sid): return None
     model, effort = obj(blob, 'model'), obj(blob, 'effort')
     ctx, limits = obj(blob, 'context_window'), obj(blob, 'rate_limits')
-    p = pct(ctx.get('used_percentage'))
+    from . import context_snapshot
+    p = ctx.get('used_percentage')
+    if context_snapshot.display_percent({'pct': p}) is not None: p = round(p, 1)
     usage = obj(ctx, 'current_usage')
     vals = [usage.get(k) for k in ('input_tokens', 'output_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens')]
     context = {'pct': p} if p is not None else {}
     if all(number(v) for v in vals): context['used'] = sum(vals)
     if number(ctx.get('context_window_size')) and ctx['context_window_size'] > 0: context['max'] = ctx['context_window_size']
-    from . import context_snapshot
-    if context_snapshot.display_percent(context) is None and context_snapshot.percent(context) is None:
+    if context_snapshot.percent(context) is None:      # includes a percentage that is not a number from 0 to 100
         context = None
     def quota(key):
         q = obj(limits, key); p = pct(q.get('used_percentage'))

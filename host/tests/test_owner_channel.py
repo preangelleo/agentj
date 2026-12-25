@@ -274,7 +274,6 @@ class TaskHosts(TransferHosts):
         agent = self.B.h.agent
         agent.cur_send, send.state = send, 'delivering'
         self.B.h.agent_turn_start(send.text, send)
-        self.began = process_evidence.now()
         return send
 
     async def told(self):
@@ -290,10 +289,6 @@ class TaskHosts(TransferHosts):
 
     async def run_command(self, **params):
         """The CLI request from a process B's Agent starts now, through the real ingress."""
-        # Not a wait for a result: the process must be born clearly after the turn, on the clock its start time is read from
-        # (SPAN_MARGIN plus the clock-tick resolution of process start times).
-        while process_evidence.now() < self.began + application_ingress.SPAN_MARGIN + .1:
-            await asyncio.sleep(.01)
         self.anchor.stdin.write('go\n')
         self.anchor.stdin.flush()
         pid = int(await asyncio.to_thread(self.anchor.stdout.readline))
@@ -332,22 +327,37 @@ class DelegatedTransfers(TaskHosts):
         self.assertTrue(result['ok'], result)
         self.assertEqual((self.A.work / result['path']).read_bytes(), self.file.read_bytes())
 
-    async def test_same_owner_task_gives_no_ssh_key_even_with_both_consents(self):
+    async def test_same_owner_task_gives_an_ssh_key_once_both_devices_consented(self):
+        # Owner decision 2026-12-24: a message from the owner's other device is the owner's own; the consents are unchanged.
         await self.activate()
         await self.toggle(self.A)
         await self.toggle(self.B)
         await self.told()
         result = await self.run_command(public=self.pub, user='tester')
         self.assertEqual(self.kind, 'task_local')
-        self.assertEqual(result, {'ok': False, 'why': 'source_refused'})
-        self.assertFalse(self.B.svc.net.of('own_begin'))
-        self.assertFalse(self.auth.exists())
-        # Same turn, same process family: the file is still allowed, so the refusal above is about the key.
+        self.assertTrue(result['ok'], result)
+        self.assertEqual(result['fingerprint'], owner_ssh.fingerprint(self.pub))
+        self.assertIn(self.B.id, self.auth.read_text())
         self.assertTrue((await self.run_command())['ok'])
 
-    async def test_same_owner_request_for_an_ssh_key_is_refused_before_consent_is_looked_at(self):
+    async def test_same_owner_request_for_an_ssh_key_still_needs_both_consents(self):
         await self.activate()
         await self.told()
+        for side in (None, self.B):       # none, then only one of the two
+            if side is not None:
+                await self.toggle(side)
+            result = await self.run_command(public=self.pub)
+            self.assertEqual((result['ok'], result['why']), (False, 'ssh_consent_required'))
+        self.assertFalse(self.B.svc.net.of('own_begin'))
+        self.assertFalse(self.auth.exists())
+
+    async def test_ssh_key_after_the_relationship_is_removed(self):
+        await self.activate()
+        await self.toggle(self.A)
+        await self.toggle(self.B)
+        await self.told()
+        self.B.svc.same_owner.consent(self.A.id, False)
+        await self.pump()
         self.assertEqual(await self.run_command(public=self.pub), {'ok': False, 'why': 'source_refused'})
         self.assertFalse(self.B.svc.net.of('own_begin'))
         self.assertFalse(self.auth.exists())

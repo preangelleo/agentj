@@ -670,19 +670,26 @@ def current_digest(host, kind: str, tid: str) -> str | None:
         return None
 
 
+HOP_MARGIN = 0.05      # s: process start times are in clock ticks
+
+
+def turn_start(host, send) -> None:
+    """When the running turn began, in the clock of process start times: hook_caller reads nothing else."""
+    from .core.process_evidence import now
+    host.__dict__['_hook_turn'] = (send, now())
+
+
 def hook_caller(host, peer) -> bool:
     """The peer is a process of THIS hook turn: it descends from the live Agent session process and every hop below it
-    was born inside the currently open non-owner span (application_ingress.note_turn opens it for a hook Send). An
-    older background job — the owner's or another turn's — cannot borrow a hook's grant."""
-    from .application_ingress import SPAN_MARGIN
+    was born after this turn began. An older background job — the owner's or another turn's — cannot borrow a hook's grant."""
     from .core import process_evidence as pe
     agent = getattr(host, 'agent', None)
     if agent is None or type(peer) is not int or peer <= 1:
         return False
-    spans = host.__dict__.get('_nonowner_spans') or []
-    if not spans or spans[-1][1] is not None:
+    send, began = host.__dict__.get('_hook_turn') or (None, 0.0)
+    if send is None or getattr(agent, 'cur_send', None) is not send:
         return False
-    floor = spans[-1][0] + SPAN_MARGIN
+    floor = began + HOP_MARGIN
     session = getattr(agent, 'session', None)
     anchor = session.get('pid') if isinstance(session, dict) else getattr(getattr(agent, 'proc', None), 'pid', None)
     if type(anchor) is not int or anchor <= 1 or not pe.row(anchor):
@@ -916,8 +923,11 @@ def owner_ingress(host, *, task: bool, allow_terminal: bool = False) -> bool:
         return False
     from .background_done import chain_turn
     try:
-        if provenance.delegated_turn(agent) or provenance.same_owner_source(agent) or chain_turn(agent):
-            return False                         # F13: same_owner / friend / wechat / assist / chain turns never issue
+        # F13 (owner decision 2026-12-24): a proven Same owner turn is the owner's own. An unproven one, and friend /
+        # wechat / assist / chain turns, never issue.
+        if chain_turn(agent) or not provenance.same_owner_turn(agent) and (
+                provenance.delegated_turn(agent) or provenance.same_owner_source(agent)):
+            return False
         if not provenance.owner_speaking(agent):
             return False
         if allow_terminal:

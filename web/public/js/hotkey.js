@@ -1,5 +1,7 @@
-// P285 (Leo 10-14 22:1x): the reply card's bottom-left disc is a hot key. P216 made it 「分享成网页报告」; it stays that by
-// default, and a hold opens this sheet: what it is bound to, what a tap does, and 「换成别的」 — every command and skill of
+// P285 (Leo 10-14 22:1x): the reply card's bottom-left disc is a hot key. vr-cloud-pending-cards-1224: it is the owner's 待审批
+// button — its icon is the stamp and its default command `/pending`; while something waits, pending-cards.js puts the numbered
+// twin of this button in its place and a tap opens the list, whatever the binding. A computer without `pend1` does not know
+// that command: there the disc stays P216's 「分享成网页报告」, icon included (setHotLegacy). A hold opens this sheet: what it is bound to, what a tap does, and 「换成别的」 — every command and skill of
 // the phone's 「/」 list (relay.js hands them over, same source), searchable, pick → confirm → saved as the user-tier setting
 // `ui.card_hot_action` through `pref_set` (the host's schema check; the Agent can do the same with `agentj config set
 // ui.card_hot_action <name>`). The icon never changes (Leo); the button's label and this sheet name the binding.
@@ -9,17 +11,20 @@ import { el, toast } from './ui.js';
 import { registerLayer } from './layers.js';
 import { setPref, prefSettable } from './settings.js';
 
-export const HOT_DEFAULT = 'web-page-report';
+const REPORT = 'web-page-report', PENDING = 'pending';
+let legacy = false, raw;                    // legacy: this computer has no 待审批 list; raw: the setting as it came
+export const hotDefault = () => (legacy ? REPORT : PENDING);
 export const HOT_KEY = 'ui.card_hot_action';
 const NAME_RE = /^\/?[A-Za-z0-9][A-Za-z0-9_:.\-]{0,62}$/;   // = the schema's pattern
-let name = HOT_DEFAULT, ctx = null, picked = null, query = '';
+let name = PENDING, ctx = null, picked = null, query = '';
 
 /** The setting's value → a bare name; anything the schema would refuse falls back to the default. */
-export const normal = (v) => (typeof v === 'string' && NAME_RE.test(v) ? v.replace(/^\//, '') : HOT_DEFAULT);
+export const normal = (v) => (typeof v === 'string' && NAME_RE.test(v) ? v.replace(/^\//, '') : hotDefault());
 export const hotName = () => name;
-/** report (P216's draft) · clear (runs, asks first) · run (one-tap command) · say (sent as typed) · skill (drafted + quoted) */
+/** pending (drafted, never quoted) · report (P216's draft) · clear (runs, asks first) · run (one-tap command) · say (sent as typed) · skill (drafted + quoted) */
 export function kindOf(n = name) {
-  if (n === HOT_DEFAULT) return 'report';
+  if (n === REPORT) return 'report';
+  if (n === PENDING && !legacy) return 'pending';
   if (ctx && ctx.run.includes(n)) return n === 'clear' || n === 'new' ? 'clear' : 'run';
   if (ctx && ctx.say.includes(n)) return 'say';
   return 'skill';
@@ -28,9 +33,19 @@ const what = (n) => t('p285.do.' + kindOf(n), { cmd: '/' + n });
 
 /** The `preferences` broadcast (or a missing key: an older host) → the binding. */
 export function setHot(v) {
+  raw = v;
   const n = normal(v);
   if (n === name) return;
   name = n;
+  repaint();
+}
+/** Does this computer keep the 待审批 list? Known on every connection (pending-cards.js ready). */
+export function setHotLegacy(old) {
+  if (old === legacy) return;
+  legacy = old; name = normal(raw);
+  repaint();
+}
+function repaint() {
   paintBtn();
   if (ctx) ctx.changed();
   if (isOpen()) paint();
@@ -38,8 +53,9 @@ export function setHot(v) {
 function paintBtn() {
   const b = el('webReportBtn');
   if (!b) return;
-  const lab = name === HOT_DEFAULT ? t('r.wr.btn') : t('p285.btn', { cmd: '/' + name });
+  const lab = name !== hotDefault() ? t('p285.btn', { cmd: '/' + name }) : t(legacy ? 'r.wr.btn' : 'pend.idle');
   b.setAttribute('aria-label', lab); b.title = lab; b.dataset.hot = name;
+  for (const g of b.querySelectorAll('[data-ic]')) g.setAttribute('display', (g.dataset.ic === 'report') === legacy ? 'inline' : 'none');
 }
 
 const isOpen = () => !el('hotMenu').hidden;
@@ -68,8 +84,8 @@ function paint() {
   fillText(el('hotWhat'), what(name));
   const q = query.trim().toLowerCase().replace(/^[/／]/, '');
   const nodes = [];
-  if (name !== HOT_DEFAULT && !q) {
-    const r = row(t('p285.reset'), t('p285.resetDesc', { cmd: '/' + HOT_DEFAULT }), { hot: HOT_DEFAULT });
+  if (name !== hotDefault() && !q) {
+    const r = row(t('p285.reset'), t(legacy ? 'p285.resetDesc' : 'pend.resetDesc', { cmd: '/' + hotDefault() }), { hot: hotDefault() });
     r.classList.add('hotreset'); nodes.push(r);
   }
   const seen = new Set();

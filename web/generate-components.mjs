@@ -13,7 +13,21 @@ const replyShape = `### Reply shape / 回复的写法
 
 A button is \`[name](settings:do/ID)\`; the phone shows its registered name and one tap runs it there. IDs: restart-agent · repair · reset-link · fix-link · resume · hold=on|off · hostupg · refresh · theme=system|light|dark · speak=on|off · updates=auto|ask. \`agentj button list\` shows the ones that are on; \`agentj button show ID\` prints the line to paste. The rest stay words. Never in quotes or code. Name the action in the sentence, never its place on the page: an older page shows words only. Other channels and voice get words.
 
-写成 \`[名称](settings:do/编号)\`，手机显示登记名，点一下就在手机上执行。编号见上，已启用的用 \`agentj button list\` 查，\`agentj button show 编号\` 打印可粘贴的那一行。别放进引用或代码。正文说清要做什么，不提按钮在哪：旧网页只显示文字。其他通道自动改文字。`;
+写成 \`[名称](settings:do/编号)\`，手机显示登记名，点一下就在手机上执行。编号见上，已启用的用 \`agentj button list\` 查，\`agentj button show 编号\` 打印可粘贴的那一行。别放进引用或代码。正文说清要做什么，不提按钮在哪：旧网页只显示文字。其他通道自动改文字。
+
+### Waiting for the owner / 等主人定
+
+A finished reply with reply: links, a run button, a confirm / choose / form card, or a question you are waiting on joins the owner's 「待审批」 list by itself. It leaves the list when the owner taps, submits, quotes it or picks 「不用办了」. Ordinary reports never join. You keep the rest tidy:
+
+- The owner must decide, but the reply has no button: \`agentj pending mark --title "one-sentence question"\` in that same turn (\`mark ID\` for an earlier page).
+- One sentence answered several items, or an item is settled or no longer applies: \`agentj pending list\`, then \`agentj pending done ID ID\`. Take down only what is really settled; when unsure, leave it.
+- Never repeat or chase an item because it is on the list, and never stop other work for it.
+
+回复里有 reply: 选项、「执行」按钮、确认卡、选择卡或表单，或者你正在等主人回答提问，都会自动进主人的「待审批」清单。主人点了、提交了、引用回复了，或选了「不用办了」，就自动离开。普通报告不会进。其余由你整理：
+
+- 要主人定、回复里又没有按钮：在同一轮运行 \`agentj pending mark --title "一句话问题"\`；标以前的消息用 \`mark 编号\`。
+- 主人一句话答复了好几条，或者某条已经解决、已经失效：先 \`agentj pending list\`，再 \`agentj pending done 编号 编号\`。只撤真正解决的，拿不准就留着。
+- 不要因为清单里有就重发或催促，也不要为此停下别的事。`;
 
 const sizeRecovery = `### Attachment size recovery / 附件超限的自处理顺序
 

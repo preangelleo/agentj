@@ -11,7 +11,17 @@ from test_p551_confirm_levels import Base
 
 
 async def signed_adapter(test, awaitable, *, approve=True):
-    """Drive a real native permission/card with the real v2 device encoder."""
+    """Drive a real native permission/card with the real v2 device encoder.
+
+    The owner here answers at once. The fixture's card lives 0.4 s, so the clock it is judged by stands still: a pause of
+    this process before the tap is signed (Python 3.14 collects garbage in one stop) is not an owner who came late.
+    An answer overtaken by the deadline while the host handles it: test_vr_sameowner_answer_in_time_1224."""
+    from _approval_clock import approval_clock
+    with approval_clock():
+        return await _signed_adapter(test, awaitable, approve)
+
+
+async def _signed_adapter(test, awaitable, approve):
     from _p541_device import Phone as V2Phone
     task = asyncio.create_task(awaitable)
     try:

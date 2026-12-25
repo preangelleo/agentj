@@ -147,7 +147,7 @@ agentj --help
 
 ```text
 usage: agentj [-h] [-V] [--migrate-legacy] [--instance N] [--fresh]
-              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,queue,pause,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,unlock-self,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,verify-owner,workflows,sudo,secret,cloudflare,cf,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,button,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,tts,usage,learn,form} ...
+              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,queue,pending,pause,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,unlock-self,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,verify-owner,workflows,sudo,secret,cloudflare,cf,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,button,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,tts,usage,learn,form} ...
 ```
 
 | Argument | Default | Required | Choices | Help |
@@ -6361,6 +6361,29 @@ usage: agentj pause [-h] [{on,off,status}]
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `what` | `"on"` | false | `on`, `off`, `status` | `pause (default), resume, show` |
 
+### agentj pending
+
+```text
+the owner's open confirmations
+```
+
+```bash
+agentj pending --help
+```
+
+```text
+usage: agentj pending [-h] [--title TITLE] [--json]
+                      [{list,mark,done}] [ids ...]
+```
+
+| Argument | Default | Required | Choices | Help |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `mode` | `"list"` | false | `list`, `mark`, `done` | `list (default), mark, done` |
+| `ids` | `null` | false | — | `页编号（list 第一列）/ page ids (first column of list)` |
+| `--title` | `null` | false | — | `with mark: what to decide` |
+| `--json` | `false` | false | — | `` |
+
 ### agentj plaza
 
 ```text
@@ -9344,7 +9367,7 @@ agentj --help
 
 ```text
 usage: agentj [-h] [-V] [--migrate-legacy] [--instance N] [--fresh]
-              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,queue,pause,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,unlock-self,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,verify-owner,workflows,sudo,secret,cloudflare,cf,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,button,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,tts,usage,learn,form} ...
+              {doctor,reload,service,rescue,update,init,serve,protocol,pair,devices,revoke,send,notify,status,name,api,admin,login,unlink,news,report-hostname,remote-pair,remote-unbind,agent,passphrase,approvals,budget,feedback,stop,queue,pending,pause,resume,faceid,memory,activity,config,history,inbox,asr,tasks,wizard,automation,keep-awake,unlock-self,browser,files,delete,rm,trash,setup,google,mail,report,contacts,hook,ask,qr,screen,verify-owner,workflows,sudo,secret,cloudflare,cf,fn,uv,terminal,assist,provider,sudo-helper,docs-rule,handover,seat,wechat,telegram-cursor,file,plaza,support,data,diag,preflight,skills,capability,goal,heartbeat,quota,account,imessage,relay,busy,decide,button,local-model,recall,bots,friends,local,codex-sandbox,migrate,alias,instances,label,onboarding,tts,usage,learn,form} ...
 ```
 
 | 参数 | 默认值 | 必填 | 可选值 | 说明 |
@@ -15557,6 +15580,29 @@ usage: agentj pause [-h] [{on,off,status}]
 | --- | --- | --- | --- | --- |
 | `-h / --help` | `null` | false | — | `show this help message and exit` |
 | `what` | `"on"` | false | `on`, `off`, `status` | `on 暂停（默认）· off 恢复 · status 状态` |
+
+### agentj pending
+
+```text
+主人的「待审批」清单：list 列出 · mark [编号] 把一条没有按钮的消息标成等主人定（默认当前这一轮）· done <编号…> 已解决就撤下
+```
+
+```bash
+agentj pending --help
+```
+
+```text
+usage: agentj pending [-h] [--title TITLE] [--json]
+                      [{list,mark,done}] [ids ...]
+```
+
+| 参数 | 默认值 | 必填 | 可选值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `-h / --help` | `null` | false | — | `show this help message and exit` |
+| `mode` | `"list"` | false | `list`, `mark`, `done` | `list 列出（默认）· mark 标记 · done 撤下` |
+| `ids` | `null` | false | — | `页编号（list 第一列）/ page ids (first column of list)` |
+| `--title` | `null` | false | — | `mark 用：一句话说明要主人定什么` |
+| `--json` | `false` | false | — | `` |
 
 ### agentj plaza
 

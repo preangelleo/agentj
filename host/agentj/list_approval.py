@@ -10,6 +10,7 @@ import stat
 import time
 from . import approval_review, approvals, card_turn, policy_registry, uv_list
 
+ANSWERED_START = 30  # seconds to write down the owner's answer to a settings card and start what it allows
 PARKED_RENEW_GRACE = 30  # time for the existing phone action before refreshing unattended
 
 
@@ -82,9 +83,19 @@ def state_live(host, ask):
     return subject is None or (type(subject) is StateSubject and subject.live(host))
 
 
-def waiter_unavailable(ask):
+def waiter_gone(ask):
     gone = getattr(ask, 'request_gone', None)
-    return (gone is not None and gone.done()) or time.monotonic() >= ask.deadline
+    return gone is not None and gone.done()
+
+
+def waiter_unavailable(ask):
+    return waiter_gone(ask) or time.monotonic() >= ask.deadline
+
+
+def deciding(ask):
+    """A verified answer that arrived before the deadline is being written down (Host._answer): the card cannot expire
+    until this future is done, however slow the disk is. None = no such answer."""
+    return ask.deciding if getattr(ask, 'decision_pending', False) else None
 
 
 def unavailable_receipt(host, ask):
@@ -143,6 +154,10 @@ class SettingsContext:
         public = {key: pk.get(key) for key in ('id', 'alg', 'spki', 'rp')} if pk else None
         return (host.st, host.channel, str(host.hist.epoch), host.kp.pub, session.cid, session.device, session.pub,
                 host.st.sign_key(session.device), approval_review.digest(public))
+
+    def answered(self):
+        """The owner's answer was in time: writing it down and starting what it allows do not run out on the card's clock."""
+        object.__setattr__(self, 'until', max(self.until, time.monotonic() + ANSWERED_START))
 
     def live(self, host):
         return (time.monotonic() < self.until and self.binding is not None
@@ -560,10 +575,14 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
         try:
             waits = {a.fut, a.review_pause} | ({gone} if gone is not None else set())
             while True:
-                left = max(0, a.deadline - time.monotonic())
-                done, _ = await asyncio.wait(waits, timeout=min(left, .5) if renew else left,
+                writing = deciding(a)
+                left = None if writing else max(0, a.deadline - time.monotonic())
+                done, _ = await asyncio.wait(waits | ({writing} if writing else set()),
+                                             timeout=min(.5 if left is None else left, .5) if renew else left,
                                              return_when=asyncio.FIRST_COMPLETED)
-                if done or time.monotonic() >= a.deadline or (renew and not subject_live()):
+                done &= waits
+                if (done or (time.monotonic() >= a.deadline and not deciding(a))
+                        or (renew and not subject_live())):
                     break
             if not state_subject.live(host):
                 return state_changed(host, a)
@@ -585,7 +604,7 @@ async def ask(host, Ask, tool, inp, *, gone=None, ttl=None, grant_info=False,
             if not a.fut.done():
                 a.fut.set_result((decision,did,sk,sig))
             # Never turn a task grant, parked old grant, or a simulated answer into UV.
-            if decision == 'allow' and time.monotonic() >= a.deadline and not getattr(a, 'parked_accepted_in_time', False):
+            if decision == 'allow' and time.monotonic() >= a.deadline and not getattr(a, 'accepted_in_time', False):
                 decision,reason = 'deny','timeout'
                 did = sk = sig = None
             if decision == 'allow' and (reason != 'device' or not sk or host.st.sign_key(did) != sk

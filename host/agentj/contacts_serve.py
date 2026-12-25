@@ -503,7 +503,8 @@ class ContactService:
         body = str(req.get("body") or "")[:BODY_HTML_MAX if fmt == "html" else 100_000]
         if not subject and not body.strip():
             return {"ok": False, "why": "empty"}
-        delegated = provenance.delegated_turn(getattr(self.host, "agent", None))
+        delegated = (provenance.delegated_turn(getattr(self.host, "agent", None))
+                     and not provenance.same_owner_turn(getattr(self.host, "agent", None)))
         cfg, pw, why = self.mail_state()
         if why:
             return {"ok": False, "why": why}

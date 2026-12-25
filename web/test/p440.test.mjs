@@ -34,7 +34,7 @@ function checkedReleasedPlacements(css){
   assert.equal(createHash('sha256').update(rows[0][2]).digest('hex'),bodySha,'complete formal 0.30.21 placement: '+selector);
  }
  const ui=read('js/ui.js');
- assert.equal(createHash('sha256').update(ui).digest('hex'),'72bda6419d4adb3dd34a2457d40a47749d45541639f0304a01da50dfca9e9157','exact reviewed UI producer with Ego Lite confirmation lifecycle');
+ assert.equal(createHash('sha256').update(ui).digest('hex'),'6136033d74b955d609c65bf3be2e9f8f6e2c14e2262d1a586876777d34969632','exact reviewed UI producer with Ego Lite confirmation lifecycle');
  assert.match(ui,/if \(spec\.close\) \{\s*const x = document\.createElement\('button'\); x\.type = 'button'; x\.className = 'nt-close';/);
  assert.match(ui,/x\.addEventListener\('click', \(\) => hideNotice\(box\)\);\s*kids\.push\(x\);\s*\}\s*box\.replaceChildren\(\.\.\.kids\);/);
  assert.match(ui,/box\.style\.setProperty\('--aj-notice-center-y', `\$\{bounds\.top \+ offset\}px`\);/);

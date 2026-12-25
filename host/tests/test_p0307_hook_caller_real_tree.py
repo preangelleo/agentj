@@ -1,11 +1,11 @@
 """0.30.7 approval round 2 — F2 on a REAL process tree (no mocks of core.process_evidence).
 
 automation_grant.hook_caller(host, peer) is True only for a process that descends from the live Agent session process
-with every hop born inside the currently open non-owner span. Earlier tests mocked process_evidence.row; here a real
-"session" process (stand-in for the Agent harness) starts a pre-span job, then — after the span opened — a child that
+with every hop born after the running hook turn began. Earlier tests mocked process_evidence.row; here a real
+"session" process (stand-in for the Agent harness) starts an older job, then — once the turn began — a child that
 starts a grandchild. Asserted with the real /proc rows:
-  descendant born after the span → True (child and grandchild);  unrelated same-user process born after the span → False;
-  the session's job born before the span floor → False;  a closed span → False;  dead anchor → False.
+  descendant born in the turn → True (child and grandchild);  unrelated same-user process born in the turn → False;
+  the session's job born before the turn → False;  the turn is over → False;  dead anchor → False.
 Every process runs in its own session/process group and is killed + reaped in cleanup. Linux only (/proc rows).
 """
 import _hermetic  # noqa: F401,I001
@@ -17,7 +17,7 @@ import time
 import unittest
 from types import SimpleNamespace
 
-from agentj import application_ingress, automation_grant
+from agentj import automation_grant
 from agentj.core import process_evidence as pe
 
 # The stand-in Agent session: a pre-span job (P), wait for "go", then child C → grandchild G.
@@ -59,8 +59,9 @@ class RealTree(unittest.TestCase):
         self.assertEqual(pe.row(pre)[0], session.pid)
 
         time.sleep(0.05)                                   # P is clearly older than the span (clock ticks are 10 ms)
-        application_ingress.open_span(host)
-        time.sleep(application_ingress.SPAN_MARGIN + 0.1)  # born after the margin-narrowed floor
+        host.agent.cur_send = hook = object()
+        automation_grant.turn_start(host, hook)
+        time.sleep(automation_grant.HOP_MARGIN + 0.1)      # born after the margin-narrowed floor
         session.stdin.write(b'go\n'); session.stdin.flush()
         pids = self.read_pids(session, {'C', 'G'})
         child, grandchild = pids['C'], pids['G']
@@ -80,11 +81,12 @@ class RealTree(unittest.TestCase):
         self.assertFalse(automation_grant.hook_caller(host, session.pid), 'the anchor itself is not a hook process')
         self.assertFalse(automation_grant.hook_caller(host, os.getpid()), 'the test runner (not under the session)')
 
-        application_ingress.close_span(host)
-        self.assertFalse(automation_grant.hook_caller(host, grandchild), 'closed span')
-        application_ingress.open_span(host)               # a NEW span: the old descendants are older than its floor
-        self.assertFalse(automation_grant.hook_caller(host, grandchild), 'born in an earlier span')
-        host.__dict__['_nonowner_spans'][-1][0] = 0.0     # (re-widen only to isolate the dead-anchor check below)
+        host.agent.cur_send = None
+        self.assertFalse(automation_grant.hook_caller(host, grandchild), 'the hook turn is over')
+        host.agent.cur_send = hook = object()
+        automation_grant.turn_start(host, hook)            # a NEW hook turn: the old descendants are older
+        self.assertFalse(automation_grant.hook_caller(host, grandchild), 'born in an earlier turn')
+        host._hook_turn = (hook, 0.0)                      # (re-widen only to isolate the dead-anchor check below)
         self.assertTrue(automation_grant.hook_caller(host, grandchild))
 
         os.kill(session.pid, signal.SIGKILL)               # dead anchor: the session process is gone

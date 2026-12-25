@@ -230,7 +230,7 @@ class Broker:
                     from .file_show import HINT, OWNER_HINT
                     execution = getattr(x, 'execution', None)
                     owner = (execution and execution.live and execution.send is not None
-                             and provenance.is_owner(provenance.turn_source(host.agent)))
+                             and (provenance.is_owner(provenance.turn_source(host.agent)) or provenance.same_owner_turn(host.agent)))
                     return {'behavior': 'deny', 'message': HINT if owner else OWNER_HINT}
                 return {'behavior':'deny', 'message':'No live native feedback admission' if missing['t'] == 'support_native' else 'No live native secret-call admission'}
             return None
@@ -366,7 +366,7 @@ class Broker:
         from . import file_show
         from .attachment_delivery import remember
         host, execution = self.xfer.svc.host, row['execution']
-        if not provenance.owner_intent(row['source'], execution.send):
+        if not (provenance.owner_intent(row['source'], execution.send) or provenance.same_owner_turn(host.agent)):
             return False
         result = await asyncio.to_thread(file_show.page_preflight, host, req, row['project_root'])
         return bool(result and execution.live and execution.send is getattr(host.agent, 'cur_send', None)

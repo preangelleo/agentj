@@ -232,7 +232,9 @@ def page_preflight(host, req, root):
 
 
 def source_refusal(host, req, source, send, binding):
-    if provenance.is_owner(source):
+    agent = getattr(host, 'agent', None)
+    if (provenance.is_owner(source)
+            or send is not None and send is getattr(agent, 'cur_send', None) and provenance.same_owner_turn(agent)):
         return None
     if provenance.owner_channel(source) != 'wechat':
         return 'owner_source_required'

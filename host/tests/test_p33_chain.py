@@ -316,6 +316,8 @@ class _Chain(unittest.TestCase):
             want["model_id"] = model_id
         if session_id is not None:
             want["session_id"] = session_id(c)
+        if "pct" in want and "window" in ctx:      # the phone's copy names the limit the reported percentage is of
+            want["window"] = want["max"]
         return ctx == want
 
     async def meters_and_models(self, c, want_ctx, want_h5, want_week, model_id=None, session_id=None):
@@ -377,7 +379,7 @@ class ClaudeChain(_Chain):
     def test_meters_models_effort(self):
         async def script(c):
             await self.basic(c, self.ECHO)
-            await self.meters_and_models(c, {"used": 20761, "max": 200000}, {"pct": 45.0, "reset": 1790946000},
+            await self.meters_and_models(c, {"used": 20761, "max": 200000, "pct": 10}, {"pct": 45.0, "reset": 1790946000},
                                          {"pct": 47.0, "reset": 1791140400}, model_id="claude-fake-1")
             await c["wait"](lambda: c["host"].agent.models_cache)
             await c["wait"](lambda: c["of"]("models") and c["of"]("models")[-1]["models"])

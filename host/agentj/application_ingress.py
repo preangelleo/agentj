@@ -44,72 +44,50 @@ def _live_same_owner_task(agent):
             and row.get('state') == 'claimed' and send.delivery_allowed())
 
 
-def task_begin(host):
-    """Record activation, not queue creation; TASK children retain a foreign birth span."""
-    from .core.process_evidence import now
-    agent = host.agent
-    if not _live_same_owner_task(agent):
-        return
-    send, binding = agent.cur_send, _session_binding(host, agent)
-    old = host.__dict__.get('_application_task_birth')
-    if old is None or old[0] is not agent or old[1] is not send or old[2] != binding:
-        host.__dict__['_application_task_birth'] = (agent, send, binding, now())
-
-
-def _task_tree(host, pid, agent):
-    """Only current claimed TASK descendants born in this activation generation.
-
-    Every hop matters: a new child of a TASK-A helper cannot wash away that old
-    helper's birth when TASK-B or an owner turn becomes current.
-    """
-    if not _live_same_owner_task(agent) or _sandboxed(agent):
-        return False
-    generation = host.__dict__.get('_application_task_birth')
-    if (generation is None or generation[0] is not agent or generation[1] is not agent.cur_send
-            or generation[2] != _session_binding(host, agent)):
-        return False
-    try:
-        from .approval_material import _fence_init
-        from .core.process_evidence import row, start_matches
-        session = getattr(agent, 'session', None)
-        if isinstance(session, dict) and type(session.get('pid')) is int:
-            anchor = session['pid']
-            if not start_matches(session.get('procStart'), row(anchor)):
-                return False
-        else:
-            proc = getattr(agent, 'proc', None)
-            anchor = getattr(proc, 'pid', None)
-            if type(anchor) is not int or getattr(proc, 'returncode', None) is not None or not row(anchor):
-                return False
-        anchor_row = row(anchor)
-        if anchor_row is None:
-            return False
-        from .approval_material import _ro_child
-        outer, anchor = anchor, (None if isinstance(session, dict) else _ro_child(anchor)) or anchor
-        chain, current = [], pid
-        while current != anchor:
-            if type(current) is not int or current <= 1 or current in {p for p, _ in chain} or len(chain) >= 64:
-                return False
-            evidence = row(current)
-            if not evidence or (evidence[1] < generation[3] + SPAN_MARGIN
-                                and not _harness_pty_hop(agent, pid, current, evidence, anchor)
-                                and not (evidence[0] == anchor and _fence_init(anchor, current))):
-                return False
-            chain.append((current, evidence));current = evidence[0]
-        return (bool(chain) and row(outer) == anchor_row
-                and all(row(p) == evidence for p, evidence in chain)
-                and host.__dict__.get('_application_task_birth') is generation
-                and _live_same_owner_task(agent))
-    except (OSError, ValueError, TypeError, AttributeError):
-        return False
+def unread(agent):
+    """The host sent the phone's message into the shared session and Claude has not read it: what runs is still what ran before."""
+    from .shared_turn_origin import display_received
+    return bool(getattr(agent, 'phone_turn', False) and not getattr(agent, 'phone_seen', False) and not display_received(agent))
 
 
 def _sandboxed(agent):
+    from . import native_owner_launch
     source = provenance.turn_source(agent)
+    # A turn started without a message, or the quiet after it: a background job or timer with no owner record, or the note
+    # after an outsider's turn was compacted. A message Claude has not read yet does not change whose turn that is.
+    alone = (getattr(agent, 'cur_send', None) is None and source.get('kind') == 'system'
+             or getattr(agent, 'native_turn', False) is True and unread(agent))
     return (getattr(agent, 'research', False) or source.get('kind') == 'friend_task'
             or (source.get('role') == 'group' and source.get('kind') != 'unknown')
-            or (bool(getattr(agent, 'untrusted_state', None)) and getattr(agent, 'untrusted_foreign', False)
-                and not _live_same_owner_task(agent)))
+            or alone and (getattr(agent, 'untrusted_foreign', False) or getattr(agent, 'resumes_outsider', False)) is True
+            or native_owner_launch.links(agent) is None         # the channel or device this turn came from is not theirs any more
+            or bool(getattr(agent, 'untrusted_state', None)) and (
+                getattr(agent, 'untrusted_foreign', False) or source.get('kind') == 'same_owner' and not _live_same_owner_task(agent)))
+
+
+def guest(agent):
+    """A friend, a guest, a group or a device no longer linked wrote what the Agent works on now."""
+    send = getattr(agent, 'cur_send', None)
+    for source in (provenance.turn_source(agent), provenance.normalize(getattr(send, 'source', None))):
+        kind = source.get('kind')
+        if (kind in ('friend', 'friend_task', 'wechat_task', 'official_assist')
+                or kind != 'unknown' and source.get('role') == 'group'
+                or kind == 'same_owner' and not provenance.same_owner_send(agent.host, send)):
+            return True
+    # The session took an outside message in while the host still holds the owner's.
+    taken_in = (send is not None and getattr(agent, 'untrusted_state', None) and getattr(agent, 'untrusted_foreign', False)
+                and (provenance.owner_intent(getattr(send, 'source', None), send)
+                     or provenance.same_owner_send(agent.host, send)))
+    return bool(getattr(agent, 'research', False) or taken_in)
+
+
+def outsider(agent):
+    """The turn running now, or the last one, is known to be an outsider's. Where the source is gone (a compaction) or can no
+    longer be checked (their other device's turn is over), the answer kept from that turn stands."""
+    if (getattr(agent, 'cur_send', None) is None
+            and provenance.turn_source(agent).get('kind') in ('unknown', 'same_owner')):
+        return bool(getattr(agent, 'resumes_outsider', False) or getattr(agent, 'peer_low', False))
+    return bool(_sandboxed(agent) or not _owner_turn(agent))
 
 
 class _Frame:
@@ -169,46 +147,23 @@ def _session_binding(host, agent):
 
 
 def native(host, writer, frame, pid, uid):
-    """Existing Host-held invocation/launch proof plus the actual kernel peer.
-
-    An ancestor PID or a current owner/system label alone is insufficient. Old
-    guest children cannot borrow the native process's later owner turn.
-    """
+    """The actual kernel peer: the owner's local terminal, or a process of the live Agent (approval_material.scope)."""
     from . import approval_material
     start = _process(pid) if uid == os.getuid() else None
     agent = host.agent
-    session = getattr(agent, 'session', None)
     binding = _session_binding(host, agent)
-    send = getattr(agent, 'cur_send', None)
-    task_source = provenance.turn_source(agent).get('kind') == 'same_owner'
-    codes = _Codes()
-    token = approval_material._SECRET_PROBE.set(codes)
-    try:
-        scope = approval_material._direct_scope(host, pid) if start else None
-    finally:
-        approval_material._SECRET_PROBE.reset(token)
-    if scope is not None and scope.get('kind') == 'unknown_agent':
-        scope = None
     def local_shell():
         return ctl_auth.refusal(pid, os.getpid(), host._agent_pids()) is None and ctl_auth.has_tty(pid)
 
     terminal = bool(start and local_shell())
-    task_local = bool(start and task_source and _task_tree(host, pid, agent))
-    owner_local = bool(start and not task_source and not terminal and scope is None and _owner_tree(host, pid, agent))
+    scope = approval_material.scope(host, pid) if start and not terminal else None
     def check():
         if not start or _process(pid) != start or writer.is_closing():
             return False
-        if task_source:
-            return (task_local and host.agent is agent and getattr(agent, 'cur_send', None) is send
-                    and binding == _session_binding(host, agent) and _task_tree(host, pid, agent))
         if terminal:
             return local_shell()
-        if owner_local:
-            return (host.agent is agent and getattr(agent, 'session', None) is session
-                    and binding == _session_binding(host, agent) and _owner_tree(host, pid, agent))
-        return (host.agent is agent and getattr(agent, 'session', None) is session
-                and not _sandboxed(agent) and binding == _session_binding(host, agent)
-                and scope is not None and approval_material._scope_live(host, scope, pid))
+        return (scope is not None and host.agent is agent and binding == _session_binding(host, agent)
+                and approval_material.scope_live(host, scope, pid))
     def terminal_turn():
         return (host.agent is agent and not getattr(agent, 'phone_turn', False)
                 and getattr(agent, 'cur_send', None) is None
@@ -225,28 +180,14 @@ def native(host, writer, frame, pid, uid):
                 getattr(agent, '_desktop_native_id', None), getattr(agent, 'desktop_message_id', None))
 
     generation = turn_generation()
-    local_turn = (owner_local or (scope is not None and scope.get('kind') == 'desktop')) and terminal_turn()
-    kind = 'task_local' if task_local else 'terminal' if terminal else 'owner_local' if owner_local else 'native'
+    local_turn = scope is not None and scope['kind'] == 'desktop' and terminal_turn()
+    same_owner = scope is not None and provenance.turn_source(agent).get('kind') == 'same_owner'
+    kind = 'terminal' if terminal else 'task_local' if same_owner else 'native'
     def terminal_check():
-        if terminal:
-            return _process(pid) == start and not writer.is_closing() and local_shell()
-        return terminal_turn() and check()
+        return check() if terminal else terminal_turn() and check()
 
-    try:
-        owner = _owner_turn(agent)
-    except Exception:
-        owner = False
-    why = (set(codes) | ({'clock_step'} if host.__dict__.get('_clock_step') else set()), owner, agent, binding)
-    return _enter(host, writer, frame, check, kind, terminal_turn=terminal_check if terminal or local_turn else None, why=why, pid=pid)
-
-
-class _Codes(list):
-    """Keeps every code (_source_failure fills only a falsy list)."""
-    def __bool__(self):
-        return False
-
-
-_TAINT = {'background_nonowner_overlap', 'background_inventory_overflow', 'background_origin_unresolved'}
+    return _enter(host, writer, frame, check, kind, terminal_turn=terminal_check if terminal or local_turn else None,
+                  why=(agent, binding, _owner_turn(agent)), pid=pid)
 
 
 def explain(host):
@@ -256,36 +197,10 @@ def explain(host):
         return 'no_frame', 'none'
     if not row.why:
         return 'unknown', row.kind
-    codes, owner, agent, binding = row.why
+    agent, binding, owner = row.why
     if host.agent is not agent or binding != _session_binding(host, agent):
-        clause = 'session_rebound'
-    elif not owner:
-        clause = 'turn_not_owner'
-    else:
-        clause = next((c for c in ('clock_step', 'lineage_nonowner_span', 'lineage_predates_turn', 'turn_stamp_missing')
-                       if c in codes),
-                      'anchor_tainted_background' if codes and codes <= _TAINT and sys.platform != 'darwin' else 'unknown')
-    return clause, row.kind
-
-
-def tainted(host):
-    """jinghai-1216 ②: an owner-turn frame refused only for background taint, its caller chain all born in this turn."""
-    from . import approval_material
-    from .core.process_evidence import row as prow
-    row, agent = _CURRENT.get(), host.agent
-    codes = set(row.why[0]) if type(row) is _Frame and row.host is host and row.why else set()
-    if not (codes and codes <= _TAINT and row.why[1] is True and row.why[2] is agent
-            and row.why[3] == _session_binding(host, agent)):
-        return False
-    began = approval_material._turn_began(host, getattr(agent, 'cur_send', None))
-    anchor = getattr(getattr(agent, 'proc', None), 'pid', None)
-    tops, pid, n = {anchor, approval_material._ro_child(anchor) if type(anchor) is int else None}, row.pid, 0
-    while began is not None and type(pid) is int and pid not in tops and n < 64:
-        r = prow(pid)
-        if not r or r[1] < began:
-            return False
-        pid, n = r[0], n + 1
-    return began is not None and n > 0 and pid in tops - {None}
+        return 'session_rebound', row.kind
+    return 'not_agent_process' if owner else 'turn_not_owner', row.kind
 
 
 def refused(host, op):
@@ -315,150 +230,28 @@ def refused(host, op):
     return clause
 
 
-SPAN_MARGIN = 0.05     # seconds; widens every non-owner span (clock granularity), always toward refusing
-SPAN_KEEP = 256
-
-
-def open_span(host, native=False, *, pending_phone_prompt=None):
-    """A non-owner turn (friend / visitor / group / external channel / webhook / harness turn on foreign content) began:
-    every process born from now until it ends is guest-born and can never get the owner_local frame.
-    native=True (security r4 N5): the host only notices a harness-started turn after the fact, so the span starts at
-    the previous span close (the owner's previous turn's jobs were born before it) instead of "now"."""
-    from .core.process_evidence import now
-    from . import approval_material
-    approval_material.clock_check(host)
-    spans = host.__dict__.setdefault('_nonowner_spans', [])
-    host.__dict__.pop('_pending_phone_span', None)  # another guest observation leaves any open span intact
-    if not spans or spans[-1][1] is not None:
-        start = now()
-        if native:
-            start = min(start, host.__dict__.get('_span_closed_at') or host.__dict__.get('_nonowner_floor') or start)   # r4b note 1
-        span = [start, None]
-        spans.append(span)
-        if pending_phone_prompt is not None:
-            host._pending_phone_span = (span, *pending_phone_prompt)
-    while len(spans) > SPAN_KEEP:                      # forgotten history only ever refuses more
-        dropped = spans.pop(0)
-        host.__dict__['_nonowner_floor'] = max(host.__dict__.get('_nonowner_floor') or 0.0, dropped[1] or now())
-
-
-def attest_phone_span(host, attestation, prompt_id):
-    """Retract only the provisional span created by this exact native prompt."""
-    pending = host.__dict__.get('_pending_phone_span')
-    spans = host.__dict__.get('_nonowner_spans') or []
-    if (pending and spans and spans[-1] is pending[0] and spans[-1][1] is None
-            and pending[1] is attestation and pending[2] == prompt_id):
-        spans.pop()
-        host.__dict__.pop('_pending_phone_span', None)
-
-
-def close_span(host):
-    from .core.process_evidence import now
-    from . import approval_material
-    approval_material.clock_check(host)
-    spans = host.__dict__.get('_nonowner_spans') or []
-    host.__dict__.pop('_pending_phone_span', None)
-    t = now()
-    if spans and spans[-1][1] is None:
-        spans[-1][1] = t
-    host.__dict__['_span_closed_at'] = t
-
-
-def close_native_span(agent):
-    """Native Stop / idle: close only when no non-owner Send is pending (security r4 C2); otherwise agent_turn_end does."""
-    host = getattr(agent, 'host', None)
-    send = getattr(agent, 'cur_send', None)
-    if host is not None and (send is None or _owner_source(getattr(send, 'source', None), send)):
-        close_span(host)
-
-
-def note_turn(host, send):
-    if getattr(host.agent, 'cur_send', None) is send:
-        task_begin(host)
-    if not _owner_source(getattr(send, 'source', None), send):
-        open_span(host)
-
-
-def _guest_born(host, born):
-    """Born before this serve's history (floor) or inside any non-owner span (open spans run to now)."""
-    floor = host.__dict__.get('_nonowner_floor')
-    if floor is None or born < floor + SPAN_MARGIN:
-        return True
-    return any(start - SPAN_MARGIN <= born and (end is None or born <= end + SPAN_MARGIN)
-               for start, end in host.__dict__.get('_nonowner_spans') or [])
-
-
 def _owner_source(src, send=None):
-    """One predicate for spans, owner_local and the shared-session helper (security r3/r4 merge requirement):
-    Delegated tasks remain foreign birth spans. Only provenance.owner_intent (paired phone, owner terminal, the owner's verified Telegram DM /
-    own WeChat / DMARC-DKIM-aligned mail — never a webhook body), or the host's own system turns without hook_notice."""
+    """provenance.owner_intent (paired phone, owner terminal, the owner's verified Telegram DM / own WeChat /
+    DMARC-DKIM-aligned mail — never a webhook body), or the host's own system turns without hook_notice."""
     s = provenance.normalize(src)
-    if s.get('kind') == 'same_owner':
-        return False  # task intent has a separate current-process generation check
     if provenance.owner_intent(src, send):
         return True
     return s.get('kind') == 'system' and s.get('role') == 'owner' and not getattr(send, 'hook_notice', None)
 
 
-def _owner_tree(host, pid, agent):
-    """owner_local admission: descends from the live session / owned Agent process (no serve children such as avatars
-    or bots, no environment-variable claims), no hop born inside a non-owner turn span, during an owner turn."""
-    if sys.platform != 'darwin' and not sys.platform.startswith('linux') or agent is None or type(pid) is not int:
-        return False
-    try:
-        from .core.process_evidence import row as darwin_row, start_matches
-        session = getattr(agent, 'session', None)
-        if isinstance(session, dict) and type(session.get('pid')) is int:
-            anchor, row = session['pid'], darwin_row(session['pid'])
-            if not start_matches(session.get('procStart'), row):
-                return False
-        else:                                 # an Agent serve launched itself: its live child process is the anchor
-            proc = getattr(agent, 'proc', None)
-            anchor = getattr(proc, 'pid', None)
-            row = darwin_row(anchor) if type(anchor) is int else None
-            if type(anchor) is not int or getattr(proc, 'returncode', None) is not None or not row:
-                return False
-        if host.__dict__.get('_nonowner_floor') is None:   # nothing remembered before this serve: serve-era only
-            me = darwin_row(os.getpid())
-            if not me:
-                return False
-            host.__dict__['_nonowner_floor'] = me[1]
-        from . import approval_material
-        if approval_material.lineage_blocked(host, agent, row[1]):
-            return False
-        anchor = (None if isinstance(session, dict) else approval_material._ro_child(anchor)) or anchor
-        current, seen = pid, set()
-        while current != anchor:
-            if type(current) is not int or current <= 1 or current in seen or len(seen) >= 64:
-                return False
-            seen.add(current)
-            hop = darwin_row(current)
-            if not hop or (_guest_born(host, hop[1]) and not _harness_pty_hop(agent, pid, current, hop, anchor)):
-                return False
-            current = hop[0]
-        if not seen:
-            return False                      # the session process itself is the native path, not this fallback
-    except Exception:   # noqa: BLE001 — unknown ancestry is not the owner's
-        return False
-    return _owner_turn(agent)
-
-
-def _harness_pty_hop(agent, caller, current, hop, anchor):
-    from .core.process_evidence import exe, row
-    path = getattr(agent, 'kind', None) == 'opencode' and current != caller and hop[0] == anchor and exe(current)
-    pty = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache'), 'opencode/bin/opencode-pty')
-    return (bool(path) and os.path.basename(path) == 'opencode-pty'
-            and os.path.dirname(os.path.dirname(path)) == os.path.realpath(pty) and row(current) == hop)
-
-
 def _owner_turn(agent):
-    """The current turn is the owner's own (paired remote / owner terminal / a same-owner device task /
-    a host system turn such as background_done or heartbeat), never a friend / guest / group / external channel."""
-    if (agent is None or _sandboxed(agent)
-            or (getattr(agent, 'untrusted_foreign', False) and not _live_same_owner_task(agent))):
+    """The turn running now is the owner's own (paired remote / owner terminal / their other device / a host turn such as
+    background_done or heartbeat), never a friend / guest / group / webhook turn. Turns that ran earlier do not count."""
+    if agent is None or _sandboxed(agent):
         return False
     try:
-        return provenance.owner_speaking(agent) or _owner_source(provenance.turn_source(agent), getattr(agent, 'cur_send', None))
+        send = getattr(agent, 'cur_send', None)
+        if (_live_same_owner_task(agent) or provenance.owner_speaking(agent)
+                or _owner_source(provenance.turn_source(agent), send)):
+            return True
+        from . import owner_lineage      # nothing is running: what the last turn left working is still that turn's
+        return (send is None and not isinstance(getattr(agent, 'session', None), dict)
+                and owner_lineage.last(agent.host) is not None)
     except Exception:   # noqa: BLE001 — unknown provenance is not the owner's
         return False
 

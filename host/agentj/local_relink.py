@@ -197,9 +197,9 @@ async def handle(host,request):
     try:
         if not sys.platform.startswith('linux'):raise core.Refused('relink_platform_unsupported')
         frame=application_ingress.current(host)
-        if frame is None or frame.kind=='task_local' or not isinstance(request,dict) or set(request)!={'cmd','id'} or request['cmd']!='local_relink':raise core.Refused('owner_application_required')
+        if frame is None or frame.kind=='task_local' and not provenance.same_owner_turn(host.agent) or not isinstance(request,dict) or set(request)!={'cmd','id'} or request['cmd']!='local_relink':raise core.Refused('owner_application_required')
         actor=host.agent;send=getattr(actor,'cur_send',None);cfg=host.agent_cfg;work=(cfg or {}).get('dir')
-        if frame.kind!='terminal' and not provenance.owner_intent(provenance.turn_source(actor),send):raise core.Refused('owner_application_required')
+        if frame.kind!='terminal' and not provenance.owner_request(actor):raise core.Refused('owner_application_required')
         first=task_create._write_ceiling(host,work)
         if codex_perm.mode_of(first[1].get('sandbox'))!='danger-full-access':raise core.Refused('native_full_access_required')
         prepared=await asyncio.to_thread(snapshot,host.st,request['id'],work)
@@ -208,7 +208,7 @@ async def handle(host,request):
             try:
                 now=task_create._write_ceiling(host,work)
                 return (frame.worker_live() and host.agent_cfg is cfg and getattr(actor,'cur_send',None) is send
-                        and (frame.kind=='terminal' or provenance.owner_intent(provenance.turn_source(actor),send))
+                        and (frame.kind=='terminal' or provenance.owner_request(actor))
                         and all(a is b for a,b in zip(first[:3],now[:3])) and first[3]==now[3])
             except (task_create.Refused,OSError):return False
         inp={'purpose':'relink_owner_custom_skill','id':prepared['id'],'source':prepared['source'],'entry':prepared['mapping']['entry'],

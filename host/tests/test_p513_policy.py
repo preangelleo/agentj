@@ -49,12 +49,9 @@ class PaidLibrary(unittest.IsolatedAsyncioTestCase):
             # Keep the actual kernel peer/ancestor; its declared session start
             # no longer matches /proc, so it cannot be current invocation proof.
             host.agent.session['procStart'] = 'not-the-live-kernel-start'
-        elif ingress == 'revoked_root':
-            # Revoke the actual Host-held launch root, not a JSON/source label.
-            host.__dict__.get('_approval_origins', {}).pop(host.desktop_turn, None)
-            # #0302 (chairman 2026-11-09): a missing root alone no longer refuses the owner's own session process
-            # (owner_local). It stays refused when the process was born while a non-owner turn was open.
-            host._nonowner_floor, host._nonowner_spans = float('-inf'), [[float('-inf'), None]]   # child born in a guest turn
+        elif ingress == 'guest_turn':
+            # A guest's mail turn is the one running: the live Agent's own child has no owner behind it.
+            host.agent.native_source = provenance.email_guest('guest@example.com')
         else:
             self.assertEqual(ingress, 'valid')
         seen=[]
@@ -164,7 +161,7 @@ print(json.dumps(r))
 
     async def test_actual_invalid_or_revoked_native_ingress_has_zero_paid_and_script_effect(self):
         for consumer in ('paid','script'):
-            for ingress in ('invalid_start','revoked_root'):
+            for ingress in ('invalid_start','guest_turn'):
                 with self.subTest(consumer=consumer,ingress=ingress), tempfile.TemporaryDirectory() as d:
                     root=pathlib.Path(d);st=State(root/'state');st.init()
                     h=_owner_host(st,[]);ph=Phone(st,with_passkey=True);_ready(h,ph)

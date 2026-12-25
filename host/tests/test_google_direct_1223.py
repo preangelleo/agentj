@@ -193,7 +193,7 @@ class Direct(T.Adapter):
         run = self.google(return_value={"ok": True})
         for name, source in OTHERS.items():
             self.host.agent.cur_send = NS(source=source, turn=1, device=None)
-            # such a turn opens a non-owner span (note_turn), so no process of it ever gets a request frame
+            # while such a turn runs, no process of the session gets a request frame
             self.assertFalse(application_ingress._owner_source(source, self.host.agent.cur_send), name)
             self.assertFalse(application_ingress._owner_turn(self.host.agent), name)
             for op in OPS:

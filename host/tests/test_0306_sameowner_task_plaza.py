@@ -14,7 +14,7 @@ import time
 from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import patch
-from agentj import codex_procs, market, provenance
+from agentj import codex_procs, market, provenance, shared
 from agentj.state import State
 from test_l1 import Phone, _ready
 from _p541_device import _owner_host
@@ -53,13 +53,12 @@ class Journey(CardFixture, unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.send.delivery_allowed())
         self.adapter.cur_send=self.send
         self.adapter.native_source=self.send.source
-        # SharedClaudeAgent.turn preserves delegated tasks as foreign data, even after verified delivery.
+        # What SharedClaudeAgent.turn leaves for this send. vr-cloud-owner-false-reject-1224: a live task from their linked
+        # device is the owner's; "foreign" now means that an outsider's words came into the turn.
         self.adapter.untrusted_state='running'
-        self.adapter.untrusted_foreign=True
+        self.adapter.untrusted_foreign=shared.SharedClaudeAgent._outsiders(self.adapter,self.send)
+        self.assertFalse(self.adapter.untrusted_foreign)
         self.host.cur_turn=self.send.turn
-        from agentj import application_ingress
-        application_ingress.note_turn(self.host,self.send)
-        await asyncio.sleep(.08)
         self.env={**os.environ,'AGENTJ_STATE_DIR':str(self.st.root),'PYTHONPATH':str(Path(__file__).resolve().parents[1])}
         self.handlers=set()
         async def handle(reader,writer):
@@ -168,8 +167,6 @@ class Journey(CardFixture, unittest.IsolatedAsyncioTestCase):
 
     async def test_bilateral_task_actual_cli_raises_signed_card_and_installs_without_permission_promotion(self):
         original=copy.deepcopy((self.host.agent_cfg,self.adapter.thread))
-        from agentj.shared import application_ingress_span
-        application_ingress_span(self.adapter)
         rc,out,err,cards=await self.cli()
         self.assertEqual(provenance.turn_source(self.adapter)['kind'],'same_owner',out+err)
         self.assertEqual(rc,0,out+err)
@@ -262,7 +259,6 @@ class Journey(CardFixture, unittest.IsolatedAsyncioTestCase):
 
 
     async def test_actual_result_reply_receiver_cannot_create_new_install_intent(self):
-        from agentj import application_ingress
         before=len(self.sends)
         self.later_owner_turn(provenance.phone())
         sent=await self.source.tell(self.remote.keys.id,'Task requiring a result')
@@ -280,8 +276,6 @@ class Journey(CardFixture, unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.send.data.get('irt') or self.send.data.get('end'))
         self.adapter.native_source=self.send.source
         self.adapter.untrusted_state='running';self.adapter.untrusted_foreign=True
-        application_ingress.note_turn(self.host,self.send)
-        await asyncio.sleep(.08)
         rc,out,err,cards=await self.cli()
         self.assertNotEqual(rc,0,out+err);self.assertFalse(cards)
         self.assertFalse((self.e.home/'installed/demo-flow').exists())
@@ -320,7 +314,7 @@ for line in sys.stdin:
         self.addAsyncCleanup(stop)
         return proc
 
-    async def helper_request(self,proc,mode):
+    async def helper_request(self,proc,mode,passkey=True):
         before=len(self.cards())
         proc.stdin.write((json.dumps({'mode':mode,'args':['plaza','request','demo-flow','--harness','codex',
             '--workspace',str(self.e.home/'installed')]})+'\n').encode());await proc.stdin.drain()
@@ -329,41 +323,43 @@ for line in sys.stdin:
         for _ in range(500):
             cards=self.cards()[before:]
             if cards and not answered:
-                answered=True;await self.host._app(self.session,self.phone.answer(cards[-1],True))
+                answer=self.phone.answer(cards[-1],True)
+                if not passkey:answer.pop('sig');answer.pop('fa',None)
+                answered=True;await self.host._app(self.session,answer)
             if response.done():break
             await asyncio.sleep(.01)
         row=json.loads(await asyncio.wait_for(response,5))
         return row,self.cards()[before:]
 
     def later_owner_turn(self,source):
-        from agentj import application_ingress
-        application_ingress.close_span(self.host)
         self.adapter.cur_send=NS(source=source)
         self.adapter.native_source=source
         self.adapter.untrusted_state=None;self.adapter.untrusted_foreign=False
-        application_ingress.note_turn(self.host,self.adapter.cur_send)
 
-    async def test_task_born_helper_cannot_borrow_later_phone_owner_turn(self):
+    # vr-cloud-owner-false-reject-1224 (Agent J is a tunnel; the fingerprint decides, not which turn a process was started
+    # in): a helper an earlier task left behind gets the same card as any other command of the Agent, and nothing without it.
+    async def helper_gets_only_a_card(self,proc,mode):
+        result,cards=await self.helper_request(proc,mode,passkey=False)
+        self.assertNotEqual(result['rc'],0,result);self.assertEqual(len(cards),1)
+        self.assertFalse((self.e.home/'installed/demo-flow').exists(),'answered without the fingerprint')
+
+    async def test_task_born_helper_in_a_later_phone_owner_turn(self):
         proc=await self.born_helper()
         self.send.state='delivered'
         self.later_owner_turn(provenance.phone())
-        result,cards=await self.helper_request(proc,'direct')
-        self.assertNotEqual(result['rc'],0,result);self.assertFalse(cards)
-        self.assertFalse((self.e.home/'installed/demo-flow').exists())
+        await self.helper_gets_only_a_card(proc,'direct')
 
-    async def test_revoked_task_born_helper_cannot_borrow_later_system_turn(self):
+    async def test_revoked_task_born_helper_in_a_later_system_turn(self):
         proc=await self.born_helper()
         self.source.same_owner.consent(self.remote.keys.id,False)
-        self.later_owner_turn(provenance.system())
         result,cards=await self.helper_request(proc,'direct')
-        self.assertNotEqual(result['rc'],0,result);self.assertFalse(cards)
-        self.assertFalse((self.e.home/'installed/demo-flow').exists())
+        self.assertNotEqual(result['rc'],0,result);self.assertFalse(cards,'in the revoked device\'s own turn')
+        self.later_owner_turn(provenance.system())
+        await self.helper_gets_only_a_card(proc,'direct')
 
-    async def task_b_helper_negative(self,mode):
-        from agentj import application_ingress
+    async def task_b_helper(self,mode):
         from test_p71_peer_service import pmsg,settle_pending
         proc=await self.born_helper()
-        application_ingress.close_span(self.host)
         before=len(self.sends)
         self.source._on_pmsg(self.remote.keys.id,pmsg('New task B cannot inherit task A processes'))
         await settle_pending(self.source)
@@ -376,22 +372,18 @@ for line in sys.stdin:
             await asyncio.sleep(.005)
         self.assertTrue(await asyncio.wait_for(claim,3))
         self.adapter.cur_send=self.send=next_send;self.adapter.native_source=next_send.source
-        application_ingress.note_turn(self.host,next_send)
-        await asyncio.sleep(.08)
-        result,cards=await self.helper_request(proc,mode)
-        self.assertNotEqual(result['rc'],0,result);self.assertFalse(cards)
-        self.assertFalse((self.e.home/'installed/demo-flow').exists())
+        await self.helper_gets_only_a_card(proc,mode)
 
-    async def test_task_a_helper_cannot_borrow_task_b(self):
-        await self.task_b_helper_negative('direct')
+    async def test_task_a_helper_during_task_b(self):
+        await self.task_b_helper('direct')
 
-    async def test_task_a_helper_new_child_cannot_launder_itself_into_task_b(self):
-        await self.task_b_helper_negative('child')
+    async def test_task_a_helper_new_child_during_task_b(self):
+        await self.task_b_helper('child')
 
     async def group_install(self, outcome):
         """The normal authenticated My devices -> main queue path, without a model or CLI."""
-        from agentj.agent import Agent
         from agentj import application_ingress
+        from agentj.agent import Agent
         from unittest.mock import AsyncMock
         adapter = Agent(self.host, {"kind": "claude", "dir": str(self.work), "fence": True})
         adapter.kind = "claude"
@@ -411,7 +403,6 @@ for line in sys.stdin:
         finished = asyncio.Event()
         def start(text, send):
             self.host.cur_turn = send.turn
-            application_ingress.note_turn(self.host, send)
         self.host.agent_turn_start = start
         self.host.agent_turn_end = finished.set
         posted = await self.remote.devices.say(f"@{self.source.keys.id} agentj plaza request demo-flow")

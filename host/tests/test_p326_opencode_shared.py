@@ -106,7 +106,7 @@ class OwnerPortBad(_Extra):
             self.assertTrue(a.is_down())
             self.assertEqual(a.phase(), "failed")                 # the switch job's hello wait ends at once
             card = next(m for m in c.msgs() if "agent.shared_opencode_port" in m)
-            self.assertIn("agentj config unset agent.shared_opencode_port", card)
+            self.assertIn("agentj config set agent.session_mode independent && agentj service restart", card)
             self.assertNotIn("turn_empty", [e["ev"] for e in self.events()])   # already told: one card, not two
         self.run_chain(script)
 

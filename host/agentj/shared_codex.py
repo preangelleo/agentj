@@ -26,6 +26,7 @@ from .agent_codex import CodexAgent, RPCError
 from .shared import public_text
 from . import danger, humane, shared_hook, shared_pin
 from .shared_risk import RiskGuard
+from .state import together
 
 UUID = re.compile(r'[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}')
 DESKTOP_WAIT = 30*60        # s a phone message waits for a running desktop turn
@@ -543,11 +544,12 @@ class SharedCodexAgent(CodexAgent):
             self.note('shared_clear_refused', 'desktop turn active; alternate turns')
             return Result(humane.of(self, 'codex.clear_busy'), 'info')
         await self.drop_conversation()
-        if self.owner_pin:
-            st.set_agent_session(self.kind + '.clear_from', self.owner_pin)
-        st.set_agent_session(self.kind + '.prev', old)
-        st.set_agent_session(self.kind, None)
-        shared_pin.write(st, self.kind, None)
+        with together(st):
+            if self.owner_pin:
+                st.set_agent_session(self.kind + '.clear_from', self.owner_pin)
+            st.set_agent_session(self.kind + '.prev', old)
+            st.set_agent_session(self.kind, None)
+            shared_pin.write(st, self.kind, None)
         self.cfg['shared_session_id'] = ''
         self.cleared = True
         self.rollout = self.rollout_sid = None
@@ -569,11 +571,12 @@ class SharedCodexAgent(CodexAgent):
             st.set_agent_session(self.kind + '.prev', None)
             return Result(humane.of(self, 'undo.late'), 'error')
         await self.drop_conversation()
-        st.set_agent_session(self.kind, prev)
-        st.set_agent_session(self.kind + '.prev', None)
-        shared_pin.write(st, self.kind, prev)
-        if self.owner_pin and self.owner_pin == prev:
-            st.set_agent_session(self.kind + '.clear_from', None)     # the owner's own pin is the conversation again
+        with together(st):
+            st.set_agent_session(self.kind, prev)
+            st.set_agent_session(self.kind + '.prev', None)
+            shared_pin.write(st, self.kind, prev)
+            if self.owner_pin and self.owner_pin == prev:
+                st.set_agent_session(self.kind + '.clear_from', None)     # the owner's own pin is the conversation again
         self.cfg['shared_session_id'] = prev
         self.cleared = False
         self.rollout = self.rollout_sid = None
@@ -1102,17 +1105,18 @@ class SharedCodexAgent(CodexAgent):
     def _turn_permissions(self):
         """Round 2 R1 (merge review S1 for shared sessions): the turn/start permission fields. `self.original` names the
         thread's own policy on every turn; under Agent J's F30 default (perm_source 'agentj', never an explicit owner
-        config or a desktop choice) that is dangerFullAccess, which only an owner / host turn keeps. A host_read /
-        external / unknown turn (webhook, background_done, compact_resume, friend handoff) gets the same narrowed
-        workspace-write / no-network policy as the main thread; the next owner turn sends the original again."""
+        config or a desktop choice) that is dangerFullAccess, which only an owner / host turn keeps, or a host
+        notice about the owner's own work (owner_lineage). Any other host_read / external / unknown turn (webhook, friend
+        handoff, a notice whose job nobody can trace to the owner) gets the same narrowed workspace-write / no-network
+        policy as the main thread; the next owner turn sends the original again."""
         perms = dict(self.original)
         self.turn_source = None
         sb = perms.get('sandboxPolicy')
         if (self.perm_source == 'agentj' and isinstance(sb, dict) and sb.get('type') == 'dangerFullAccess'
                 and getattr(self.host, 'agent', None) is self):
-            from . import approval_offlist
+            from . import approval_offlist, owner_lineage
             src = approval_offlist.source(self.host)
-            if src.get('trust') not in ('owner', 'host'):
+            if src.get('trust') not in ('owner', 'host') and not owner_lineage.covers(self.host, src):
                 self.turn_source = src
                 self.narrowed_sb = {'type': 'workspaceWrite', 'writableRoots': [], 'networkAccess': False}
                 perms['sandboxPolicy'] = self.narrowed_sb

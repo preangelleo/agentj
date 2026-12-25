@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 WHITELIST = ("clear", "compact", "model", "context", "cost", "usage", "status", "help", "stop", "update")
 ALIAS = {"new": "clear"}
 INTERNAL = ("undo_clear",)                      # the phone's 「撤销清空」 button (never typed)
-AGENT_CMDS = ("switch-harness", "feedback-to-agentj-father", "learn")
+AGENT_CMDS = ("switch-harness", "feedback-to-agentj-father", "learn", "pending")
 LABEL = {"clear": "清空", "compact": "压缩", "model": "换模型", "context": "上下文", "cost": "花费", "usage": "用量",
          "status": "状态", "help": "帮助", "stop": "停止", "undo_clear": "撤销清空", "skill": "技能", "refused": "命令", "goal": "目标", "reload": "重新加载",
          "reset": "重置连接"}
@@ -54,6 +54,7 @@ PHONE_COMMANDS = (
     ('reload', '重新加载设置', 'Reload settings'),
     ('reset', '逐步修复连接（照常确认）', 'Repair the connection (normal confirmation)'),
     ('switch-harness', '检查并切换 AI', 'Check and switch the AI'),
+    ('pending', '查看待审批的任务', 'See what is waiting for you'),
     ('goal', '设置要完成的目标', 'Set a goal'),
     ('recover-background', '核对后台结果', 'Verify background results'),
 )

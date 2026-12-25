@@ -12,7 +12,7 @@ import shutil
 import sys
 import unittest
 from unittest.mock import patch
-from agentj import approval_material, approval_review, privacy, support
+from agentj import approval_material, approval_review, privacy, provenance, support
 from agentj.compose import Send
 import test_stella_codex_children as stella_fixtures
 
@@ -57,12 +57,12 @@ class NativeFeedback(unittest.IsolatedAsyncioTestCase):
         self.h.agent_cfg = self.a.cfg
         self.h.busy.set_context('feedback-native',harness='codex',cwd=str(self.root),pid=self.worker.pid)
         self.proof_rows=[]
-        original_scope=approval_material._direct_scope
+        original_scope=approval_material.scope
         def observe_scope(host,peer,**kw):
             result=original_scope(host,peer,**kw)
             if host is self.h:self.proof_rows.append({'kind':result.get('kind') if result else None})
             return result
-        observer=patch.object(approval_material,'_direct_scope',side_effect=observe_scope)
+        observer=patch.object(approval_material,'scope',side_effect=observe_scope)
         observer.start();self.addCleanup(observer.stop)
         receipt=getattr(self.broker,'feedback_receipt',None)
         if receipt is not None:
@@ -103,8 +103,6 @@ class NativeFeedback(unittest.IsolatedAsyncioTestCase):
 
     async def test_fenced_owner_update_opens_one_version_bound_phone_card(self):
         from agentj import update
-        approval_material.turn_start(self.h, self.send)
-        await asyncio.sleep(.035)
         with patch.object(update, 'check', return_value={'status':'newer', 'latest':'1.2.3'}):
             for _ in range(2):
                 result = await self.update_offer()
@@ -112,7 +110,7 @@ class NativeFeedback(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(self.h.upg['target'], '1.2.3')
                 self.assertEqual(result['id'], self.h.upg['id'])
             self.assertEqual(result['card'], 'reused')
-            self.a.cur_send = None
+            self.a.cur_send = Send('friend', 'friend-task', 999, source=provenance.HostFriend(kind='friend_task'))
             self.assertFalse((await self.update_offer())['ok'])
 
     async def update_offer(self):

@@ -280,6 +280,13 @@ export function openItem() {
   return elapsed;
 }
 export const openCount = () => S.order.length;
+/** The 待审批 list opens one certain card: it goes in front of the others. */
+export function raiseCard(id) {
+  if (!S.asks.has(id) && !S.qs.has(id)) return false;
+  S.order = [id, ...S.order.filter((x) => x !== id)];
+  onChange();
+  return true;
+}
 
 // ---------------------------------------------------------------- status / meter / models
 const sessionHelpReasons = new WeakMap();
@@ -314,12 +321,13 @@ const pct = (x) => (x && typeof x.pct === 'number' && isFinite(x.pct) ? Math.max
 function usage() {
   const m = S.meter;
   if (!m) return {};
-  const ctx = m.ctx && Number.isFinite(m.ctx.pct) ? Math.max(0, Math.min(100, Math.round(m.ctx.pct))) : m.ctx && Number.isFinite(m.ctx.used) && Number.isFinite(m.ctx.max) && m.ctx.max > 0 ? Math.max(0, Math.min(100, Math.round(m.ctx.used / m.ctx.max * 100))) : null;
+  // the harness's own percentage is the level; one that is not 0–100 is no reading (vr-cloud-context-meter-1224)
+  const ctx = m.ctx && m.ctx.pct != null ? (Number.isFinite(m.ctx.pct) && m.ctx.pct >= 0 && m.ctx.pct <= 100 ? Math.round(m.ctx.pct) : null) : m.ctx && Number.isFinite(m.ctx.used) && Number.isFinite(m.ctx.max) && m.ctx.max > 0 ? Math.max(0, Math.min(100, Math.round(m.ctx.used / m.ctx.max * 100))) : null;
   return { heartbeat_usage: m.heartbeat_usage && typeof m.heartbeat_usage === 'object' ? m.heartbeat_usage : null, source: 'meter', shared_follow: m.shared_follow && ['claude','codex','opencode'].includes(m.shared_follow.agent) && typeof m.shared_follow.id === 'string' && /^[a-f0-9]{32}$/.test(m.shared_follow.id) ? {agent:m.shared_follow.agent,id:m.shared_follow.id} : null, shared_writer: m.shared_writer && typeof m.shared_writer === 'object' ? Object.fromEntries(['zh','en'].filter(l => typeof m.shared_writer[l] === 'string').map(l => [l, m.shared_writer[l].slice(0, 600)])) : null, shared_status: ['following','desktop_writer'].includes(m.shared_status) ? m.shared_status : null, model: typeof m.model_name === 'string' && m.model_name ? m.model_name.slice(0, 64) : (typeof m.model === 'string' ? m.model : null),
     model_id: typeof m.model === 'string' ? m.model : null, effort: typeof m.effort === 'string' ? m.effort.slice(0, 16) : null,
     ...(Array.isArray(m.quota_windows) ? {quota_windows:m.quota_windows} : {}),
     ...(m.reset_credits && typeof m.reset_credits === 'object' ? {reset_credits:m.reset_credits} : {}),
-    context_used:m.ctx?.used, context_limit:m.ctx?.max,
+    context_used:m.ctx?.used, context_limit:m.ctx?.window ?? m.ctx?.max,   // window = what the percentage is of; max = the whole window
     week_pct: pct(m.week), five_hour_pct: pct(m.h5), context_pct: ctx, h5_reset: m.h5 && m.h5.reset, week_reset: m.week && m.week.reset,
     // P433 (#196): when each reading was measured (the host stamps `at`; a status-line reading has source_at) and whether a
     // confirmed limit made it stale — never the moment this phone happened to receive it
@@ -416,10 +424,6 @@ export function toPage(t) {
     // host system turn with the exact payload-free privacy card gets retry copy.
     ...(src.k === 'sys' && !src.via && t.card?.kind === 'support_feedback_retry'
       && Object.keys(t.card).length === 1 ? {feedbackRetry:true} : {}),
-    // Inspect the wire source before unknown kinds get the system presentation.
-    ...(src.k === 'sys' && src.text === '' && Object.keys(src).every(k => ['k','text','name'].includes(k))
-      && t.end === 'done' && t.card?.recovery === 'refresh_turn' && Object.keys(t.card).length === 1
-      ? {refreshTurn:true} : {}),
     silent: t.silent === true,
     silent_reply: t.silent === true && typeof reply.pre === "string" ? dropReplacement(reply.pre) : "",
     part: Array.isArray(reply.part) && reply.part.length === 2 ? reply.part.map(Number) : null,

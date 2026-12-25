@@ -10,7 +10,7 @@
 // is never a command. Everything is createElement + textContent.
 
 export const KNOWN = new Set(['clear', 'new', 'compact', 'model', 'context', 'cost', 'usage', 'status', 'help', 'stop', 'my-agent-id',
-  'add-friend', 'telegram-pair', 'update', 'reload', 'reset', 'switch-harness', 'goal', 'recover-background']);
+  'add-friend', 'telegram-pair', 'update', 'reload', 'reset', 'switch-harness', 'goal', 'pending', 'recover-background']);
 // security C-1: only commands that change nothing go at once (/compact rewrites the session's context → fill only)
 export const SEND = new Set(['recover-background', 'context', 'cost', 'usage', 'status', 'help', 'my-agent-id']);
 const HEX64 = /^[a-f0-9]{64}$/;

@@ -272,7 +272,7 @@ def main_launch_chain(host, pid, table):
 
 
 def policy(host, req, pid, uid):
-    from . import approval_material, busy_launch, codex_perm, ctl_auth
+    from . import approval_material, busy_launch, codex_perm, ctl_auth, owner_lineage
     if uid != os.getuid() or type(pid) is not int or pid <= 1:
         raise Refusal('caller_unverified', 'unverified caller; use the paired Host session')
     table = caller_table(pid)
@@ -292,6 +292,11 @@ def policy(host, req, pid, uid):
     origin = approval_material.verified_caller_origin(host, pid)
     if (not origin or origin.get('verified') is not True or origin.get('suspicious')) and _session_peer(host, pid, table):
         # Ordinary work inherits the native session, never synthetic owner authority.
+        origin = copy.deepcopy(origin or {})
+    elif ((not origin or origin.get('verified') is not True or origin.get('suspicious'))
+            and not sys.platform.startswith('linux') and owner_lineage.caller(host, pid) is not None):
+        # macOS: no /proc table for _session_peer. The caller is a process of this very session, in a turn that goes
+        # back to the owner (their own, their other device's, or a host notice about the work they started).
         origin = copy.deepcopy(origin or {})
     elif not origin or origin.get('verified') is not True or origin.get('suspicious'):
         if not sys.platform.startswith('linux'):
@@ -348,7 +353,8 @@ def policy(host, req, pid, uid):
 
 
 async def start(host, req, pid, uid, *, relay_profile=None):
-    from . import busy, approval_review, busy_launch
+    from . import busy, approval_review, busy_launch, owner_lineage
+    from .core import process_evidence
     if host.stopped():
         raise Refusal('stopped', 'Stop everything is on; native dispatch was not started')
     key = req.get('key')
@@ -377,10 +383,16 @@ async def start(host, req, pid, uid, *, relay_profile=None):
     launch = host.busy.launch
     table = busy_launch.procs()
     chain = main_launch_chain(host, pid, table) if table.get(pid, (None, None, None))[2] == proc_start else None
+    lineage = () if type(origin) is _TerminalOrigin else owner_lineage.caller(host, pid)
+    born = (process_evidence.row(pid) or (None, 0))[1]
     with launch.lock:
+        if sys.platform == 'darwin' and lineage is not None and launch.open and launch.open[1] and born >= launch.open[0]:
+            chain = launch.open[2]       # the same proof as main_launch_chain, from the macOS process rows
         launch.jobs[key] = {f: str(it.get(f) or '')[:400] for f in ('who', 'label', 'report')} | busy.restart_meta(it)
         if chain:
             launch.jobs[key]['chain'] = chain
+        if lineage is not None:
+            launch.jobs[key]['lineage'] = lineage
         launch.dirty = True
     launch.save()
     receipt = {'ok': True, 'key': key, 'manager': 'host-native-adapter',

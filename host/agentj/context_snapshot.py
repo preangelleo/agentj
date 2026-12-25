@@ -1,6 +1,8 @@
-"""One conservative context-window percentage for phone, heartbeat and compaction.
+"""One context percentage for phone, heartbeat and compaction: the harness's own when it reports one.
 
 Never substitute model aliases or cumulative spend for a missing native window.
+Newer Claude Code measures its percentage against the auto-compaction window, not `max` (the whole window), so the two may
+differ by any amount (vr-cloud-context-meter-1224); that window is configurable and is only ever derived from a reading.
 """
 import math
 import time
@@ -13,7 +15,7 @@ def number(v):
 
 
 def display_percent(ctx):
-    """Return a native phone percentage, even when used/max is unavailable."""
+    """The percentage the harness reported itself, when it is a sane one."""
     if not isinstance(ctx, dict):
         return None
     value = ctx.get('pct')
@@ -21,28 +23,44 @@ def display_percent(ctx):
 
 
 def percent(ctx):
-    """Return a threshold-safe percentage; pct-only readings are unknown."""
+    """The one number for the water, the notices and compaction: the reported percentage, else used / max; None = broken."""
     if not isinstance(ctx, dict):
         return None
+    if ctx.get('pct') is not None:
+        return display_percent(ctx)
     used, maximum = ctx.get('used'), ctx.get('max')
-    native = display_percent(ctx)
-    if used is None or maximum is None or not number(used) or not number(maximum) or maximum <= 0 or used > maximum:
+    if not number(used) or not number(maximum) or maximum <= 0 or used > maximum:
         return None
-    actual = 100 * used / maximum
-    # Claude Code reports a rounded percentage; allow one percentage point for rounding.
-    if native is not None and abs(native - actual) > 1:
-        return None
-    return actual
+    return 100 * used / maximum
+
+
+def view(ctx):
+    """`ctx` with `window`, the limit its percentage is measured against, so used / window / pct agree. When they cannot
+    (no usable count, or a window larger than the whole one) only the percentage stays. Readings without one: unchanged."""
+    if ctx.get('pct') is None:
+        return ctx
+    pct, used, maximum = ctx['pct'], ctx.get('used'), ctx.get('max')
+    whole = maximum if number(maximum) and maximum > 0 else None
+    window = None
+    if number(used):
+        # The reported percentage is a rounded one and may leave the last reply out: half a point from used / max means
+        # max is the exact limit; so does a full point when the derived one would be larger than the whole window.
+        off = abs(pct - 100 * used / whole) if whole else None
+        derived = round(100 * used / pct) if used and pct else None
+        if off is not None and off <= 0.5:
+            window = whole
+        elif derived and (whole is None or derived <= whole):
+            window = derived
+        elif off is not None and off <= 1:
+            window = whole
+    if window is None:
+        return {k: v for k, v in ctx.items() if k not in ('used', 'max')}
+    return {**ctx, 'window': window}
 
 
 def current(host):
     ctx = (getattr(host, 'meter_state', None) or {}).get('ctx')
-    # A native pct without a token window is display-only; notices still require percent().
-    if percent(ctx) is None and display_percent(ctx) is None:
-        return None
-    # An explicitly inconsistent token window is not a trustworthy phone reading either.
-    if display_percent(ctx) is not None and ctx.get('used') is not None and ctx.get('max') is not None \
-            and percent(ctx) is None:
+    if percent(ctx) is None:
         return None
     agent = getattr(host, 'agent', None)
     if not agent:
@@ -71,4 +89,4 @@ def current(host):
             native = getattr(agent, '_native_last', None)
             if isinstance(native, dict) and native.get('source_at') != ctx.get('at'):
                 return None
-    return ctx
+    return view(ctx)

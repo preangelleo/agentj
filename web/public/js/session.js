@@ -305,6 +305,7 @@ function readCaps(m) {
   peer.mq = peer.p33 && Array.isArray(m.caps) && m.caps.includes('mq5');        // P286 (§10.6): ≤ 5 quotes in one say
   peer.ss = peer.p33 && Array.isArray(m.caps) && m.caps.includes('ss1');        // P398 (§10.2): answers say_sync
   peer.queuedrop1 = peer.p33 && Array.isArray(m.caps) && m.caps.includes('queuedrop1');   // 0378: answers queue_drop (one queued page / all)
+  peer.pend1 = peer.p33 && Array.isArray(m.caps) && m.caps.includes('pend1');   // §10.2c: keeps the 待审批 list
   peer.assist_term1 = peer.p33 && Array.isArray(m.caps) && m.caps.includes('assist_term1');
   peer.assist1 = peer.p33 && Array.isArray(m.caps) && m.caps.includes('assist1');   // 0.26.9 #468 (§B2): official remote assist (js/assist.js)
   Object.assign(peer, hostKind(m));                   // P287: what the offline line says if this computer goes away

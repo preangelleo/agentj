@@ -1,6 +1,6 @@
-"""0304 A2-①: a card for owner-quoted material is SENT (live list_approval path, no envelope suppression) and its envelope
-says where the material came from: source.suspicious, source.channel = the material's channel, source.root.verified = True
-for the owner's own turn; a guest / group / unknown turn keeps root.verified False (the page shows the outside warning)."""
+"""0304 A2-①: a card for owner-quoted material is SENT (live list_approval path, no envelope suppression). Quoting outside
+material does not change who asked (vr-cloud-owner-false-reject-1224: no content or source judgment), so its envelope names
+the owner's own message; a guest / group / unknown turn keeps root.verified False (the page shows the outside warning)."""
 import _hermetic  # noqa: F401
 import unittest
 
@@ -22,7 +22,7 @@ class QuoteLabel(LiveCards):
         # the card's source envelope, so the vehicle is one of Agent J's own UV commands.
         self.open = lambda *a, _open=self.open: _open(*VEHICLE)
 
-    async def test_owner_quote_card_sent_with_material_label(self):
+    async def test_owner_quote_card_names_the_owners_message(self):
         for channel, row in MATERIAL.items():
             material = self.h.hist_add(dict(row), '', 'done')
             for owner_row, source in (({'k': 'phone', 'name': '你', 'text': '处理一下'}, provenance.phone()),
@@ -31,10 +31,10 @@ class QuoteLabel(LiveCards):
                 self.turn(owner_row, source, quote=material)
                 task, a = await self.open()
                 env = a.envelope['source']
-                self.assertTrue(env['suspicious'], (channel, source))
-                self.assertEqual(env['channel'], channel)
-                self.assertIs(env['root']['verified'], True, 'the owner asked; the material is quoted')
-                self.assertIn(row['text'][:20], env['text'], 'the material itself stays on the card')
+                self.assertFalse(env['suspicious'], (channel, source))
+                self.assertIs(env['verified'], True)
+                self.assertEqual(env['channel'], owner_row['k'])
+                self.assertEqual(env['text'], owner_row['text'])
                 await self.close(task, a)
                 self.h.asks.clear()
 

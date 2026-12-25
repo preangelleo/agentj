@@ -179,10 +179,13 @@ def _save(st, d: dict) -> None:
 
 def owner_turn(agent) -> bool:
     """Is the turn now running the owner's own (N5)? Only then do its commands count towards a suggestion: not a group /
-    guest / e-mail-guest / automation message, not a same-owner or friend task (this turn's Send, or — the shared session —
-    the source the native session may still be running), not a phone turn whose source is not the owner. Errs to False."""
+    guest / e-mail-guest / automation message, not a friend task or an unproven same-owner one (this turn's Send, or — the
+    shared session — the source the native session may still be running), not a phone turn whose source is not the owner.
+    A proven request from the owner's other device counts like the owner's (2026-12-24). Errs to False."""
     from . import provenance
     try:
+        if provenance.same_owner_turn(agent):
+            return True
         if provenance.untrusted_turn(agent) or provenance.same_owner_source(agent):
             return False
         if getattr(agent, "phone_turn", False) and not provenance.is_owner(getattr(agent, "pending_source", None)):

@@ -21,12 +21,15 @@ ISSUER=wire.unb64u('XwR9RvhcZ3uFFDthatG1_eDojDdyYPyDHIWwxFOeeTQ')
 RENEW_EVERY=60
 VISITOR_IDLE=1800
 LEGACY_RECONNECT=240
+# A registration the cloud refuses (409, 403, 404 …) stays refused until something changes: at most this far apart.
+REFUSED_CAP=3600
 
 class Runtime:
     def __init__(self,manager):
         self.manager=manager;self.host=manager.host;self.seated=True;self.tasks={};self.active={};self.stopping=False;self.epochs={};self.synced={};self.pruned=0;self.telegram_tasks={};self.telegram_epochs={};self.telegram_targets={}
         self.knowledge_tasks={}
         self.registration_tasks={};self.registration_backoffs={};self.registration_tickets={}
+        self.refusals={};self.linked=None   # bot -> (the epoch the cloud refused, its own waits); the seat and account link it was asked with
         self.owner_guest=None
     def seat_ok(self):
         f=getattr(self.host,'seat_refusal',None)
@@ -44,6 +47,8 @@ class Runtime:
                 if configured.exists() and time.monotonic()-self.pruned>=3600:self.manager.state().prune();self.pruned=time.monotonic()
                 seated=self.seat_ok()
                 if seated!=self.seated:self.host.st.log('bots',outcome='seat_resumed' if seated else 'seat_paused');self.seated=seated
+                link=cloud.read_cloud(self.host.st);link=(seated,link and (link.get('host_id'),link.get('linked_at')))
+                if link!=self.linked:self.linked=link;self.refusals.clear()
                 wanted={b['id'] for b in bots if b['enabled'] and not self.manager.state().lifecycle(b['id'])['removed']} if seated and cloud.read_cloud(self.host.st) and not self.host.stopped() else set()
                 for bid in list(self.tasks):
                     if bid not in wanted or self.tasks[bid].done() or self.epochs.get(bid)!=self.manager.state().lifecycle(bid)['epoch']:
@@ -113,7 +118,10 @@ class Runtime:
         task=self.registration_tasks.get(bid)
         if task is None or task.done():
             backoff=self.registration_backoffs.setdefault(bid,Backoff())
-            if backoff.remaining():raise BotError('registration_unavailable')
+            # Every save by the owner is a new epoch: a refusal of the old one does not hold it back.
+            refused=self.refusals.get(bid)
+            if refused and refused[0]!=epoch:refused=None;del self.refusals[bid]
+            if backoff.remaining() or refused and refused[1].remaining():raise BotError('registration_unavailable')
             task=asyncio.create_task(self._register_attempt(bid,backoff))
             # Shield HTTP work from one caller cancelling; all entry points share this flight.
             task.add_done_callback(lambda done: None if done.cancelled() else done.exception())
@@ -129,7 +137,7 @@ class Runtime:
             backoff.failed()
             raise
         self.registration_tickets[bid]=(ticket,epoch,time.monotonic())
-        backoff.reset()
+        backoff.reset();self.refusals.pop(bid,None)
         return ticket,epoch
     async def _register_request(self,bid,backoff):
         store=self.manager.state();c=store.get(bid);now=int(time.time());life=store.lifecycle(bid);epoch=life['epoch']
@@ -141,6 +149,10 @@ class Runtime:
         code,value=await in_daemon_thread(cloud.post_json,cloud.api_url(self.host.st)+'/v1/host/bots/register',cloud.envelope('agentjarvis-host-bots-register-v1',inner,self.host.sk))
         if code!=200 or not isinstance(value.get('host_ticket'),dict):
             backoff.failed(cloud.status_class(code),response_delay(code,value))
+            if code!=429 and code<500:
+                kept=self.refusals.get(bid)
+                if not kept or kept[0]!=epoch:kept=self.refusals[bid]=(epoch,Backoff(cap=REFUSED_CAP,clock=lambda:time.monotonic()))
+                kept[1].failed()
             raise BotError('registration_unavailable')
         if manifest['status']=='removed':
             # Exactly the manifest the cloud just accepted. A failed write only costs another registration next minute.

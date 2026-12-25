@@ -98,7 +98,7 @@ test('ninth and later normal replies keep visibility checks, quote binding and o
     assert.deepEqual(sent, []);
     hit = ninth;
     await tap(ninth);
-    assert.deepEqual(sent, [['选项9', page]]);
+    assert.deepEqual(sent, [['选项9', page, {id: 5, g: '0'}]]);   // §10.2c: which group was answered; the words are the same
     assert.equal(tenth.getAttribute('aria-disabled'), 'true');
     hit = tenth;
     await tap(tenth);

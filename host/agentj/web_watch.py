@@ -393,19 +393,22 @@ def message(lang, name, kind, why):
             if lang == "zh" else f"Page watch “{name}” is failing ({why}). Check agentj heartbeat watch list.")
 
 
-async def handle(host, req, writer):
+def owner(host):
     from . import application_ingress, provenance
-    from .shared_hook import peer_pid
+    actor = application_ingress.actor(host)
+    return (actor == "terminal" or actor == "native"
+            and provenance.owner_turn_contract(host.agent) == "direct_owner_turn"
+            or actor == "task_local" and provenance.same_owner_turn(host.agent))
 
-    def allowed():
-        actor = application_ingress.actor(host)
-        return (actor == "terminal" or actor in ("owner_local", "native")
-                and provenance.owner_turn_contract(host.agent) == "direct_owner_turn")
+
+async def handle(host, req, writer):
+    from . import application_ingress
+    from .shared_hook import peer_pid
 
     pid, uid = peer_pid(writer.get_extra_info("socket"))
     with application_ingress.native(host, writer, req, pid, uid):
         try:
-            return await host.heartbeat.watch.command(req, allowed=allowed)
+            return await host.heartbeat.watch.command(req, allowed=lambda: owner(host))
         except FetchError as exc:
             return {"ok": False, "why": str(exc)}
         except (OSError, ValueError):

@@ -5,12 +5,11 @@ import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
-import time
 import sys
 import unittest
 from unittest.mock import patch
 
-from agentj import approval_material, approvals, cloud, library, names, provenance, wire
+from agentj import approval_review, approvals, cloud, library, names, provenance, wire
 from agentj.browser_login import RequestPhone
 import test_p551_confirm_levels as levels
 from _p541_device import Phone
@@ -62,8 +61,6 @@ class Cards(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.h.elevate.stop)
         await self.h._app(self.s, {'t': 'msg', 'text': '用点数查'})
         self.send = self.a.cur_send
-        approval_material.turn_start(self.h, self.send)
-        await asyncio.sleep(.08)
 
     async def reap(self):
         self.a.proc.stdin.close()
@@ -167,10 +164,14 @@ class Cards(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn(result.get('result'), ('approved', 'done'))
                 self.assertFalse(result.get('ok'))
 
-    async def test_unproved_caller_with_terminal_label(self):
+    async def test_owner_typing_at_the_computer_gets_the_card(self):
         self.a.cur_send = None
         self.a.native_source = provenance.terminal()
-        await self.request(self.sudo())
+        self.send = self.h.hist_add({'k': 'terminal', 'text': 'Enable ownership'}, '', 'open')
+        self.send = SimpleNamespace(turn=self.send['id'])
+        self.h.desktop_turn = self.send.turn
+        approval_review.remember(self.h, self.h.hist.get(self.send.turn), provenance.terminal())
+        self.assertEqual((await self.request(self.sudo(), 'elev'))['result'], 'denied')
 
     async def test_cancel_while_card_is_open(self):
         import test_f17
@@ -208,20 +209,11 @@ class Cards(unittest.IsolatedAsyncioTestCase):
         a, pid = self.a, self.a.proc.pid
         a.session = dict(pid=pid, procStart=darwin_rows(pid)[2], sessionId='fixture')
         a.host, a.phone_turn, a.native_source, a.transcript = self.h, True, provenance.phone(), 'fixture'
-        a.bg_known, a.bg_live = (pid, a.session['procStart']), {}
-        a.native_request = SimpleNamespace(send=self.send, created_at=time.time())
-        a._pending_phone_record = lambda: a.native_request
-        a.read_transcript = lambda: setattr(a, 'phone_seen', True)
-        a.observe_phone_delivery = shared.SharedClaudeAgent.observe_phone_delivery.__get__(a)
-        self.h._nonowner_floor = time.time() - 10
         mac = SimpleNamespace(platform='darwin')
         with patch.object(process_evidence, 'darwin_row', darwin_rows), patch.object(process_evidence, 'sys', mac), \
-                patch.object(approval_material, 'sys', mac), patch.object(shared, 'sys', mac):
-            approval_material.turn_start(self.h, self.send)
-            await asyncio.sleep(.08)
+                patch.object(shared, 'sys', mac):
             a.phone_seen = False
             await self.request(req, expected)
-            self.assertTrue(a.phone_seen)
 
     async def test_file_receipt_checks_revocation_and_original_owner(self):
         from agentj import card_turn
@@ -246,7 +238,7 @@ class Cards(unittest.IsolatedAsyncioTestCase):
 
     async def test_socket_cannot_claim_internal_import_or_start_service(self):
         self.send.source = provenance.system()
-        result = await self.request(self.files())
+        result = await self.request(self.files(), 'question')    # the Agent's own follow-up turn asks; the owner says no
         self.assertFalse(result.get('ok'))
         self.assertFalse(list(Path.cwd().rglob('draft.md')))
         result = await self.request(dict(self.sudo(), argv=['agentj', 'service', 'start']))

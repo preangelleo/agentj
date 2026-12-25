@@ -367,16 +367,6 @@ def claude_send(session: dict, text: str, source: dict | None = None) -> None:
 BACKGROUND_WAIT = 150
 
 
-def application_ingress_span(agent, *, pending_phone_prompt=None):
-    """#0302 r3: a native turn whose source is not the owner's opens a guest span (processes born in it never act as owner)."""
-    from . import application_ingress
-    host = getattr(agent, "host", None)
-    if host is not None:
-        application_ingress.task_begin(host)
-        if not application_ingress._owner_source(getattr(agent, "native_source", None), getattr(agent, "cur_send", None)):
-            application_ingress.open_span(host, native=True, pending_phone_prompt=pending_phone_prompt)
-
-
 class RecentIds:
     """A set of the newest `cap` ids, oldest evicted first: `in`, `add`, `clear`, `len`. An id the observer skipped as a
     duplicate is never re-added, so eviction follows first sight."""
@@ -473,15 +463,11 @@ class SharedClaudeAgent(Agent):
         self.bg_parent = {}
         self.bg_live = {}
         self.bg_live_gen = None         # only the bound Claude process generation owns this inventory
-        # Main Stop can attest the process generation that reported the background list.
-        self.bg_known = None
         self.bg_nested = {}
-        self.bg_clean = None            # (pid, procStart, process_evidence.now()) of the last empty main background list
         self.bg_stopped = {}
-        self.bg_overflow = None         # (pid, procStart) whose nested inventory overflowed: unknown for that generation
         self.main_seen_at = __import__("time").monotonic()
         self.pending_text = ""
-        self._pending_envelope = None
+        self._pending_envelope = self._merged_envelope = None
         self.last_phone_prompt = None
         self.pending_source = provenance.normalize(None)
         self.native_source = provenance.normalize(None)
@@ -489,7 +475,9 @@ class SharedClaudeAgent(Agent):
         self.held = []
         self.untrusted_state = None    # B1: None | "pending" (group envelope sent) | "running" (native turn seen)
         self.untrusted_foreign = False
-        self.peer_low = False           # #455 B1: this turn already met outside input — no peer record lifts it before turn end
+        self.resumes_outsider = False   # application_ingress.outsider of the last turn, for what goes on without a message
+        self.rests_on = ()              # native_owner_launch.links, for the same
+        self.peer_low = False          # #455 B1: this turn already met outside input — no peer record lifts it before turn end
         self.untrusted_at = 0.0
         self.failed_start = False
         self.session_help = False
@@ -601,14 +589,20 @@ class SharedClaudeAgent(Agent):
     def untrusted(self) -> bool:
 
         import time
-        if self.untrusted_state and time.monotonic() - self.untrusted_at > DESKTOP_IDLE_WAIT:
+        if (self.untrusted_state and time.monotonic() - self.untrusted_at > DESKTOP_IDLE_WAIT
+                and not (self.untrusted_foreign and self.cur_send is not None and not self.done.is_set())):      # that turn still runs
             self.untrusted_state = None
         return self.untrusted_state is not None
+
+    def _outsiders(self, send) -> bool:
+        """Neither the host's own line nor the owner's words from their Telegram, WeChat, mailbox or other linked device."""
+        return not (provenance.unattended_send(send) or provenance.owner_intent(getattr(send, "source", None), send)
+                    or provenance.same_owner_send(getattr(self, "host", None), send))
 
     def _mark_untrusted(self, state, foreign=None):
         import time
         if foreign is None:
-            foreign = not provenance.unattended_send(getattr(self, "cur_send", None))
+            foreign = self._outsiders(getattr(self, "cur_send", None))
         self.untrusted_foreign = (getattr(self, "native_turn", False) and getattr(self, "untrusted_foreign", False)) or foreign
         self.untrusted_state, self.untrusted_at = state, time.monotonic()
         if state == "pending":
@@ -619,8 +613,16 @@ class SharedClaudeAgent(Agent):
         for d in (self.permissions, self.risk_requests, self.risk_grants, self.risk_denied, self.risk_child_denied):
             d.clear()
 
-    def _host_turn(self, state="pending"):
+    def _keep_owner(self):
+        """Whose the running turn is, for what goes on after it without a message."""
+        from . import application_ingress
+        self.resumes_outsider = application_ingress.outsider(self)
+        self.rests_on = native_owner_launch.links(self)
+
+    def _host_turn(self, state="pending", *, outsider=False):
+        """`outsider`: the host's line goes on with an outsider's turn (the note after a compaction)."""
         self.pending_source = self.native_source = provenance.system()
+        self.resumes_outsider = outsider
         self._mark_untrusted(state, False)
 
     def sync_compacting(self):
@@ -716,8 +718,7 @@ class SharedClaudeAgent(Agent):
         emit = getattr(self.host, "emit", None)
         if emit:
             emit("shared_stop", agent="claude", phone=self.phone_turn, phone_input=self.phone_turn and self.phone_seen, source=source)
-        from . import application_ingress
-        application_ingress.close_native_span(self)
+        self._keep_owner()            # what it leaves running is still its own
         self.native_turn = self.peer_low = self.untrusted_foreign = False
         self._native_approval_origin = self._native_followup = None
         self._limit_check(reply)
@@ -946,24 +947,15 @@ class SharedClaudeAgent(Agent):
         if not aid:
             self.main_seen_at = time.monotonic()
         self._note_unseen_agent(name, aid, event)
-        self._settle_foreground_inventory(name, event)
         if (name == "Stop" and not (aid or event.get("agent_type") or event.get("parent_tool_use_id"))
                 and isinstance(event.get("background_tasks"), list)):
             live = {str(t.get("id")): str(t.get("type") or "task") for t in event["background_tasks"]
                     if isinstance(t, dict) and t.get("id") and t.get("status") in (None, "running", "pending")}
             if not self._foreground_open():
                 self.bg_live = live
-                self._known_background_inventory()
             else:
                 # A held Stop can report new live work. It cannot retire known work.
                 self.bg_live.update(live)
-                saved = self.__dict__.get("stop_event_context")
-                if (event.get("_agentj_main_hook") is True and saved and saved[0] == id(event) and not event["background_tasks"]
-                        and not self.bg_parent and self._empty_background_inventory()):
-                    named = self.state.named_foreground()
-                    if named:
-                        # Wait for exact native terminal events for every named blocker.
-                        self._pending_bg_inventory = (self._generation(), saved[1], named, {})
         elif name == "PostToolUse" and not aid:
             resp = event.get("tool_response") if isinstance(event.get("tool_response"), dict) else {}
             inp = event.get("tool_input") if isinstance(event.get("tool_input"), dict) else {}
@@ -992,73 +984,8 @@ class SharedClaudeAgent(Agent):
                 self.bg_parent.pop(next(iter(self.bg_parent)))
         elif name in ("SessionEnd",) or (name == "SessionStart" and event.get("source") in ("clear", "startup")):
             self.bg_live = {}
-            self.bg_known = None
         while len(self.bg_live) > 64:
             self.bg_live.pop(next(iter(self.bg_live)))
-            self.bg_known = None
-
-    def _empty_background_inventory(self):
-        return (not (self.bg_live or self.sub_pending or self.__dict__.get("bg_nested"))
-                and self.__dict__.get("bg_overflow") != self._generation())
-
-    def _known_background_inventory(self):
-        from .core.process_evidence import now
-        generation = self._generation()
-        self.bg_known = generation if generation[0] is not None else None
-        if self.bg_known and self._empty_background_inventory():
-            self.bg_clean = (*generation, now())
-
-    def _settle_foreground_inventory(self, name, event):
-        pending = self.__dict__.pop("_pending_bg_inventory", None)
-        if pending is None:
-            return
-        generation, context, remaining, tools = pending
-        aid = event.get("agent_id")
-        if (event.get("_agentj_main_hook") is not True
-                or not isinstance(aid, str) or aid not in remaining
-                or self._generation() != generation or self._stop_context() != context
-                or self.bg_parent or not self._empty_background_inventory()
-                or self.state.named_foreground() != remaining):
-            return
-        if name != "SubagentStop":
-            if self._track_inventory_tool(name, event, aid, tools):
-                self._pending_bg_inventory = pending
-            return
-        if aid in tools:
-            return  # a missing completion might have hidden a background launch
-        remaining = remaining - {aid}
-        if remaining:
-            self._pending_bg_inventory = (generation, context, remaining, tools)
-        else:
-            self._known_background_inventory()
-
-    @staticmethod
-    def _track_inventory_tool(name, event, aid, tools):
-        """Keep the held snapshot across a tracked child's synchronous Bash or native Read."""
-        tool, call_id, inp = event.get("tool_name"), event.get("tool_use_id"), event.get("tool_input")
-        if (name not in ("PreToolUse", "PostToolUse") or tool not in ("Bash", "Read")
-                or not isinstance(call_id, str) or not call_id or not isinstance(inp, dict)
-                or inp.get("run_in_background") not in (None, False)):
-            return False
-        if tool == "Bash" and not isinstance(inp.get("command"), str):
-            return False
-        if tool == "Read" and not (isinstance(inp.get("file_path"), str) and inp["file_path"]):
-            return False
-        call = (call_id, card_digest(tool, inp))
-        if name == "PreToolUse":
-            if aid in tools:
-                return False
-            tools[aid] = call
-            return True
-        resp = event.get("tool_response")
-        if tool == "Read":
-            file = resp.get("file") if isinstance(resp, dict) else None
-            if not (isinstance(file, dict) and isinstance(file.get("filePath"), str) and file["filePath"]):
-                return False
-        return (tools.pop(aid, None) == call and isinstance(resp, dict)
-                and not any(resp.get(key) for key in ("backgroundTaskId", "agentId", "isAsync", "interrupted", "is_error"))
-                and resp.get("status") != "async_launched"
-                and resp.get("exitCode") in (None, 0) and resp.get("exit_code") in (None, 0))
 
     def _foreground_open(self) -> int:
         """Foreground sub-agents shared_state still counts open (unknown state → treated as open)."""
@@ -1073,17 +1000,10 @@ class SharedClaudeAgent(Agent):
     def _bg_saw(self, aid):
         self.__dict__.setdefault("bg_stopped", {}).pop(str(aid), None)
 
-    def _bg_overflowed(self):
-        session = self.session if isinstance(self.session, dict) else {}
-        self.bg_overflow = (session.get("pid"), session.get("procStart"))
-        self.bg_known = None
-
     def _cap_nested(self):
         nested = self.__dict__.setdefault("bg_nested", {})
-        if len(nested) > 64:
-            while len(nested) > 64:
-                nested.pop(next(iter(nested)))
-            self._bg_overflowed()
+        while len(nested) > 64:
+            nested.pop(next(iter(nested)))
 
     def _generation(self):
         session = self.session if isinstance(self.session, dict) else {}
@@ -1095,15 +1015,13 @@ class SharedClaudeAgent(Agent):
             self.bg_nested, self.bg_nested_gen = {}, self._generation()
         return self.__dict__.setdefault("bg_nested", {})
 
-    def _bg_unresolved(self, aids, unnamed=0):
+    def _bg_unresolved(self, aids):
         """R-0052 r4 F1: foreground sub-agents shared_state stopped tracking (stale watchdog after a held Stop, lost-Stop
         reconcile) may still run: unresolved live work until their own SubagentStop or a new session generation."""
         nested = self._nested_now()
         for aid in aids:
             if isinstance(aid, str) and aid:
                 nested[aid] = "unresolved"
-        if unnamed:
-            self._bg_overflowed()                # no id to reconcile by: this generation's inventory is unknown
         self._cap_nested()
 
     def _note_unseen_agent(self, name, aid, event):
@@ -1300,9 +1218,6 @@ class SharedClaudeAgent(Agent):
             pending = (str(ti.get("subagent_type") or ""), str(ti.get("description") or ""))
             if pending in self.sub_pending:
                 self.sub_pending.remove(pending)
-        if isinstance(event, dict) and event.pop("_agentj_main_hook", False):
-            from . import shared_secret_request
-            await shared_secret_request.observe(self, event, result)
         context = event.pop('_agentj_dispatch_context',None) if isinstance(event,dict) else None
         if context:
             output = dict(result.get('hookSpecificOutput') or {})
@@ -1417,8 +1332,6 @@ class SharedClaudeAgent(Agent):
                 return dispatch
             if output.get('additionalContext'):
                 event['_agentj_dispatch_context'] = output['additionalContext']
-        from . import approval_material
-        approval_material.observe(self.host, self, event)
         if name in ("PostToolUse", "PostToolUseFailure"):
             # S2/S3: the served session's own completed tool call (the hook event, never last_tool / display state).
             from . import trust_taint
@@ -1554,8 +1467,11 @@ class SharedClaudeAgent(Agent):
             if not phone_attested and not self._phone_echo(event, prompt) and not (self.native_source.get("kind") == "same_host"
                                                             and prompt.strip() == self.__dict__.get("_peer_text")):
                 self.native_source = provenance.terminal_input(event, prompt, prompt)
-                application_ingress_span(self, pending_phone_prompt=phone_prompt)
+                if self.native_source == provenance.terminal():
+                    self.resumes_outsider, self.rests_on = False, ()
         elif name in ("SessionStart", "PreCompact") and not event.get("agent_id"):
+            if name == "PreCompact":
+                self._keep_owner()
             self.native_source = provenance.normalize(None)
         self._note_background(name, event)
         self._note_skill(name, event)
@@ -1608,12 +1524,18 @@ class SharedClaudeAgent(Agent):
         if name == "UserPromptSubmit" and not event.get("agent_id"):
             p = str(event.get("prompt", ""))
             named, tn = provenance.names_untrusted(p), p.startswith("<task-notification>")
+            o, u = shared_turn_origin, shared_turn_origin.unwrap(p)
+            # The exact envelope the host sent for the running message, when that is the owner's; anything else with a name on
+            # it is outside input.
+            own = (self.phone_turn and u == (getattr(self, "_merged_envelope", None) or self._pending_envelope)
+                   and not self._outsiders(self.cur_send))
+            if own:
+                self.rests_on = ()
             if named:
-                self._mark_untrusted("running", provenance.names_untrusted(p, True))
+                self._mark_untrusted("running", provenance.names_untrusted(p, True) and not own)
             elif self.untrusted_state == "running" and not tn:
                 self.untrusted_state = None
-            o, u = shared_turn_origin, shared_turn_origin.unwrap(p)
-            if u != self._pending_envelope and ours is None and (named or self.phone_turn and not tn):   # 0318: outside input
+            if u != self._pending_envelope and not own and ours is None and (named or self.phone_turn and not tn):   # 0318: outside input
                 self.peer_low = True
                 self.host.st.log("shared_prompt_foreign", reason="named" if named else "host_turn", pending=self._pending_envelope is not None,
                                  wrap="full" if u != p else "partial" if p.startswith(o.NATIVE_PEER_PREFIX) or p.endswith(o.NATIVE_PEER_SUFFIX) else "none")
@@ -1731,14 +1653,10 @@ class SharedClaudeAgent(Agent):
                     guard = self._file_turn_check() if idless else None
                     decision = await xfer.broker.execute(event["tool_name"], inp, call, gone, file_live=guard)
                 reason = (decision or {}).get("message")
-                if page_file and self.cur_send is scope[2] and reason in (
-                        "No live native secret-call admission", "Native call expired",
-                        "Native secret call expired", "Ambiguous native secret call"):
-                    self.offer_turn_repair()
                 if reason == "No live native secret-call admission" and self._owner_call_open():
                     decision = {**decision, "message": pick(getattr(self.host, "lang", "zh"),
-                            "未能核实这次调用。请在已配对的遥控器上重新连接此对话，保留当前上下文。",
-                            "Could not verify this call. Reconnect this chat on your paired remote to keep its context.")}
+                            "没有读到这次调用的记录，命令没有执行。请原样再运行一次。",
+                            "The record of this call was not found, so the command did not run. Run it again unchanged.")}
                 if decision is not None:
                     return {"hookSpecificOutput":{"hookEventName":"PermissionRequest", "decision":decision}}
             from . import policy_registry
@@ -1914,31 +1832,6 @@ class SharedClaudeAgent(Agent):
             return att
         return None
 
-    async def observe_phone_delivery(self, peer):
-        """A native command can reach the broker before Claude flushes the phone record."""
-        from . import approval_material
-        from .core.process_evidence import row, start_matches
-        session, att = self.session, self._pending_phone_record()
-        if not session or att is None or self.transcript is None:
-            return
-        anchor = session.get("pid")
-        current = row(anchor)
-        if peer == anchor or not start_matches(session.get("procStart"), current):
-            return
-        if sys.platform == "darwin":
-            if not approval_material._darwin_chain(self.host, self, peer, anchor, current, att.created_at):
-                return
-        elif not approval_material._descendant(peer, (anchor, current[2])):
-            return
-        deadline = asyncio.get_running_loop().time() + NATIVE_FLUSH_WAIT
-        while (self.host.agent is self and self.session is session and self.native_request is att
-                and self.cur_send is att.send and self.phone_turn and not self.phone_seen
-                and not self.host.stopped() and asyncio.get_running_loop().time() < deadline):
-            with contextlib.suppress(OSError, ValueError):
-                self.read_transcript()
-            if not self.phone_seen:
-                await asyncio.sleep(.05)
-
     def _file_turn_check(self):
         # Pin an ID-less page call through the CLI receipt, completion and final attachment.
         from .approval_material import feedback_pairing_live
@@ -1955,19 +1848,6 @@ class SharedClaudeAgent(Agent):
                     and send.state not in ("cancelled", "failed") and getattr(send, "phone_binding", None) is not None
                     and feedback_pairing_live(self.host, send))
         return live
-
-    def offer_turn_repair(self):
-        # Inform only the current phone conversation. Never carry the failed request into a new turn.
-        send = self.cur_send
-        if (not self.phone_turn or send is None or self.host.agent is not self or self.host.stopped()
-                or send.turn != self.host.cur_turn or provenance.normalize(send.source) != provenance.phone()
-                or send.state in ("cancelled", "failed") or getattr(send, "_repair_offered", False)):
-            return
-        self.host.agent_notice(pick(self.host.lang,
-            "没能确认这次操作来自你。点下方按钮恢复连接，也可以在这里发一条新消息。恢复后请再说一次要办的事。",
-            "I couldn’t verify this request came from you. Tap below or send a new message here, then ask again."),
-            card={"recovery": "refresh_turn"})
-        send._repair_offered = True
 
     async def _await_native_call(self, call, gone=None, file_input=None):
         # an owner turn's exact call may reach the hook before Claude flushes its transcript line; never a hook-supplied record
@@ -3724,19 +3604,26 @@ class SharedClaudeAgent(Agent):
                     if via:
                         b = getattr(self.host, "busy", None)
                         sid = (self.session or {}).get("sessionId")
-                        from . import owner_schedule
+                        from . import application_ingress, owner_schedule
                         if via == "loop" and owner_schedule.tick(self, item, text):
                             continuation.other_input(self)
                             self._host_turn("running")
-                        elif ids and proactive_origin(item) == "task" and not self.untrusted() and shared_turn_origin.notification_trusted(self,ids) and all(getattr(b, "launched", {}).get(f"shared-{self.kind}:{sid}:{t}") is False for t in ids):
-                            self._host_turn("running")
+                            self.rests_on = ()
+                        elif ids and proactive_origin(item) == "task" and not (self.untrusted() and application_ingress.outsider(self)) and shared_turn_origin.notification_trusted(self,ids) and all(getattr(b, "launched", {}).get(f"shared-{self.kind}:{sid}:{t}") is False for t in ids):
+                            self.rests_on = native_owner_launch.told_of(self, ids)
+                            if not self.untrusted():       # else a turn that is not an outsider's runs: it stays whose it is
+                                self._host_turn("running")
                         else:
                             if not delivery_echo:
                                 continuation.other_input(self)
                             self.native_source = provenance.system()
-                            self.untrusted_foreign = self.peer_low = True
-                            from . import application_ingress
-                            application_ingress.open_span(self.host)
+                            self.peer_low = True
+                            # A job's end told during the owner's own turn leaves it theirs. After its end, or before Claude read
+                            # their message, it starts another turn.
+                            send = None if self.done.is_set() or self.turn_closed or application_ingress.unread(self) else self.cur_send
+                            if send is None or not (provenance.owner_intent(send.source, send)
+                                                    or provenance.same_owner_send(self.host, send)):
+                                self.untrusted_foreign = True
                         self.native_turn = True
                         self.stop_since_end = False
                         self._turn_begins(item.get("promptId"))
@@ -3767,7 +3654,6 @@ class SharedClaudeAgent(Agent):
                     if not human_input(item, blocks, text):
                         continuation.other_input(self)
                         self.native_source = provenance.normalize(None)
-                        application_ingress_span(self)
                         self.peer_low = self.peer_low or self.native_turn or self.phone_turn
                         continue
                     self.stop_since_end = False
@@ -3780,7 +3666,6 @@ class SharedClaudeAgent(Agent):
                         # Only shared_turn_origin's host-held record attestation can
                         # upgrade a turn; all other phone-shaped input fails closed.
                         self.native_source = provenance.normalize(None)
-                        application_ingress_span(self)
                         self.peer_low = self.peer_low or self.native_turn or self.phone_turn
                         self._held_seen(text)
                         continue
@@ -3789,7 +3674,8 @@ class SharedClaudeAgent(Agent):
                         continue
                     continuation.other_input(self)
                     self.native_source = provenance.terminal_input(item, blocks, text)
-                    application_ingress_span(self)
+                    if self.native_source == provenance.terminal():
+                        self.resumes_outsider, self.rests_on = False, ()
                     self.host.desktop_input(public_text(text), source=self.native_source)
                 # Assistant prose is emitted only by the committed Stop payload.
                 # Transcript timing is not a completion/ownership signal.
@@ -3837,7 +3723,6 @@ class SharedClaudeAgent(Agent):
                 src = peer_origin.source(unit)
         self.peer_low = self.peer_low or src["kind"] != "same_host"
         self.native_source = src
-        application_ingress_span(self)
         self._peer_text = text.strip() if src["kind"] == "same_host" else None
         self.host.st.log("shared_peer_source", result=src["kind"], reason=why)
         return True
@@ -4156,6 +4041,7 @@ class SharedClaudeAgent(Agent):
         self._clear_texts()
         if self.untrusted_state == "running":
             self.untrusted_state = None
+        self._keep_owner()
         self.native_turn = self.peer_low = False
         self.ended_at = time.time()
         emit = getattr(self.host, "emit", None)
@@ -4265,7 +4151,7 @@ class SharedClaudeAgent(Agent):
                     candidate = recovery(self) if callable(recovery) else None
                     from .owner_grant import resume_source
                     source = resume_source(candidate) if isinstance(candidate, dict) else provenance.system()
-                    self._host_turn()
+                    self._host_turn(outsider=getattr(self, "resumes_outsider", False))
                     self._compact_recover_prompt = text if kind == "compact" and has and handoff.fresh(None) else None
                     self.pending_source = self.native_source = source
                     gen = getattr(self, "turn_gen", 0)
@@ -4309,7 +4195,8 @@ class SharedClaudeAgent(Agent):
         if self.cur_cmd is not None:    # 0378 Q1: what is happening, on the command's page (not the idle-wait line)
             self.host.cmd_waiting(self.cur_cmd, pick(lang, "正在让主会话先写交接…", "Asking the main session to write the handoff first…"))
         try:
-            self._host_turn()
+            self._keep_owner()
+            self._host_turn(outsider=self.resumes_outsider)
             await asyncio.to_thread(claude_send, self.session, text, provenance.system())
         except (OSError, ConnectionError, KeyError, TypeError):
             self._prep_text = None
@@ -4455,6 +4342,7 @@ class SharedClaudeAgent(Agent):
             claude_steer.stamp(self, self.native_request)
         self._pending_envelope = (provenance.envelope(addr, wire_text, sender, getattr(self.native_request, "tag", ""))
                                   if isinstance(addr, str) else None)
+        self._merged_envelope = None
         if getattr(self.cur_send, "background_done_ids", None):
             self.cur_send.await_background_readback = True
         if not provenance.is_owner(source):
@@ -4665,8 +4553,11 @@ class SharedClaudeAgent(Agent):
         merged = getattr(self.host, "turn_merged", None)
         if merged:
             merged()
+        from . import application_ingress, trust_taint
+        # A turn Claude began by itself is no outsider's message: the owner's first one, not read yet, already waits beside it.
+        theirs = application_ingress.outsider(self) and not (self.native_turn and not self._outsiders(self.cur_send)
+                                                             and native_owner_launch.links(self) is not None)
         self.cur_send = nxt
-        from . import trust_taint
         read = trust_taint.tainted(self)              # S2/S3: merged into the running turn — what it read stays read
         try:
             start = self.host.agent_turn_start      # a Host subclass may keep the older (text, send) signature
@@ -4681,10 +4572,17 @@ class SharedClaudeAgent(Agent):
         self.native_source = source
         self.native_request = shared_turn_origin.mint(self, nxt, self.pending_text)
         claude_steer.stamp(self, self.native_request)
-        if self.native_request is not None and source == provenance.phone():
+        if self.native_request is not None and not SharedClaudeAgent._outsiders(self, nxt):
             self.phone_seen = False   # the preceding input's receipt cannot attest this newly merged Send
         if not provenance.is_owner(source):
             self._mark_untrusted("pending")
+        if theirs:                    # an outsider's turn stays theirs until `nxt` opens one of its own (UserPromptSubmit, delivered())
+            self.untrusted_foreign = True
+            if self.untrusted_state is None:
+                self._mark_untrusted("running", True)
+        addr = self.session.get("messagingSocketPath") if isinstance(self.session, dict) else None
+        self._merged_envelope = (provenance.envelope(addr, text, source, getattr(self.native_request, "tag", ""))
+                                 if isinstance(addr, str) else None)
         self.host.turn_queued_note(True)
         row = claude_steer.hand(self, text, source, since)
         if isinstance(self.session, dict):
@@ -4830,7 +4728,7 @@ class _ExternalServer:
     returncode = None
 
 
-def owner_password_note() -> str:
+def owner_password_note(lang="zh") -> str:
 
     from . import service
     try:
@@ -4839,35 +4737,65 @@ def owner_password_note() -> str:
         env_file = "<Agent J 服务的环境文件 / the Agent J service env file>"
     cmd = (f"agentj secret request --name OPENCODE_SERVER_PASSWORD --purpose '你Agent J 主机上 OpenCode server 的密码' "
            f"--dest env:{env_file}#OPENCODE_SERVER_PASSWORD")
-    return ("你Agent J 主机上开着的 OpenCode server 要密码，Agent J 还没有这把密码（它不会去读别的程序的环境变量）。在Agent J 主机上运行："
-            f"`{cmd}`，在手机的密钥卡片里贴上你启动 server 时设的 OPENCODE_SERVER_PASSWORD（用户名不是 opencode 的话，再用同样的方法存"
-            " OPENCODE_SERVER_USERNAME），然后运行 `agentj service restart`。"
-            f" / Your OpenCode server needs a password Agent J does not have (it never reads another program's environment). Run `{cmd}`,"
-            " paste the server's OPENCODE_SERVER_PASSWORD on the phone's secret card (OPENCODE_SERVER_USERNAME too if it is not"
-            " \"opencode\"), then `agentj service restart`.")
+    return pick(lang, f"想继续接它：在 Agent J 主机上运行 `{cmd}`，再把启动 server 时设的 OPENCODE_SERVER_PASSWORD 粘贴到手机的密钥卡片里"
+                "（如果用户名不是 opencode，再用同样的方法存 OPENCODE_SERVER_USERNAME），然后运行 `agentj service restart`。",
+                f"To keep using it: run `{cmd}` on the Agent J host, paste the server's OPENCODE_SERVER_PASSWORD on the phone's secret card"
+                " (OPENCODE_SERVER_USERNAME too if it is not \"opencode\"), then `agentj service restart`.")
 
 
 OC_SESSION = re.compile(r"ses[A-Za-z0-9_-]+")     # an OpenCode session id (Claude / Codex pins are UUIDs)
-_UNSET = "agentj config unset agent.shared_opencode_port && agentj service restart"
-OWNER_PORT_BAD = {
-    "zh": f"设置里的 OpenCode 端口（agent.shared_opencode_port）不是有效端口，Agent J 没法连上你的 OpenCode。想让 Agent J 自己启动、"
-          f"管理 OpenCode，在Agent J 主机上运行：`{_UNSET}`；要连你自己开着的 OpenCode server，就把它改成那个 server 的端口号。",
-    "en": f"The OpenCode port in the settings (agent.shared_opencode_port) is not a valid port, so Agent J cannot reach your "
-          f"OpenCode. To let Agent J start and manage OpenCode itself, run on the Agent J host: `{_UNSET}`; to use your own running "
-          f"OpenCode server, set it to that server's port."}
-OWNER_ATTACH_FAIL = {
-    "zh": "设置里指定了你自己的 OpenCode server（端口 {port}），但 Agent J 连不上它或它里面没有指定的会话，这条消息没有交给它。"
-          "先确认那个 OpenCode 正开着、端口和会话 ID 没写错；想让 Agent J 自己启动、管理 OpenCode，在Agent J 主机上运行：`" + _UNSET + "`。",
-    "en": "The settings name your own OpenCode server (port {port}), but Agent J cannot reach it or the pinned session is not "
-          "there; this message was not handed over. Check that OpenCode is running and the port / session ID are right; to let "
-          "Agent J start and manage OpenCode itself, run on the Agent J host: `" + _UNSET + "`."}
+# The owner's own server cannot be attached: which kind it is, then one line back to Agent J's own session.
+OWNER_WHY = {
+    "owner_port": ("设置里的端口（agent.shared_opencode_port）无效", "the port in the settings (agent.shared_opencode_port) is not valid"),
+    "owner_unreachable": ("端口 {port} 连不上，它没开着或换了端口", "port {port} does not answer; it is closed or has another port now"),
+    "owner_password": ("密码不对，端口 {port} 的 server 不接受 Agent J 手里的密码", "the server on port {port} refuses the password Agent J has"),
+    "owner_session": ("会话不在，端口 {port} 上没有设置里指定的会话", "the session named in the settings is not on port {port}"),
+    "owner_folder": ("文件夹不一致，那个会话不在 Agent J 的工作文件夹里", "that session is not in Agent J's work folder"),
+    "owner_risk": ("「高危操作提醒」不能用于你自己开的 OpenCode v2", "high-risk warnings do not work on an OpenCode v2 server you started"),
+    "owner_open": ("端口 {port} 连得上，但没有打开会话，它可能正忙", "port {port} answers but the session did not open; it may be busy")}
+
+
+def owner_back(cfg) -> str:
+    """One line to paste. The independent session refuses the home folder (main_identity): then the work folder moves first."""
+    move = "mkdir -p ~/coding && agentj config set agent.working_root ~/coding && "
+    return (move if os.path.realpath(cfg["dir"]) in (os.path.realpath(os.path.expanduser("~")), "/") else "") + \
+        "agentj config set agent.session_mode independent && agentj service restart"
+
+
+def owner_how(cfg, lang) -> str:
+    return pick(lang, "改回 Agent J 自己的独立会话，在 Agent J 主机的终端里粘贴这一行：\n",
+                "To go back to Agent J's own session, paste this line in a terminal on the Agent J host:\n") + f"```sh\n{owner_back(cfg)}\n```"
+
+
+def owner_why(cfg, why, lang) -> str:
+    return pick(lang, *OWNER_WHY[why]).format(port=cfg.get("shared_opencode_port"))
+
+
+def owner_fail(agent, why) -> bool:
+    lang, agent.proc, agent.failed_start = getattr(agent.host, "lang", "zh"), None, True
+    agent.host.st.log("owner_attach_fail", agent=agent.kind, code=why)
+    agent.owner_code = why
+    agent.local_fail(pick(lang, "没接上你自己开的 OpenCode，手机消息没有交给它。原因：", "Your own OpenCode is not attached and gets no phone message: ")
+                     + owner_why(agent.cfg, why, lang) + pick(lang, "。\n", ".\n") + owner_how(agent.cfg, lang)
+                     + ("\n" + owner_password_note(lang) if why == "owner_password" else ""))
+    return False
+
+
+def owner_refusal(agent):
+    """/new and /model on an attached session."""
+    from .slash import Result
+    lang = getattr(agent.host, "lang", "zh")
+    return Result(pick(lang, "没有执行：手机连的是你终端里的 OpenCode 会话，换模型、开新对话得在终端里做。\n",
+                       "Not executed: the phone is attached to the OpenCode session in your terminal; change the model or start a new one there.\n")
+                  + owner_how(agent.cfg, lang), "error")
+
+
 OWNER_DOWN = {
     "zh": "你自己开的 OpenCode server（端口 {port}）没在运行——Agent J 主机重启后它不会自己起来。",
     "en": "Your own OpenCode server (port {port}) is not running — it does not come back by itself after the computer restarts."}
 OWNER_DOWN_HOW = {
-    "zh": "在 Agent J 主机上把它重新打开（端口 {port}），下一条消息就能接上；想让 Agent J 自己启动、管理 OpenCode，在 Agent J 主机上运行：`" + _UNSET + "`。",
-    "en": "Open it again on the computer (port {port}) and the next message gets through; to let Agent J start and manage OpenCode "
-          "itself, run on the computer: `" + _UNSET + "`."}
+    "zh": "在 Agent J 主机上把它重新打开（端口 {port}），下一条消息就能接上。\n",
+    "en": "Open it again on the computer (port {port}) and the next message gets through.\n"}
 OWNER_DOWN_ASK = {"zh": "要我现在帮你在这个端口启动它吗？", "en": "Shall I start it on that port for you now?"}
 OWNER_DOWN_OPTS = {
     "zh": [{"label": "帮我启动它（推荐）", "description": "在端口 {port} 启动 OpenCode，再接回你的会话"},
@@ -4951,7 +4879,7 @@ class SharedOpenCodeAgent(OpenCodeAgent):
                 with contextlib.suppress(OSError, ValueError, HTTPError, asyncio.TimeoutError):
                     await self.context_meter(include_quota=False)
             return res
-        return Result(pick(getattr(self.host, "lang", "zh"), "没有执行：附加的 OpenCode 服务器不提供切换桌面会话的接口；用桌面 /new 新建、/model 换模型，再指定新 session id。", "Not executed: attached server cannot switch the desktop session; use /new or /model there, then select its session ID."), "error")
+        return owner_refusal(self)
 
     async def apply_model(self, model, effort, default=False):
         if self.owned_server:
@@ -5025,9 +4953,7 @@ class SharedOpenCodeAgent(OpenCodeAgent):
                 await prepare(self)  # native v2 execute.before; no permission/model rewrite
             return await super()._spawn()
         if type(port) is not int or not 1 <= port <= 65535:
-            self.failed_start = True
-            self.local_fail(pick(getattr(self.host, "lang", "zh"), OWNER_PORT_BAD["zh"], OWNER_PORT_BAD["en"]))
-            return False
+            return owner_fail(self, "owner_port")
         # Owner's server password is read from its native environment, never config
         # or phone input. Empty supports a native unauthenticated loopback server.
         self.client = Client(port, os.environ.get("OPENCODE_SERVER_PASSWORD", ""),
@@ -5045,16 +4971,15 @@ class SharedOpenCodeAgent(OpenCodeAgent):
             return await self._spawn()
         if self.owner_unauthorized:                   # P64: the owner's server wants a password Agent J does not have
             self._remember_owner_password(port)
-            self.proc = None
-            self.failed_start = True
-            self.local_fail(owner_password_note())
-            return False
+            return owner_fail(self, "owner_password")
         if self.owner_down:
             self.proc = None
             return await self._owner_server_down(port)
         await self.prepare_risk(owner=True)          # the v1 pre-execution plugin on an owner's v1 server: opt-in
+        found = False
         try:
             await self._attach()
+            found = True
             if self.risk_channel:
                 status, busy=await self.client.request('GET','/session/status')
                 if status != 200 or not isinstance(busy,dict) or any(
@@ -5072,10 +4997,9 @@ class SharedOpenCodeAgent(OpenCodeAgent):
             await asyncio.wait_for(self.connected.wait(), CONNECT_WAIT)
             await self._resync()
         except (OSError, ValueError, HTTPError, asyncio.TimeoutError):
-            self.proc = None
-            self.failed_start = True
-            self.local_fail(pick(getattr(self.host, "lang", "zh"), OWNER_ATTACH_FAIL["zh"], OWNER_ATTACH_FAIL["en"]).format(port=port))
-            return False
+            from .opencode_start import _answers
+            return owner_fail(self, not found and await _answers(self.client, str(self.cfg.get("shared_session_id") or ""), None, self.cfg["dir"])
+                              or "owner_open")
         if os.environ.get("OPENCODE_SERVER_PASSWORD"):
             self._remember_owner_password(port)       # attached with a password: a later restart must keep one
         return True
@@ -5135,15 +5059,15 @@ class SharedOpenCodeAgent(OpenCodeAgent):
                 self.host.st.log("owner_opencode_card_failed", agent=self.kind, error=type(e).__name__)
             self.host.st.log("owner_opencode_choice", agent=self.kind, port=port, decision="password", choice=choice)
         self.failed_start = True
-        how = pick(lang, OWNER_DOWN_HOW["zh"], OWNER_DOWN_HOW["en"]).format(port=port)
-        self.local_fail(owner_password_note() if choice == 1 else text + how)
+        how = pick(lang, OWNER_DOWN_HOW["zh"], OWNER_DOWN_HOW["en"]).format(port=port) + owner_how(self.cfg, lang)
+        self.local_fail(owner_password_note(lang) if choice == 1 else text + how)
         return False
 
     async def _owner_server_down(self, port) -> bool:
 
         lang = getattr(self.host, "lang", "zh")
         down = pick(lang, OWNER_DOWN["zh"], OWNER_DOWN["en"]).format(port=port)
-        how = pick(lang, OWNER_DOWN_HOW["zh"], OWNER_DOWN_HOW["en"]).format(port=port)
+        how = pick(lang, OWNER_DOWN_HOW["zh"], OWNER_DOWN_HOW["en"]).format(port=port) + owner_how(self.cfg, lang)
         self.host.st.log("owner_opencode_down", agent=self.kind, port=port)
         if not os.environ.get("OPENCODE_SERVER_PASSWORD") and self._owner_had_password(port):
             return await self._owner_needs_password(port, lang, down)
@@ -5300,7 +5224,6 @@ class SharedOpenCodeAgent(OpenCodeAgent):
                 self.desktop_finished = True
             if info.get("role") == "user" and self.message_roles[mid] is None:
                 self.native_source = self.out_src = provenance.normalize(None)
-                application_ingress_span(self)
         if ev.get("type") == "message.part.updated":
             part = p.get("part") or {}
             mid = part.get("messageID")
@@ -5316,7 +5239,6 @@ class SharedOpenCodeAgent(OpenCodeAgent):
                         self.desktop_message_id = mid
                         self.risk.reset(mid)
                         self.native_source = provenance.terminal_input(part, [part], part.get("text") or "")
-                        application_ingress_span(self)
                         self.out_src = self.native_source
                         self.host.desktop_input(public_text(part.get("text") or ""), source=self.native_source)
                 return
@@ -5337,8 +5259,6 @@ class SharedOpenCodeAgent(OpenCodeAgent):
             if ev.get("type") == "session.idle" or (p.get("status") or {}).get("type") == "idle":
                 self.host.desktop_end(native_complete=self.desktop_turn and getattr(self, "desktop_finished", False))
                 self.desktop_turn = False
-                from . import application_ingress
-                application_ingress.close_native_span(self)
         super().on_event(ev)
 
     def _text_part(self, part):
@@ -5431,7 +5351,6 @@ class SharedOpenCodeAgent(OpenCodeAgent):
             self.message_roles[mid] = None if info.get("synthetic") or info.get("ignored") else info.get("role")
             if info.get("role") == "user" and self.message_roles[mid] is None:
                 self.native_source = self.out_src = provenance.normalize(None)
-                application_ingress_span(self)
             for part in message.get("parts") or []:
                 if info.get("role") == "user":
                     self.on_event({"type": "message.part.updated", "properties": {"part": part}})

@@ -967,6 +967,32 @@ a revoke in the middle stops the message there (P33-X07).
   of `dialog open` · `input needed` · `sandbox request` · `goal proposal` · `other`), for a dialog together with one
   `sys` notice carrying `card.recovery:"restart_session"` (the existing 「重启 Agent」 button).
 
+### 10.2c `pend_list` — confirmations nobody has dealt with yet (vr-cloud-pending-cards-1224)
+| direction | message | meaning |
+|---|---|---|
+| host → every p33 remote | `{"t":"pend_list","rev":int,"n":int,"items":[{"id":<turn id>\|"q:<question id>"\|"a:<approval id>","ts":ms,"kind":"reply"\|"component"\|"run"\|"form"\|"mark"\|"question"\|"approval","title":"<≤ 80>"[,"gone":true]},…≤ 200]}` | the whole list, oldest first, on every change and right after `ready`; `n` counts all of them, also beyond the 200 sent. `gone` = the page itself has been cleared from the history. The host announces `ready.caps` `"pend1"`; a remote ignores the message when it does not know it. |
+| device → host | `{"t":"pend_get"}` | send me the list once more |
+| device → host | `{"t":"pend_fold","id":"<approval id>"}` | this ordinary approval card was put away on this remote: list it until it is decided. A fingerprint, key or pairing card is never listed. |
+| device → host | `{"t":"pend_done","id":<turn id>,"how":"dismiss"\|"button"}` → `{"t":"pend_res","id","ok":true}` | 「不用办了」, or a button that runs without a message (「执行」). Idempotent; `question` / `approval` rows can not be dismissed (the Agent waits for a choice). |
+| device → host | `say` with `"pend":{"id":<turn id>[,"g":"<group>"]}` | the words are exactly those the button has always sent. `g` names one group of buttons on that page: two remotes that answer at the same time reach the Agent once. For 5 s after one remote's answer is recorded, a message for the same `id` + `g` from **another** remote gets `say_res ok:false why:"settled"` and never reaches the Agent (`too_many` while the first is still being taken in). After that, and at any time from the remote that answered, a new `sid` is an ordinary message. Only sent to a host with `pend1`. `"held":true`: tapped without a connection and sent later, always with `reply_to` = that page; when the page has been dealt with since, by anyone but this remote's own buttons, it gets `settled` however long ago that was, and the remote says so and gives the words back to the owner, quoting that page. |
+- **What enters** is read from structure, never from the meaning of the words: a finished page of the Agent with a `reply:`
+  button, a 「执行」 code block, a `confirm` / `choose` / `form` component or an open form (§29); a page marked with
+  `agentj pending mark`; a question that waits for its answer; an ordinary approval card that was put away. One page is one
+  item; quotes and code examples do not count. Pages from before the first start with this list are not added.
+- **What leaves it**: one of its buttons tapped, its form sent, the page quoted in a reply, the owner's next direct answer
+  with one of its choices, 「不用办了」, `agentj pending done`. A form or chooser submitted with `say.card` (§29.4) carries no
+  `pend`: `turn.cards` on its page says it. Reading is not enough and nothing expires: a remote folds rows untouched for 7 days
+  to the end of its list. An answer withdrawn, or one that never reached the Agent, puts the item back.
+- **It only remembers.** Nothing is blocked, refused or pushed because the list is not empty.
+- **Restart**: `<state>/pending-cards.json` (0600; ids, masked titles, reason words) is written before the list is announced.
+  A sealed message (§14) goes on after a restart and its item stays off the list. One without a seal that the Agent had not got
+  yet is not replayed (its `sid` still answers `dup`, §10.2): its item is listed again. With `history off` the list lives in memory, as the pages do.
+- **`/pending`** (`/待审批`): a newer remote opens its own list while something waits and sends nothing. In every other case —
+  nothing waits, an older remote, WeChat, Telegram, mail — the message is the owner's to the Agent, and the host puts the list
+  as it is at that moment beside it. The page that answers it repeats the choices and is not one more item.
+- **Compatibility**: an older remote sends no `pend`; its answers settle the item through the page they quote or follow. A
+  newer remote on an older host shows no list and keeps every present use of the disc.
+
 ### 10.3 Blobs — files, photos and voice, end to end
 | direction | message |
 |---|---|
@@ -1234,7 +1260,7 @@ nothing. Disconnect ends the pending UI request; installation continues on the h
   this is (measured at `week.at`), when nothing newer has arrived. Optional `week.session` beside it: the name of the other
   account the open shared conversation still runs on (`""` = not registered). An older page ignores both.
 
-- Optional `meter.source_at`: source observation time in Unix seconds (shared Claude status line). The phone reports source age even after reconnect; receipt time never makes an old observation fresh. Shared Claude accepts only an exact matching `session_id`, otherwise all fields clear. Optional `ctx.pct` is the native reported context percentage (not derived token counts); old readers may use `used/max` when available. A compaction clears the old context until a newer observation arrives.
+- Optional `meter.source_at`: source observation time in Unix seconds (shared Claude status line). The phone reports source age even after reconnect; receipt time never makes an old observation fresh. Shared Claude accepts only an exact matching `session_id`, otherwise all fields clear. Optional `ctx.pct` (0–100) is the percentage the harness itself reports and wins over `used/max`: newer Claude Code measures it against its auto-compaction window. Beside it, optional `ctx.window` is that effective limit, derived so that `used / window` = `pct`; `max` stays the whole window and is never used for the level then. Numbers that cannot agree with `pct` are left out. `ctx: null` = no trustworthy reading (never shown as 0 %). Without `pct` (Codex, OpenCode, ACP) the level is `used/max`. A compaction clears the old context until a newer observation arrives.
 
 - Optional `meter.shared_status`: `following`, `desktop_writer`, or `null`. A Codex Desktop writer conflict preserves the selected thread and leaves phone input undelivered; the phone keeps a translated read-only banner across reconnect. The displayed model is from the last native rollout turn_context, independent of resume access. Other adapters clear this field. No native permission or pairing override is introduced.
 
@@ -1331,6 +1357,7 @@ nothing. Disconnect ends the pending UI request; installation continues on the h
 | `say`, `msg`, `blob_*`, `asr` blobs | no | chat input: the Noise session proves the approved device; nothing runs until the Agent decides, and every tool call it makes still needs §8's approval |
 | `say_cancel`, `grant_off` | no | they only withdraw / narrow, and only for that device's own items |
 | `queue_drop` (§10.2b) | no | it only withdraws the owner's own waiting messages (any paired remote of this host: the queue is the owner's, shown on all of them); never the running turn, nothing is delivered or run by it |
+| `pend_get`, `pend_fold`, `pend_done` (§10.2c) | no | they read or tidy the owner's own list of open confirmations; nothing is decided, delivered or run by them. An approval is still decided only by its own signed answer |
 | `hist_get`, `hist_find` (§28), `menu_get`, `mem_list`, `act_list`, `task_list`, `systask_list` | no | reads, answered to the asking session only |
 | `model_set`, `slash` | no | the human's own everyday settings, no permission change, reversible (`/clear` confirmed on the phone and undoable) |
 | `pref_set` (§10.16) | no | four everyday display / voice settings only (language, theme, hands-free, read replies aloud); nothing that lowers safety |
@@ -1980,7 +2007,7 @@ scheduled run (§10 tasks). Code: `agentj/compactprep.py`, `agentj/recall.py`.
   into a turn that compacted by itself carries the line in front, like a queued one.
 
 ### 15.3 Context reminder
-- When a user turn starts with the meter's `ctx.used / ctx.max > 0.5` (§10.10, the water level) and this conversation has
+- When a user turn starts with the water level (§10.10: `ctx.pct`, else `ctx.used / ctx.max`) at or above half and this conversation has
   not been reminded in the current epoch, the host appends one line to that message — zh 「（Agent J：上下文已经用了一半多。
   请在这次回复的最后加一句：上下文过半了，方便时说「压缩」或发 /compact，压缩前会自动先写好交接。）」 / en likewise. At most
   once per epoch; a compaction starts a new epoch; `/clear` drops the conversation's record (the new conversation starts

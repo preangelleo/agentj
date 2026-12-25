@@ -174,7 +174,7 @@ def deliver(host, expected=None):
         old = (host.hist.get(message) or {}).get('src') or {}
         if (scope.get('channel') == 'phone' and old.get('k') == 'phone' or cmd and old.get('k') == 'cmd') and old.get('dev') == device:
             pass
-        elif not (scope.get('channel') == 'host' and old.get('k') == 'host' and set(st.devices()) == {device}):
+        elif not (scope.get('channel') in ('host', 'terminal') and (message is None or old.get('k') == 'host')):
             return {'ok':False,'error':'context_changed'}
         row = next((row for row in host.hist.turns.values() if row['src'].get('switch_job') == job),None)
         task = _task_status(host, scope, rec, row)
@@ -194,7 +194,7 @@ def deliver(host, expected=None):
             else:
                 host.hist.update(row['id'], end='done')
         else:
-            src = {'k':'agent','text':'','switch_job':job,'quote':{'id':message}}
+            src = {'k':'agent','text':'','switch_job':job, **({'quote':{'id':message}} if message is not None else {})}
             host.hist_add(src, say(), 'done')
         if not host.hist.last_write_ok:
             return {'ok':False,'error':'history_unavailable'}

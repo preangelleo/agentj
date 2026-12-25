@@ -1038,7 +1038,7 @@ class Capabilities:
         from . import approval_level, provenance
         a = getattr(self.host, "agent", None)
         return (approval_level.level(getattr(self.host, "preferences", {}), self.st) == "harness"
-                and (not provenance.untrusted_turn(a)
+                and (provenance.owner_present(a)
                      or provenance.unattended_turn(a) in ("system", "same_host", "scheduled_task")))
 
     async def prepare(self, wf: str, asks) -> dict:
@@ -1269,7 +1269,7 @@ class Capabilities:
             raise CapError("stopped", "Stop everything is on")
         if not isinstance(wf, str) or not _ID.fullmatch(wf):
             raise CapError("shape", "workflow id")
-        from . import tasks, provenance, approval_level
+        from . import tasks, owner_lineage, provenance, approval_level
         self._check_source()
         def autonomous():
             agent = getattr(self.host, "agent", None)
@@ -1308,7 +1308,8 @@ class Capabilities:
             raise CapError("not_ready", err.detail or err.reason) from None
         with _locked(self.st):
             d = _read(self.st, "dispatch.json", {})
-            d[wf] = {"at": iso(), "brief_digest": plan["preflight"]["brief_digest"], "run_id": rid, "status": "queued"}
+            d[wf] = {"at": iso(), "brief_digest": plan["preflight"]["brief_digest"], "run_id": rid, "status": "queued",
+                     "lineage": owner_lineage.current(self.host)}
             _write(self.st, "dispatch.json", d)
         from . import diskq
         if not await diskq.aflush():
@@ -1362,9 +1363,12 @@ class Capabilities:
                 _write(self.st, "dispatch.json", d)
 
     def run_finished(self, wf: str, res: dict) -> None:
+        lineage = None
         with contextlib.suppress(Exception), _locked(self.st):
             d = _read(self.st, "dispatch.json", {})
             if wf in d:
+                if d[wf].get("run_id") == res.get("run_id"):       # this very dispatch, not a later or scheduled run
+                    lineage = d[wf].get("lineage")
                 d[wf].update(status=res.get("status", "finished"), run_id=res.get("run_id"), verdict=res.get("verdict"), report_check=res.get("report_check"))
                 _write(self.st, "dispatch.json", d)
         # the owner is waiting in this conversation: the main Agent reads the report back and answers (design: 「主 Agent 读回后
@@ -1373,7 +1377,8 @@ class Capabilities:
         if getattr(host, "agent", None) is not None and not host.stopped() and not res.get("stopped"):
             with contextlib.suppress(Exception):
                 lang = host.onboarding_lang() if hasattr(host, "onboarding_lang") else "zh"
-                host.agent.submit(ReadBackSend(readback_prompt(wf, res, lang)))
+                from . import owner_lineage
+                host.agent.submit(owner_lineage.stamp(ReadBackSend(readback_prompt(wf, res, lang)), lineage))
 
 
     # ---------------------------------------------------------- the Agent's socket

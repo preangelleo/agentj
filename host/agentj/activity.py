@@ -17,6 +17,8 @@ import os
 import re
 import time
 
+from . import diskq
+
 KEEP_DAYS = 30
 MAX_TOTAL = 20 * 1024 * 1024
 MAX_DAY = 8 * 1024 * 1024
@@ -88,6 +90,11 @@ def record(st, kind: str, **fields) -> dict | None:
         return None
     now = time.time()
     rec = {"ts": int(now * 1000), "k": kind, **{k: _short(v) for k, v in fields.items() if v is not None}}
+    fut = diskq.later("activity:" + str(st.root), lambda: _append(st, rec, now))   # every turn, on serve's loop
+    return fut.result() if fut.done() else rec
+
+
+def _append(st, rec: dict, now: float) -> dict | None:
     try:
         d = _dir(st)
         d.mkdir(mode=0o700, exist_ok=True)

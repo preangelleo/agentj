@@ -192,8 +192,9 @@ class Grants(Base):
         self.addCleanup(self.caller.start)
         from agentj.core import process_evidence as pe
         rows = {100: (1, 10.0, 't'), 200: (100, 39.97, 't'), 300: (100, 40.2, 't')}
-        self.host.agent = SimpleNamespace(session={'pid': 100}, cur_send=None)
-        self.host._nonowner_spans = [[40.0, None]]
+        send = object()
+        self.host.agent = SimpleNamespace(session={'pid': 100}, cur_send=send)
+        self.host._hook_turn = (send, 40.0)
         with patch.object(pe, 'row', side_effect=lambda pid: rows.get(pid)):
             self.assertFalse(AG.hook_caller(self.host, 200), 'born 30 ms before the span: refused')
             self.assertTrue(AG.hook_caller(self.host, 300))

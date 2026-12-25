@@ -1,15 +1,7 @@
-"""P326 (Mac 10-15): the switch gate's start probe for OpenCode — the start the session will make, before anything changes.
-
-The login probe (`opencode run` in a temporary folder) proves the model answers; it does not prove that the session Agent J
-opens afterwards comes up. On the Mac the probe passed and the real shared session never reached an OpenCode server (a
-Claude / Codex pin sent it to a "your own server" branch with no port): every turn ended in a second, the switch rolled back
-three minutes later. So, like P312's Codex probe, the job starts what serve will start:
-- our own server (independent mode, or shared mode without an owner port): `opencode serve` on a free loopback port with a
-  fresh password, in the Agent's folder, the service's environment and the same isolation — up when it prints its address
-  and answers `GET /path` (v1) or `GET /api/info` (v2); then it is ended. No session, no turn, nothing kept;
-- the owner's own server (`agent.shared_opencode_port`): it answers on that port with the password the service holds, and
-  the pinned session is there.
-{"secs"[, "reason"]}; None = not measured (no folder, isolation unavailable here — the session reports that itself).
+"""P326: the switch gate's start probe for OpenCode: the start serve will make, before anything changes.
+- our own server: `opencode serve` in the Agent's folder and isolation; up when it prints its address and answers; no session;
+- the owner's (`agent.shared_opencode_port`): it takes the service's password and has the pinned session.
+{"secs"[, "reason"]}; None = not measured (no folder, no isolation here).
 """
 from __future__ import annotations
 
@@ -22,7 +14,10 @@ import re
 import secrets
 import selectors
 import signal
+import socket
 import subprocess
+import sys
+import tempfile
 import time
 
 OC_SESSION = re.compile(r"ses[A-Za-z0-9_-]+")
@@ -47,7 +42,7 @@ async def _answers(client, pin: str | None = None, model=None, directory=None, m
         if st == 200 and isinstance(info, dict) and str(info.get("version", "")).lstrip("v").startswith("2"):
             if metadata is not None and re.fullmatch(r'v?2\.\d{1,5}\.\d{1,5}',str(info['version'])):
                 metadata['external_version'] = info['version'].lstrip('v')
-            if pin is not None and model:
+            if pin is not None:
                 if not OC_SESSION.fullmatch(pin):
                     return "owner_session"
                 status, native = await client.request("GET", f"/api/session/{pin}", timeout=10)
@@ -55,9 +50,9 @@ async def _answers(client, pin: str | None = None, model=None, directory=None, m
                 if status != 200 or not isinstance(data,dict) or data.get("id") != pin:
                     return "owner_session"
                 if directory and os.path.realpath((data.get("location") or {}).get("directory") or "") != os.path.realpath(directory):
-                    return "owner_session"
+                    return "owner_folder"
                 actual = data.get("model") or {}
-                if not isinstance(actual,dict) or [actual.get("providerID"),actual.get("id")] != model.split("/",1):
+                if model and not isinstance(actual,dict) or model and [actual.get("providerID"),actual.get("id")] != model.split("/",1):
                     return "owner_model_unconfirmed"
             return None
         if pin is None:
@@ -68,7 +63,9 @@ async def _answers(client, pin: str | None = None, model=None, directory=None, m
         st, s = await client.request("GET", f"/session/{pin}", timeout=10)
         if st == 401:
             return "owner_password"
-        return None if st == 200 and isinstance(s, dict) and s.get("id") == pin else "owner_session"
+        if st != 200 or not isinstance(s, dict) or s.get("id") != pin:
+            return "owner_session"
+        return "owner_folder" if directory and os.path.realpath(s.get("directory") or "") != os.path.realpath(directory) else None
     except (OSError, HTTPError, ValueError, asyncio.TimeoutError):
         return "owner_unreachable" if pin is not None else "start_failed"
 
@@ -108,10 +105,64 @@ def _owner(cfg: dict, port, limit=60) -> dict:
     why = asyncio.run(_answers(client, str(cfg.get("shared_session_id") or ""),cfg.get("model"),cfg.get("dir"),meta))
     if not why and cfg.get("model"):
         why = asyncio.run(owner_model(client, cfg["model"], limit))
+    why = {"owner_folder": "owner_session"}.get(why, why)
     return {**meta, "secs": round(time.monotonic() - t0, 1), **({"reason": why} if why else {})}
 
 
-def start_probe(st, cfg: dict, limit: float = 150, *, clock=time.monotonic) -> dict | None:
+def _exe(cfg):
+    from .agent import _bin
+    pin = cfg.get("opencode_binary")
+    return pin["path"] if pin else _bin("AGENTJ_OPENCODE_BIN", "opencode")
+
+
+def hook_passes(st, cfg) -> bool:
+    """The plugin's own call, in the same fence, reaches Agent J (or could not be tried)."""
+    from . import fence, shared_hook
+    with contextlib.suppress(OSError, ValueError), tempfile.TemporaryDirectory(prefix="control-", dir=st.perm_dir) as d, socket.socket(socket.AF_UNIX) as s:
+        path = str(shared_hook.channel_path(d, "opencode"))
+        s.bind(path)
+        s.listen()
+        s.settimeout(.2)
+        argv = [sys.executable, shared_hook.__file__, path]
+        if cfg.get("fence", True):
+            argv = fence.wrap(st, argv, cfg["dir"], allow_docker=cfg.get("docker", False))
+        with subprocess.Popen(argv, cwd=cfg["dir"], env=fence.launch_environment(kind="opencode"), stdin=subprocess.PIPE,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as p:
+            try:
+                with contextlib.suppress(OSError):
+                    p.stdin.write(b'{"hook_event_name":"SharedGuardReady"}')
+                    p.stdin.close()
+                ended = None
+                for _ in range(100):
+                    with contextlib.suppress(TimeoutError):
+                        s.accept()[0].close()
+                        return True
+                    if ended is not None:
+                        break
+                    ended = p.poll()
+                return False
+            finally:
+                p.kill()
+    return True
+
+
+def trouble(st, cfg) -> tuple:
+    """doctor: the next start, tried now → (startup_help.WHY or None, path)."""
+    from . import main_opencode_hook, shared_hook
+    from .harness import opencode_v2, selected_version
+    exe, d = _exe(cfg), cfg["dir"]
+    if not exe:
+        return "missing", d
+    if opencode_v2(selected_version("opencode", exe)) and (at := main_opencode_hook.left(d, shared_hook.channel_path(st.perm_dir, "opencode"))):
+        return "plugin", at[0].parents[1]
+    if cfg.get("fence", True) and not hook_passes(st, cfg):
+        return "fence", d
+    api = []
+    got = start_probe(st, cfg, 40, api=api) or {}
+    return "api" if api else {"start_timeout": "slow", "start_failed": "exited"}.get(got.get("reason")), d
+
+
+def start_probe(st, cfg: dict, limit: float = 150, *, clock=time.monotonic, api=None) -> dict | None:
     from . import olares_probe
     if olares_probe.required():
         return olares_probe.run('start', 'opencode', cfg.get('model'), limit, cfg=cfg)
@@ -123,14 +174,13 @@ def start_probe(st, cfg: dict, limit: float = 150, *, clock=time.monotonic) -> d
     if shared and port:
         return _owner(cfg, port, limit)
     from . import fence, proxy
-    from .agent import _bin
     from .agent_opencode import Client, free_port, opencode_env
     from .provider_runtime import fresh_environment
     from . import opencode_binary
     pin = cfg.get('opencode_binary')
     if pin is not None and not opencode_binary.valid(pin):
         return {'secs':0,'reason':'binary_changed'}
-    exe = pin['path'] if pin else _bin("AGENTJ_OPENCODE_BIN", "opencode")
+    exe = _exe(cfg)
     if not exe:
         return {"secs": 0, "reason": "start_failed"}
     port, password = free_port(), secrets.token_urlsafe(32)
@@ -185,6 +235,8 @@ def start_probe(st, cfg: dict, limit: float = 150, *, clock=time.monotonic) -> d
         why = asyncio.run(_answers(Client(port, password)))
         if why:
             out["reason"] = why
+            if api is not None:
+                api.append(why)
         return out
     finally:
         out["secs"] = round(clock() - t0, 1)

@@ -698,9 +698,9 @@ async def handle(host,request):
     try:
         if not sys.platform.startswith('linux'):raise Refused('record_platform_unsupported')
         frame=application_ingress.current(host)
-        if frame is None or frame.kind=='task_local' or not isinstance(request,dict) or set(request)!={'cmd','contract','sha256'} or request['cmd']!='local_record':raise Refused('owner_application_required')
+        if frame is None or frame.kind=='task_local' and not provenance.same_owner_turn(host.agent) or not isinstance(request,dict) or set(request)!={'cmd','contract','sha256'} or request['cmd']!='local_record':raise Refused('owner_application_required')
         actor=host.agent;send=getattr(actor,'cur_send',None)
-        if frame.kind!='terminal' and not provenance.owner_intent(provenance.turn_source(actor),send):raise Refused('owner_application_required')
+        if frame.kind!='terminal' and not provenance.owner_request(actor):raise Refused('owner_application_required')
         work=(host.agent_cfg or {}).get('dir');cfg=host.agent_cfg
         first=task_create._write_ceiling(host,work)
         if codex_perm.mode_of(first[1].get('sandbox'))!='danger-full-access':raise Refused('native_full_access_required')
@@ -716,7 +716,7 @@ async def handle(host,request):
             try:
                 ceiling=task_create._write_ceiling(host,work)
                 return (frame.worker_live() and getattr(actor,'cur_send',None) is send
-                        and (frame.kind=='terminal' or provenance.owner_intent(provenance.turn_source(actor),send)) and host.agent_cfg is cfg and all(a is b for a,b in zip(first[:3],ceiling[:3])) and first[3]==ceiling[3])
+                        and (frame.kind=='terminal' or provenance.owner_request(actor)) and host.agent_cfg is cfg and all(a is b for a,b in zip(first[:3],ceiling[:3])) and first[3]==ceiling[3])
             except (task_create.Refused,OSError):return False
         input_sha=sha(encode(inp))
         answer=await host.ask(TOOL,inp,grant_info=True,batch=False,require_passkey=True)

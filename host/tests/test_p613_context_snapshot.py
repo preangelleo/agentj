@@ -11,15 +11,17 @@ class ContextSnapshot(unittest.TestCase):
         self.assertEqual(context_snapshot.percent({'used': 500000, 'max': 1000000}), 50)
         self.assertEqual(context_snapshot.percent({'used': 750000, 'max': 1000000}), 75)
         self.assertEqual(context_snapshot.percent({'used': 100000, 'max': 200000}), 50)
-    def test_pct_only_is_displayable_but_unknown_for_thresholds(self):
+    def test_pct_only_is_the_number_for_display_and_thresholds(self):
         self.assertEqual(context_snapshot.display_percent({'pct': 80}), 80)
-        self.assertIsNone(context_snapshot.percent({'pct': 80}))
+        self.assertEqual(context_snapshot.percent({'pct': 80}), 80)
 
     def test_unknown_and_contradictions(self):
         for ctx in (None, {'used': 100000}, {'used': True, 'max': 200000},
-                    {'used': 900000, 'max': 1000000, 'pct': 15},
+                    {'used': 900000, 'max': 1000000, 'pct': 115},
                     {'used': 200001, 'max': 200000}, {'used': float('nan'), 'max': 200000}):
             self.assertIsNone(context_snapshot.percent(ctx), ctx)
+        # Claude Code's own percentage wins over used / max (vr-cloud-context-meter-1224)
+        self.assertEqual(context_snapshot.percent({'used': 900000, 'max': 1000000, 'pct': 15}), 15)
     def test_half_and_three_quarters_same_snapshot(self):
         a = SimpleNamespace(kind='claude', cfg={}, session={'sessionId': 'now'})
         h = SimpleNamespace(agent=a, meter_state={'ctx': {'used': 499999, 'max': 1000000}}, lang='zh')
@@ -106,9 +108,9 @@ class ContextSnapshot(unittest.TestCase):
         host._last_shared_follow = None
         serve.Host.meter_update(host, ctx={**ctx, 'session_id': 'native-a'})
         self.assertEqual(serve.Host._meter_msg(host)['ctx']['pct'], 80)
-        self.assertIsNone(context_snapshot.percent(serve.Host._meter_msg(host)['ctx']))
+        self.assertEqual(context_snapshot.percent(serve.Host._meter_msg(host)['ctx']), 80)
 
-    def test_pct_only_phone_but_never_threshold(self):
+    def test_pct_only_phone_and_threshold_agree(self):
         from agentj import serve
         agent = SimpleNamespace(kind='claude', cfg={}, session={'sessionId': 'native-a'})
         host = SimpleNamespace(agent=agent, meter_state={}, meter_task=None, meter_at=0, heartbeat=None)
@@ -117,10 +119,10 @@ class ContextSnapshot(unittest.TestCase):
         agent.host = host
         serve.Host.meter_update(host, ctx={'pct': 80, 'session_id': 'native-a'})
         self.assertEqual(serve.Host._meter_msg(host)['ctx']['pct'], 80)
-        self.assertIsNone(context_snapshot.percent(context_snapshot.current(host)))
+        self.assertEqual(context_snapshot.percent(context_snapshot.current(host)), 80)
         beat = object.__new__(heartbeat.Heartbeat)
         beat.host = host
-        self.assertIsNone(beat.context_note(0, {}))
+        self.assertIn('四分之三', beat.context_note(0, {}))
         agent.session['sessionId'] = 'native-b'
         self.assertIsNone(serve.Host._meter_msg(host)['ctx'])
         self.assertIsNone(compactprep._ctx(agent))
@@ -133,4 +135,4 @@ class ContextSnapshot(unittest.TestCase):
         self.assertEqual(claude_statusline.measured(blob)['ctx']['pct'], 15)
         blob['context_window']['current_usage']['cache_read_input_tokens'] = 850000
         self.assertEqual(claude_statusline.measured(blob)['ctx']['pct'], 15)
-        self.assertIsNone(context_snapshot.percent(claude_statusline.measured(blob)['ctx']))
+        self.assertEqual(context_snapshot.percent(claude_statusline.measured(blob)['ctx']), 15)

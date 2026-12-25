@@ -217,7 +217,8 @@ class IndependentInsert(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_second_native_turn_before_the_owner_frame_releases_the_turn(self):
         """Security review F2: Claude opens another bare-init native turn before taking the held owner frame — that
-        turn must not run under the owner's Send (turn gate / ingress / owner_speaking); the turn ends as before."""
+        turn must not run under the owner's Send (turn gate / owner_speaking); the turn ends as before. It is still the
+        Agent going on by itself after the owner's turn, so it may ask for a card (vr-cloud-owner-false-reject-1224)."""
         owner, _ = await self.held_result()
         self.assertIs(self.agent.cur_send, owner)
         self.emit('system', subtype='init')                                    # N2: another notification turn
@@ -226,7 +227,7 @@ class IndependentInsert(unittest.IsolatedAsyncioTestCase):
         self.assertIsNot(self.agent.cur_send, owner)
         gate = plaza_perms.turn_gate(self.host)
         self.assertNotEqual((False, None), (gate['gated'], gate['via']), gate)
-        self.assertFalse(application_ingress._owner_turn(self.agent))
+        self.assertTrue(application_ingress._owner_turn(self.agent))
         self.assertFalse(provenance.owner_speaking(self.agent))
 
     async def test_owner_frame_absorbed_into_the_native_turn_ends_with_it_without_owner_authority(self):

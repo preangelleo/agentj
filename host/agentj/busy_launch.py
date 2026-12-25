@@ -87,6 +87,19 @@ def _cgroup(pid, root=Path("/proc")):
         return None
 
 
+def _fenced(pid, table):
+    """The harness inside our bwrap launch: every wrapper's first child, whichever turn started the Agent."""
+    from .core.process_evidence import exe
+    from .fence import bwrap_exe
+    out, wrapper = set(), bwrap_exe()
+    while wrapper and pid not in out and exe(pid) == os.path.realpath(wrapper):
+        pid = min((p for p, r in table.items() if r[0] == pid), key=lambda p: table[p][3], default=None)
+        if pid is None:
+            break
+        out.add(pid)
+    return out
+
+
 def sessions(contexts, table, turns=()):
     """(session ids, harness pids) of this host's own live harnesses: host-managed scopes only (a shared desktop session
     is never one); the harness process plus its launch-time children are the harness, not work a turn started."""
@@ -98,6 +111,7 @@ def sessions(contexts, table, turns=()):
             continue
         first = min((t for t in turns if t >= row[3] - MARGIN), default=float("inf"))   # nothing a turn started is core
         kids = {p for p, r in table.items() if r[0] == pid and 0 <= r[3] - row[3] <= CORE and r[3] < first - MARGIN}
+        kids |= _fenced(pid, table)
         core |= {pid} | kids
         out |= {row[1]} | {table[p][1] for p in kids}
     return out, core
@@ -131,6 +145,7 @@ class Launch:
             self.boot = None
         self.trusted, self.taint, self.jobs, self.open, self.dirty = [], [], {}, None, False
         self.owner, self.chains = {}, {}       # E2: trusted-window start → chain id; chain id → [at, the owner's words]
+        self.lineages = {}                     # trusted-window start → owner_lineage of that turn; jobs[key]["lineage"] keeps a job's
         try:
             d = json.loads(self.path.read_text())
             self.trusted = [[float(s), float(e)] for s, e in d.get("trusted", [])][-KEEP:]
@@ -144,6 +159,11 @@ class Launch:
             for k, v in (d.get("jobs") or {}).items():
                 if isinstance(v, dict) and isinstance(v.get("chain"), str) and isinstance(self.jobs.get(str(k)), dict):
                     self.jobs[str(k)]["chain"] = v["chain"][:32]
+            from .owner_lineage import load
+            for k, v in (d.get("jobs") or {}).items():
+                if isinstance(v, dict) and isinstance(self.jobs.get(str(k)), dict) and (known := load(v.get("lineage"))) is not None:
+                    self.jobs[str(k)]["lineage"] = known
+            self.lineages = {str(k): known for k, v in (d.get("lineages") or {}).items() if (known := load(v)) is not None}
             for k, v in (d.get("jobs") or {}).items():
                 if (self.boot and d.get("boot") == self.boot and isinstance(v, dict) and type(v.get("pid")) is int and v["pid"] > 1
                         and isinstance(v.get("proc_start"), str) and v["proc_start"].isdigit()):
@@ -154,8 +174,9 @@ class Launch:
             pass
 
     # ---------------------------------------------------------------- turn boundaries (event loop: memory only)
-    def turn(self, trusted, now=None, words=None):
-        """`words`: the owner's own message when this is an owner turn (E2) — it opens an owner chain."""
+    def turn(self, trusted, now=None, words=None, lineage=None):
+        """`words`: the owner's own message when this is an owner turn (E2) — it opens an owner chain.
+        `lineage`: owner_lineage.current at the same moment (also known for a host notice about the owner's own job)."""
         now = time.time() if now is None else now
         cid = None
         if trusted and isinstance(words, str) and words.strip():
@@ -164,6 +185,8 @@ class Launch:
         with self.lock:
             self._close(now)
             self.open = [now, bool(trusted), cid]
+            if trusted and lineage is not None:
+                self.lineages["%.6f" % now] = lineage
             if cid:
                 self.chains[cid] = [now, words.strip()[:CHAIN_WORDS]]
             if not trusted:
@@ -223,21 +246,28 @@ class Launch:
 
     def known_process(self, pid, table=None):
         """Only a live kernel ancestor pinned by the host proves a descendant; PID reuse fails."""
+        return self._pinned(pid, table) is not None
+
+    def inherited(self, pid, table=None):
+        """The owner_lineage of the job whose own process started `pid`, or None."""
+        return (self._pinned(pid, table) or {}).get("lineage")
+
+    def _pinned(self, pid, table):
         table = (launch_table() if table is None else table) or {}
         with self.lock:
-            pins = {(v.get("pid"), v.get("proc_start")) for v in self.jobs.values() if isinstance(v, dict)}
+            pins = {(v.get("pid"), v.get("proc_start")): v for v in self.jobs.values() if isinstance(v, dict)}
         seen = set()
         while type(pid) is int and pid > 1 and pid not in seen and len(seen) < 64:
             seen.add(pid)
             row = table.get(pid)
             if row is None:
-                return False
+                return None
             if (pid, row[2]) in pins:
-                return True
+                return pins[pid, row[2]]
             pid = row[0]
-        return False
+        return None
 
-    def accept_verified(self, it, table=None, *, chain=None):
+    def accept_verified(self, it, table=None, *, chain=None, lineage=None):
         """Host-only caller proof. Freeze wrapper identity and completion fields before it runs."""
         table = (launch_table() if table is None else table) or {}
         pid, key = it.get("pid"), it.get("key")
@@ -254,6 +284,8 @@ class Launch:
             self.jobs[key].update(pid=pid, proc_start=row[2])
             if chain and self.open and self.open[1] and self.open[2] == chain:
                 self.jobs[key]["chain"] = chain
+            if lineage is not None:
+                self.jobs[key]["lineage"] = lineage
             self.dirty = True
             while len(self.jobs) > 4 * KEEP:
                 self.jobs.pop(next(iter(self.jobs)))
@@ -281,7 +313,7 @@ class Launch:
         with self.lock:
             # first sight while an untrusted turn or its processes may still write item files: never known (forgery)
             clean = alive and not (self.open and not self.open[1]) and all(e is not None and now > e + MARGIN for _, e in self.taint)
-            chain = None
+            chain = lineage = None
             ok = ok and clean
             if clean:
                 t = row[3]
@@ -296,7 +328,9 @@ class Launch:
                     s0 = hit[-1]
                     chain = (self.open[2] if self.open and len(self.open) > 2 and self.open[0] == s0 and self.open[1]
                              else self.owner.get("%.6f" % s0))
-            self.jobs[key] = ({f: str(it.get(f) or "")[:400] for f in FIELDS} | ({"chain": chain} if chain else {})) if ok or clean else False
+                    lineage = self.lineages.get("%.6f" % s0)
+            self.jobs[key] = ({f: str(it.get(f) or "")[:400] for f in FIELDS} | ({"chain": chain} if chain else {})
+                              | ({"lineage": lineage} if lineage is not None else {})) if ok or clean else False
             if isinstance(self.jobs[key], dict):
                 self.jobs[key].update(restart_snapshot(it, pid, row[3]))
             while len(self.jobs) > 4 * KEEP:
@@ -326,7 +360,8 @@ class Launch:
             v = self.jobs.get(key)
             from .busy import restart_meta
             return ({f: v[f] or None for f in FIELDS} | {f: x for f, x in restart_meta(v).items() if f not in ("stop_reason", "stop_signal")}
-                    | ({"chain": v["chain"]} if v.get("chain") else {})) if isinstance(v, dict) else {}
+                    | ({"chain": v["chain"]} if v.get("chain") else {})
+                    | ({"lineage": v["lineage"]} if v.get("lineage") is not None else {})) if isinstance(v, dict) else {}
 
     def task(self, key):
         """R-0080: (chain, pid, start, unit) of a known owner-chain job, as first seen / pinned; None otherwise."""
@@ -368,8 +403,10 @@ class Launch:
             live = time.time() - CHAIN_TTL
             self.chains = {k: v for k, v in self.chains.items() if v[0] >= live}
             self.owner = {k: v for k, v in self.owner.items() if v in self.chains}
+            windows = {"%.6f" % w[0] for w in self.trusted + ([self.open] if self.open else [])}
+            self.lineages = {k: v for k, v in self.lineages.items() if k in windows}
             body = json.dumps({"boot": self.boot, "trusted": self.trusted, "taint": self.taint, "jobs": self.jobs, "owner": self.owner,
-                               "chains": self.chains}, ensure_ascii=False).encode()
+                               "chains": self.chains, "lineages": self.lineages}, ensure_ascii=False).encode()
             self.dirty = False
         try:
             from .state import _write_private

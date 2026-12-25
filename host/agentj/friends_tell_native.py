@@ -62,7 +62,7 @@ def _owner_thread(adapter):
 
 
 def _owner(adapter):
-    return (_owner_thread(adapter) and provenance.owner_intent(provenance.turn_source(adapter),getattr(adapter,'cur_send',None))
+    return (_owner_thread(adapter) and provenance.owner_request(adapter)
             and getattr(getattr(adapter,'cur_send',None),'state',None) not in ('cancelled','failed','uncertain'))
 
 

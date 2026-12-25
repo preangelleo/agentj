@@ -585,6 +585,7 @@ export async function startFakeHost({ channelSeed, visualSeed, hostKeypair, ephe
     if (!c.p33) return;
     if (st.rate) c.sendText(JSON.stringify({ t: 'rate', n: 240, w: 10 }));
     await sendApp(c, meta());
+    if (st.pendList) await sendApp(c, st.pendList);      // §10.2c: a host with pend1 sends its list on every ready
     const h = c.hello && c.hello.hist;
     const since = h && h.epoch === st.epoch ? st.turns.filter((x) => x.id > h.last) : st.turns.slice(-50);
     for (const turn of since.slice(0, 50)) await sendApp(c, { t: 'hist_turn', epoch: st.epoch, turn });

@@ -48,6 +48,7 @@ import * as setkeys from './js/setkeys.js';   // P561 追加 16: Settings shows 
 import * as push from './js/push.js';
 import * as twoid from './js/twoid.js';            // 0.30.7: Safari + Home Screen app = two remotes that push each other out
 import * as relay from './js/relay.js';
+import * as pendingCards from './js/pending-cards.js';   // §10.2c: 待审批
 import * as sfx from './js/sfx.js';   // P575: the first tap / key unlocks the sounds (see unlockSounds)
 import * as settings from './js/settings.js';
 import * as accounts from './js/accounts.js';
@@ -663,6 +664,7 @@ function onApp(m) {
     case 'hist_read': relay.ownerRead(m); return;
     case 'hist_meta': snap.setMeta(m); relay.historyMeta(); relay.ownerRead(m); return;
     case 'hist_turn': snap.pushTurn(m); return;
+    case 'pend_list': case 'pend_res': pendingCards.onMessage(m); return;   // §10.2c: the 待审批 list
     case 'meter': snap.setMeter(m); return;
     case 'models': snap.setModels(m); if (view === 'models') renderModels(); return;
     case 'msg':                                       // a host without p33 (§8): chat entries become in-memory pages
@@ -2114,6 +2116,7 @@ async function main() {
     estop: (stop) => (stop ? controls.onEstop() : controls.onResume()),
     canSign: api.canSign,
     openCount: snap.openCount,
+    raiseCard: snap.raiseCard,
     rerender,
     textMax: session.textMax,
     asr: () => session.peer.asr,

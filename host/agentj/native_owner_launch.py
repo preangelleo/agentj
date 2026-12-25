@@ -5,7 +5,7 @@ import contextvars
 import asyncio
 import time
 from pathlib import Path
-from . import provenance
+from . import owner_lineage, provenance
 
 _BOARD=contextvars.ContextVar('native_launch_trust',default=None)
 
@@ -16,10 +16,11 @@ class Launch:
         self.agent,self.host=agent,agent.host
         self.send=agent.cur_send
         self.source=copy.deepcopy(provenance.turn_source(agent))
-        if (not provenance.is_owner(self.source) or provenance.untrusted_turn(agent)
+        self.other_device=provenance.same_owner_turn(agent)
+        if (not self.other_device and (not provenance.is_owner(self.source) or provenance.untrusted_turn(agent))
                 or not isinstance(origin,dict) or not origin.get('verified') or origin.get('suspicious')):
             raise ValueError('not original owner launch')
-        if self.source.get('kind')=='phone' and not (agent.phone_turn and agent.phone_seen):raise ValueError('native owner delivery not observed')
+        if (self.other_device or self.source.get('kind')=='phone') and not (agent.phone_turn and agent.phone_seen):raise ValueError('native owner delivery not observed')
         self.origin=copy.deepcopy(origin)
         self.terminal_id=getattr(self.host,'desktop_turn',None)
         if self.send is not None:
@@ -34,6 +35,7 @@ class Launch:
         self.pairing_epoch=getattr(self.host,'_pairing_epoch',None)
         self.device=getattr(self.send,'device',None)
         self.key=self.state.sign_key(self.device) if self.device else None
+        if self.other_device:self.device=self.key=None      # its proof is the link, checked in live(); no paired phone key
         if self.device and not self.key:raise ValueError('launch key')
         self.expires=time.monotonic()+CHAIN_TTL
         self.wall = origin['time'] / 1000 + CHAIN_TTL
@@ -47,6 +49,7 @@ class Launch:
             original=(self.send is not None and self.send.state not in ('cancelled','failed')
                       and provenance.normalize(self.send.source)==self.source and self.send.approval_origin==self.origin
                       or self.send is None and h.__dict__.get('_approval_origins',{}).get(self.terminal_id)==self.origin)
+            if self.other_device and not provenance.same_owner_send(h,self.send):return False   # link removed or renewed
             return (original and agent is self.agent and h.agent is agent and h.st is self.state and not h.stopped()
                 and not h.stopping.is_set() and h.estop is self.estop and str(h.hist.epoch)==self.epoch
                 and (h.channel,h.kp.pub)==self.identity and time.monotonic()<self.expires and time.time()<self.wall
@@ -96,6 +99,65 @@ def _call(agent,event):
     return ((agent.session['sessionId'],event['tool_use_id']),digest)
 
 
+def _holds(host,pins):
+    """Every link in `pins` is still the one it was. Anything unreadable is not."""
+    from .owner_channels import bound
+    try:
+        return isinstance(pins,(list,tuple)) and all(
+            bound(host,p)==p['pin'] if p['k']=='channel' else owner_lineage.live(host,(p,)) for p in pins)
+    except (AttributeError,KeyError,TypeError,ValueError,OSError):return False
+
+
+def links(agent):
+    """What the running turn rests on and the owner can take back: their channel's binding, their other device, a webhook of
+    theirs. `()` for none, None once one of them is gone. A turn Claude started for finished jobs rests on what they did, also
+    while a message waits beside it; what goes on after a turn (`agent.rests_on`), on what that turn did."""
+    host,send=getattr(agent,'host',None),getattr(agent,'cur_send',None)
+    kept=getattr(agent,'rests_on',()) if send is None or getattr(agent,'native_turn',False) is True else ()
+    if not _holds(host,kept):return None
+    own=_of_message(host,send) if send is not None else ()
+    return None if own is None else [*kept,*(p for p in own if p not in kept)]      # a list, as the disk gives it back
+
+
+def _of_message(host,send):
+    source=provenance.normalize(getattr(send,'source',None))
+    if source['kind']=='system':        # the host's own line stays the host's; what it starts rests on the jobs it tells of
+        return owner_lineage.load(getattr(send,'lineage',None)) or ()
+    if source['kind'] in provenance.BOUND_KINDS and provenance.owner_channel(source) is not None:
+        from .owner_channels import bound,still_bound
+        if not still_bound(host,send,source):return None
+        return ({'k':'channel','kind':source['kind'],'sender':source.get('sender'),'pin':bound(host,source)},)
+    if source['kind']=='same_owner':return owner_lineage.of_send(host,send)
+    return owner_lineage.of_send(host,send) or () if source['kind']=='hook' else ()
+
+
+def woken_by(agent,ids):
+    """The links of the jobs whose end woke Claude, as noted when they started; None: one is gone, or was then already."""
+    starts=getattr(agent.host.busy,'native_starts',{})
+    sid=(agent.session or {}).get('sessionId')
+    pins=[starts.get(f'shared-{agent.kind}:{sid}:{tid}',{}).get('links',()) for tid in ids]
+    if any(p is None for p in pins):return None
+    out=[]
+    for p in (p for row in pins for p in row):
+        if p not in out:out.append(p)
+    return out if _holds(agent.host,out) else None
+
+
+def told_of(agent,ids):
+    """What the turn rests on once Claude heard that these jobs of the owner's ended: theirs, and what it rested on already."""
+    running=getattr(agent,'cur_send',None) is not None or getattr(agent,'native_turn',False) is True
+    kept,more=links(agent) if running else (),woken_by(agent,ids)
+    return None if kept is None or more is None else [*kept,*(p for p in more if p not in kept)]
+
+
+def _not_an_outsiders(agent):
+    """What the running turn starts is no outsider's: the host's own turn, or the owner speaks (here, in their own channel, on
+    their other device) and nothing from outside was taken into that turn."""
+    from .application_ingress import _sandboxed
+    return (not provenance.untrusted_turn(agent) or provenance.unattended_turn(agent) in ('system', 'scheduled_task')
+            or provenance.owner_speaking(agent) and not _sandboxed(agent))
+
+
 def before(agent,event,origin):
     call=_call(agent,event)
     if call is None:return
@@ -110,7 +172,7 @@ def before(agent,event,origin):
         continuation.permission_grant(agent.host) if native else None)
     pending[key]=(digest,{'origin':copy.deepcopy(origin) if native else None,
                          'owner_launch': owner, 'followup': grant,
-                         'trusted':native and (not provenance.untrusted_turn(agent) or provenance.unattended_turn(agent) in ('system','scheduled_task'))})
+                         'trusted': native and _not_an_outsiders(agent)})
     while len(pending)>64:pending.pop(next(iter(pending)))
 
 
@@ -142,6 +204,7 @@ def board_trusted(agent):
     try:task=asyncio.current_task()
     except RuntimeError:task=None
     if value is not None and value[0] is agent and value[1] is task:return value[2]
+    from .application_ingress import _sandboxed
     from .hook_service import owner_turn
     return (not provenance.untrusted_turn(agent) or provenance.unattended_turn(agent) in ('system','scheduled_task')
-            or owner_turn(agent) or provenance.verified_owner_turn(agent))
+            or (owner_turn(agent) or provenance.verified_owner_turn(agent)) and not _sandboxed(agent))

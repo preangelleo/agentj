@@ -742,7 +742,7 @@
       "owner": "aj-reply-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 363
+      "line": 364
     },
     {
       "tag": "button",
@@ -753,7 +753,18 @@
       "owner": "aj-reply-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 364
+      "line": 365
+    },
+    {
+      "tag": "button",
+      "id": "pendCardsBtn",
+      "classes": [
+        "wrbtn"
+      ],
+      "owner": "aj-reply-action",
+      "actionContext": null,
+      "pageCopy": false,
+      "line": 380
     },
     {
       "tag": "button",
@@ -764,7 +775,7 @@
       "owner": "aj-reply-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 379
+      "line": 385
     },
     {
       "tag": "button",
@@ -775,7 +786,7 @@
       "owner": "aj-reply-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 382
+      "line": 388
     },
     {
       "tag": "button",
@@ -786,7 +797,7 @@
       "owner": "aj-reply-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 389
+      "line": 395
     },
     {
       "tag": "button",
@@ -797,7 +808,7 @@
       "owner": "aj-reply-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 398
+      "line": 404
     },
     {
       "tag": "button",
@@ -808,7 +819,7 @@
       "owner": "aj-reply-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 401
+      "line": 407
     },
     {
       "tag": "button",
@@ -819,7 +830,7 @@
       "owner": "aj-reply-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 404
+      "line": 410
     },
     {
       "tag": "button",
@@ -831,7 +842,7 @@
       "owner": "aj-source",
       "actionContext": null,
       "pageCopy": false,
-      "line": 412
+      "line": 418
     },
     {
       "tag": "button",
@@ -842,7 +853,7 @@
       "owner": "aj-recovery",
       "actionContext": null,
       "pageCopy": false,
-      "line": 416
+      "line": 422
     },
     {
       "tag": "button",
@@ -853,7 +864,7 @@
       "owner": "aj-choice",
       "actionContext": null,
       "pageCopy": false,
-      "line": 425
+      "line": 431
     },
     {
       "tag": "button",
@@ -865,7 +876,7 @@
       "owner": "aj-approval",
       "actionContext": null,
       "pageCopy": false,
-      "line": 426
+      "line": 432
     },
     {
       "tag": "h2",
@@ -874,7 +885,7 @@
       "owner": "aj-approval",
       "actionContext": null,
       "pageCopy": false,
-      "line": 429
+      "line": 435
     },
     {
       "tag": "button",
@@ -885,7 +896,7 @@
       "owner": "aj-approval",
       "actionContext": null,
       "pageCopy": false,
-      "line": 429
+      "line": 435
     },
     {
       "tag": "button",
@@ -896,7 +907,7 @@
       "owner": "aj-approval",
       "actionContext": null,
       "pageCopy": false,
-      "line": 432
+      "line": 438
     },
     {
       "tag": "button",
@@ -907,7 +918,7 @@
       "owner": "aj-approval",
       "actionContext": null,
       "pageCopy": false,
-      "line": 439
+      "line": 445
     },
     {
       "tag": "pre",
@@ -916,7 +927,7 @@
       "owner": "aj-approval",
       "actionContext": null,
       "pageCopy": false,
-      "line": 440
+      "line": 446
     },
     {
       "tag": "button",
@@ -927,7 +938,7 @@
       "owner": "aj-choice",
       "actionContext": null,
       "pageCopy": false,
-      "line": 445
+      "line": 451
     },
     {
       "tag": "button",
@@ -938,7 +949,7 @@
       "owner": "aj-approval",
       "actionContext": null,
       "pageCopy": false,
-      "line": 448
+      "line": 454
     },
     {
       "tag": "small",
@@ -949,7 +960,7 @@
       "owner": "aj-approval",
       "actionContext": null,
       "pageCopy": false,
-      "line": 448
+      "line": 454
     },
     {
       "tag": "button",
@@ -961,7 +972,7 @@
       "owner": "aj-approval",
       "actionContext": null,
       "pageCopy": false,
-      "line": 450
+      "line": 456
     },
     {
       "tag": "button",
@@ -972,7 +983,7 @@
       "owner": "aj-approval",
       "actionContext": null,
       "pageCopy": false,
-      "line": 451
+      "line": 457
     },
     {
       "tag": "button",
@@ -984,7 +995,7 @@
       "owner": "aj-approval",
       "actionContext": null,
       "pageCopy": false,
-      "line": 455
+      "line": 461
     },
     {
       "tag": "small",
@@ -993,7 +1004,7 @@
       "owner": "aj-approval",
       "actionContext": null,
       "pageCopy": false,
-      "line": 455
+      "line": 461
     },
     {
       "tag": "button",
@@ -1004,7 +1015,7 @@
       "owner": "aj-approval",
       "actionContext": null,
       "pageCopy": false,
-      "line": 456
+      "line": 462
     },
     {
       "tag": "small",
@@ -1013,7 +1024,7 @@
       "owner": "aj-approval",
       "actionContext": null,
       "pageCopy": false,
-      "line": 456
+      "line": 462
     },
     {
       "tag": "button",
@@ -1024,7 +1035,7 @@
       "owner": "aj-approval",
       "actionContext": null,
       "pageCopy": false,
-      "line": 472
+      "line": 478
     },
     {
       "tag": "h2",
@@ -1033,7 +1044,7 @@
       "owner": "aj-menu",
       "actionContext": null,
       "pageCopy": false,
-      "line": 508
+      "line": 514
     },
     {
       "tag": "kbd",
@@ -1044,7 +1055,7 @@
       "owner": "aj-menu",
       "actionContext": null,
       "pageCopy": false,
-      "line": 508
+      "line": 514
     },
     {
       "tag": "button",
@@ -1055,7 +1066,7 @@
       "owner": "aj-menu",
       "actionContext": null,
       "pageCopy": false,
-      "line": 508
+      "line": 514
     },
     {
       "tag": "h2",
@@ -1064,7 +1075,7 @@
       "owner": "aj-menu",
       "actionContext": null,
       "pageCopy": false,
-      "line": 516
+      "line": 522
     },
     {
       "tag": "kbd",
@@ -1075,7 +1086,7 @@
       "owner": "aj-menu",
       "actionContext": null,
       "pageCopy": false,
-      "line": 516
+      "line": 522
     },
     {
       "tag": "button",
@@ -1086,7 +1097,7 @@
       "owner": "aj-menu",
       "actionContext": null,
       "pageCopy": false,
-      "line": 516
+      "line": 522
     },
     {
       "tag": "input",
@@ -1095,7 +1106,7 @@
       "owner": "aj-search",
       "actionContext": null,
       "pageCopy": false,
-      "line": 518
+      "line": 524
     },
     {
       "tag": "button",
@@ -1106,7 +1117,7 @@
       "owner": "aj-menu",
       "actionContext": null,
       "pageCopy": false,
-      "line": 521
+      "line": 527
     },
     {
       "tag": "button",
@@ -1117,7 +1128,38 @@
       "owner": "aj-menu",
       "actionContext": null,
       "pageCopy": false,
-      "line": 521
+      "line": 527
+    },
+    {
+      "tag": "h2",
+      "id": "pendTitle",
+      "classes": [],
+      "owner": "aj-menu",
+      "actionContext": null,
+      "pageCopy": false,
+      "line": 533
+    },
+    {
+      "tag": "kbd",
+      "id": null,
+      "classes": [
+        "setesc"
+      ],
+      "owner": "aj-menu",
+      "actionContext": null,
+      "pageCopy": false,
+      "line": 533
+    },
+    {
+      "tag": "button",
+      "id": "pendClose",
+      "classes": [
+        "menuicon"
+      ],
+      "owner": "aj-menu",
+      "actionContext": null,
+      "pageCopy": false,
+      "line": 533
     },
     {
       "tag": "div",
@@ -1128,7 +1170,7 @@
       "owner": "aj-composer-tool",
       "actionContext": null,
       "pageCopy": false,
-      "line": 524
+      "line": 537
     },
     {
       "tag": "button",
@@ -1139,7 +1181,7 @@
       "owner": "aj-composer-tool",
       "actionContext": null,
       "pageCopy": false,
-      "line": 525
+      "line": 538
     },
     {
       "tag": "button",
@@ -1150,7 +1192,7 @@
       "owner": "aj-composer-tool",
       "actionContext": null,
       "pageCopy": false,
-      "line": 528
+      "line": 541
     },
     {
       "tag": "button",
@@ -1161,7 +1203,7 @@
       "owner": "aj-composer-tool",
       "actionContext": null,
       "pageCopy": false,
-      "line": 531
+      "line": 544
     },
     {
       "tag": "button",
@@ -1173,7 +1215,7 @@
       "owner": "aj-composer-tool",
       "actionContext": null,
       "pageCopy": false,
-      "line": 534
+      "line": 547
     },
     {
       "tag": "button",
@@ -1185,7 +1227,7 @@
       "owner": "aj-composer-tool",
       "actionContext": null,
       "pageCopy": false,
-      "line": 539
+      "line": 552
     },
     {
       "tag": "button",
@@ -1196,7 +1238,7 @@
       "owner": "aj-quote",
       "actionContext": null,
       "pageCopy": false,
-      "line": 547
+      "line": 560
     },
     {
       "tag": "button",
@@ -1207,7 +1249,7 @@
       "owner": "aj-quote",
       "actionContext": null,
       "pageCopy": false,
-      "line": 548
+      "line": 561
     },
     {
       "tag": "button",
@@ -1218,7 +1260,7 @@
       "owner": "aj-recovery",
       "actionContext": null,
       "pageCopy": false,
-      "line": 555
+      "line": 568
     },
     {
       "tag": "input",
@@ -1227,7 +1269,7 @@
       "owner": "aj-attachment",
       "actionContext": null,
       "pageCopy": false,
-      "line": 560
+      "line": 573
     },
     {
       "tag": "input",
@@ -1236,7 +1278,7 @@
       "owner": "aj-attachment",
       "actionContext": null,
       "pageCopy": false,
-      "line": 561
+      "line": 574
     },
     {
       "tag": "input",
@@ -1245,7 +1287,7 @@
       "owner": "aj-attachment",
       "actionContext": null,
       "pageCopy": false,
-      "line": 562
+      "line": 575
     },
     {
       "tag": "button",
@@ -1256,7 +1298,7 @@
       "owner": "aj-composer-tool",
       "actionContext": null,
       "pageCopy": false,
-      "line": 564
+      "line": 577
     },
     {
       "tag": "textarea",
@@ -1265,7 +1307,7 @@
       "owner": "aj-composer",
       "actionContext": null,
       "pageCopy": false,
-      "line": 567
+      "line": 580
     },
     {
       "tag": "button",
@@ -1276,7 +1318,7 @@
       "owner": "aj-composer",
       "actionContext": null,
       "pageCopy": false,
-      "line": 567
+      "line": 580
     },
     {
       "tag": "button",
@@ -1287,7 +1329,7 @@
       "owner": "aj-recording",
       "actionContext": null,
       "pageCopy": false,
-      "line": 568
+      "line": 581
     },
     {
       "tag": "button",
@@ -1298,7 +1340,7 @@
       "owner": "aj-composer",
       "actionContext": null,
       "pageCopy": false,
-      "line": 571
+      "line": 584
     },
     {
       "tag": "button",
@@ -1309,7 +1351,7 @@
       "owner": "aj-editor",
       "actionContext": null,
       "pageCopy": false,
-      "line": 581
+      "line": 594
     },
     {
       "tag": "button",
@@ -1320,7 +1362,7 @@
       "owner": "aj-editor",
       "actionContext": null,
       "pageCopy": false,
-      "line": 582
+      "line": 595
     },
     {
       "tag": "button",
@@ -1331,7 +1373,7 @@
       "owner": "aj-editor",
       "actionContext": null,
       "pageCopy": false,
-      "line": 586
+      "line": 599
     },
     {
       "tag": "textarea",
@@ -1340,7 +1382,7 @@
       "owner": "aj-editor",
       "actionContext": null,
       "pageCopy": false,
-      "line": 590
+      "line": 603
     },
     {
       "tag": "button",
@@ -1351,7 +1393,7 @@
       "owner": "aj-editor",
       "actionContext": null,
       "pageCopy": false,
-      "line": 592
+      "line": 605
     },
     {
       "tag": "button",
@@ -1363,7 +1405,7 @@
       "owner": "aj-editor",
       "actionContext": null,
       "pageCopy": false,
-      "line": 596
+      "line": 609
     },
     {
       "tag": "input",
@@ -1372,7 +1414,7 @@
       "owner": "aj-editor",
       "actionContext": null,
       "pageCopy": false,
-      "line": 600
+      "line": 613
     },
     {
       "tag": "p",
@@ -1383,7 +1425,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 611
+      "line": 624
     },
     {
       "tag": "p",
@@ -1394,7 +1436,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 612
+      "line": 625
     },
     {
       "tag": "p",
@@ -1405,7 +1447,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 613
+      "line": 626
     },
     {
       "tag": "p",
@@ -1416,7 +1458,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 614
+      "line": 627
     },
     {
       "tag": "a",
@@ -1427,7 +1469,7 @@
       "owner": "aj-prose",
       "actionContext": null,
       "pageCopy": false,
-      "line": 614
+      "line": 627
     },
     {
       "tag": "button",
@@ -1439,7 +1481,7 @@
       "owner": "aj-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 614
+      "line": 627
     },
     {
       "tag": "p",
@@ -1448,7 +1490,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 619
+      "line": 632
     },
     {
       "tag": "button",
@@ -1460,7 +1502,7 @@
       "owner": "aj-icon-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 621
+      "line": 634
     },
     {
       "tag": "button",
@@ -1471,7 +1513,7 @@
       "owner": "aj-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 622
+      "line": 635
     },
     {
       "tag": "input",
@@ -1482,7 +1524,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": false,
-      "line": 624
+      "line": 637
     },
     {
       "tag": "p",
@@ -1493,7 +1535,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 631
+      "line": 644
     },
     {
       "tag": "p",
@@ -1504,7 +1546,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 632
+      "line": 645
     },
     {
       "tag": "p",
@@ -1515,73 +1557,11 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 633
+      "line": 646
     },
     {
       "tag": "h1",
       "id": null,
-      "classes": [],
-      "owner": "aj-pairing",
-      "actionContext": null,
-      "pageCopy": false,
-      "line": 634
-    },
-    {
-      "tag": "p",
-      "id": null,
-      "classes": [
-        "lead"
-      ],
-      "owner": "aj-pairing",
-      "actionContext": null,
-      "pageCopy": true,
-      "line": 635
-    },
-    {
-      "tag": "h2",
-      "id": "seat-pick-h",
-      "classes": [],
-      "owner": "aj-pairing",
-      "actionContext": null,
-      "pageCopy": false,
-      "line": 638
-    },
-    {
-      "tag": "p",
-      "id": "seat-pick-note",
-      "classes": [
-        "error"
-      ],
-      "owner": "aj-pairing",
-      "actionContext": null,
-      "pageCopy": true,
-      "line": 639
-    },
-    {
-      "tag": "p",
-      "id": null,
-      "classes": [
-        "small"
-      ],
-      "owner": "aj-pairing",
-      "actionContext": null,
-      "pageCopy": true,
-      "line": 640
-    },
-    {
-      "tag": "p",
-      "id": null,
-      "classes": [
-        "pm__no"
-      ],
-      "owner": "aj-pairing",
-      "actionContext": null,
-      "pageCopy": true,
-      "line": 646
-    },
-    {
-      "tag": "h2",
-      "id": "rv-h",
       "classes": [],
       "owner": "aj-pairing",
       "actionContext": null,
@@ -1592,12 +1572,74 @@
       "tag": "p",
       "id": null,
       "classes": [
-        "pm__when"
+        "lead"
       ],
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
       "line": 648
+    },
+    {
+      "tag": "h2",
+      "id": "seat-pick-h",
+      "classes": [],
+      "owner": "aj-pairing",
+      "actionContext": null,
+      "pageCopy": false,
+      "line": 651
+    },
+    {
+      "tag": "p",
+      "id": "seat-pick-note",
+      "classes": [
+        "error"
+      ],
+      "owner": "aj-pairing",
+      "actionContext": null,
+      "pageCopy": true,
+      "line": 652
+    },
+    {
+      "tag": "p",
+      "id": null,
+      "classes": [
+        "small"
+      ],
+      "owner": "aj-pairing",
+      "actionContext": null,
+      "pageCopy": true,
+      "line": 653
+    },
+    {
+      "tag": "p",
+      "id": null,
+      "classes": [
+        "pm__no"
+      ],
+      "owner": "aj-pairing",
+      "actionContext": null,
+      "pageCopy": true,
+      "line": 659
+    },
+    {
+      "tag": "h2",
+      "id": "rv-h",
+      "classes": [],
+      "owner": "aj-pairing",
+      "actionContext": null,
+      "pageCopy": false,
+      "line": 660
+    },
+    {
+      "tag": "p",
+      "id": null,
+      "classes": [
+        "pm__when"
+      ],
+      "owner": "aj-pairing",
+      "actionContext": null,
+      "pageCopy": true,
+      "line": 661
     },
     {
       "tag": "p",
@@ -1609,7 +1651,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 656
+      "line": 669
     },
     {
       "tag": "button",
@@ -1622,7 +1664,7 @@
       "owner": "aj-icon-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 657
+      "line": 670
     },
     {
       "tag": "p",
@@ -1633,7 +1675,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 661
+      "line": 674
     },
     {
       "tag": "h2",
@@ -1642,7 +1684,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": false,
-      "line": 662
+      "line": 675
     },
     {
       "tag": "p",
@@ -1653,7 +1695,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 663
+      "line": 676
     },
     {
       "tag": "code",
@@ -1662,7 +1704,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": false,
-      "line": 666
+      "line": 679
     },
     {
       "tag": "button",
@@ -1673,7 +1715,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": false,
-      "line": 666
+      "line": 679
     },
     {
       "tag": "p",
@@ -1684,7 +1726,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 671
+      "line": 684
     },
     {
       "tag": "button",
@@ -1697,7 +1739,7 @@
       "owner": "aj-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 673
+      "line": 686
     },
     {
       "tag": "p",
@@ -1708,7 +1750,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 675
+      "line": 688
     },
     {
       "tag": "h3",
@@ -1719,7 +1761,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": false,
-      "line": 677
+      "line": 690
     },
     {
       "tag": "p",
@@ -1730,7 +1772,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 678
+      "line": 691
     },
     {
       "tag": "code",
@@ -1739,7 +1781,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": false,
-      "line": 679
+      "line": 692
     },
     {
       "tag": "button",
@@ -1750,7 +1792,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": false,
-      "line": 679
+      "line": 692
     },
     {
       "tag": "textarea",
@@ -1761,7 +1803,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": false,
-      "line": 681
+      "line": 694
     },
     {
       "tag": "p",
@@ -1772,7 +1814,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 682
+      "line": 695
     },
     {
       "tag": "button",
@@ -1784,7 +1826,7 @@
       "owner": "aj-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 684
+      "line": 697
     },
     {
       "tag": "p",
@@ -1795,7 +1837,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 689
+      "line": 702
     },
     {
       "tag": "h2",
@@ -1804,7 +1846,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": false,
-      "line": 690
+      "line": 703
     },
     {
       "tag": "p",
@@ -1815,7 +1857,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 691
+      "line": 704
     },
     {
       "tag": "a",
@@ -1826,7 +1868,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": false,
-      "line": 694
+      "line": 707
     },
     {
       "tag": "button",
@@ -1839,7 +1881,7 @@
       "owner": "aj-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 699
+      "line": 712
     },
     {
       "tag": "h2",
@@ -1848,7 +1890,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": false,
-      "line": 704
+      "line": 717
     },
     {
       "tag": "p",
@@ -1857,7 +1899,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 705
+      "line": 718
     },
     {
       "tag": "button",
@@ -1870,7 +1912,7 @@
       "owner": "aj-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 707
+      "line": 720
     },
     {
       "tag": "a",
@@ -1879,7 +1921,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": false,
-      "line": 711
+      "line": 724
     },
     {
       "tag": "a",
@@ -1888,7 +1930,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": false,
-      "line": 712
+      "line": 725
     },
     {
       "tag": "a",
@@ -1897,7 +1939,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": false,
-      "line": 713
+      "line": 726
     },
     {
       "tag": "a",
@@ -1910,7 +1952,7 @@
       "owner": "aj-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 715
+      "line": 728
     },
     {
       "tag": "button",
@@ -1921,7 +1963,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": false,
-      "line": 724
+      "line": 737
     },
     {
       "tag": "button",
@@ -1933,7 +1975,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": false,
-      "line": 725
+      "line": 738
     },
     {
       "tag": "button",
@@ -1944,7 +1986,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": false,
-      "line": 726
+      "line": 739
     },
     {
       "tag": "p",
@@ -1955,7 +1997,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 728
+      "line": 741
     },
     {
       "tag": "button",
@@ -1967,7 +2009,7 @@
       "owner": "aj-account",
       "actionContext": null,
       "pageCopy": false,
-      "line": 731
+      "line": 744
     },
     {
       "tag": "h1",
@@ -1976,7 +2018,7 @@
       "owner": "aj-account",
       "actionContext": null,
       "pageCopy": false,
-      "line": 731
+      "line": 744
     },
     {
       "tag": "p",
@@ -1987,7 +2029,7 @@
       "owner": "aj-account",
       "actionContext": null,
       "pageCopy": true,
-      "line": 732
+      "line": 745
     },
     {
       "tag": "h1",
@@ -1998,7 +2040,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": false,
-      "line": 739
+      "line": 752
     },
     {
       "tag": "h1",
@@ -2009,7 +2051,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": false,
-      "line": 740
+      "line": 753
     },
     {
       "tag": "p",
@@ -2021,7 +2063,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 741
+      "line": 754
     },
     {
       "tag": "p",
@@ -2032,7 +2074,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 742
+      "line": 755
     },
     {
       "tag": "p",
@@ -2045,7 +2087,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 743
+      "line": 756
     },
     {
       "tag": "p",
@@ -2058,7 +2100,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 744
+      "line": 757
     },
     {
       "tag": "p",
@@ -2071,7 +2113,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 745
+      "line": 758
     },
     {
       "tag": "p",
@@ -2084,7 +2126,7 @@
       "owner": "aj-pairing",
       "actionContext": null,
       "pageCopy": true,
-      "line": 746
+      "line": 759
     },
     {
       "tag": "button",
@@ -2096,7 +2138,7 @@
       "owner": "aj-setup",
       "actionContext": null,
       "pageCopy": false,
-      "line": 751
+      "line": 764
     },
     {
       "tag": "h1",
@@ -2105,7 +2147,7 @@
       "owner": "aj-setup",
       "actionContext": null,
       "pageCopy": false,
-      "line": 751
+      "line": 764
     },
     {
       "tag": "button",
@@ -2118,7 +2160,7 @@
       "owner": "aj-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 752
+      "line": 765
     },
     {
       "tag": "p",
@@ -2129,7 +2171,7 @@
       "owner": "aj-setup",
       "actionContext": null,
       "pageCopy": true,
-      "line": 753
+      "line": 766
     },
     {
       "tag": "button",
@@ -2141,7 +2183,7 @@
       "owner": "aj-history",
       "actionContext": null,
       "pageCopy": false,
-      "line": 758
+      "line": 771
     },
     {
       "tag": "h1",
@@ -2150,7 +2192,7 @@
       "owner": "aj-history",
       "actionContext": null,
       "pageCopy": false,
-      "line": 758
+      "line": 771
     },
     {
       "tag": "p",
@@ -2161,7 +2203,7 @@
       "owner": "aj-history",
       "actionContext": null,
       "pageCopy": true,
-      "line": 759
+      "line": 772
     },
     {
       "tag": "p",
@@ -2172,7 +2214,7 @@
       "owner": "aj-history",
       "actionContext": null,
       "pageCopy": true,
-      "line": 760
+      "line": 773
     },
     {
       "tag": "h2",
@@ -2183,7 +2225,7 @@
       "owner": "aj-history",
       "actionContext": null,
       "pageCopy": false,
-      "line": 762
+      "line": 775
     },
     {
       "tag": "button",
@@ -2195,7 +2237,7 @@
       "owner": "aj-history",
       "actionContext": null,
       "pageCopy": false,
-      "line": 767
+      "line": 780
     },
     {
       "tag": "h1",
@@ -2204,7 +2246,7 @@
       "owner": "aj-history",
       "actionContext": null,
       "pageCopy": false,
-      "line": 767
+      "line": 780
     },
     {
       "tag": "p",
@@ -2215,7 +2257,7 @@
       "owner": "aj-history",
       "actionContext": null,
       "pageCopy": true,
-      "line": 768
+      "line": 781
     },
     {
       "tag": "p",
@@ -2226,7 +2268,7 @@
       "owner": "aj-history",
       "actionContext": null,
       "pageCopy": true,
-      "line": 769
+      "line": 782
     },
     {
       "tag": "button",
@@ -2237,7 +2279,7 @@
       "owner": "aj-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 771
+      "line": 784
     },
     {
       "tag": "button",
@@ -2249,7 +2291,7 @@
       "owner": "aj-history",
       "actionContext": null,
       "pageCopy": false,
-      "line": 775
+      "line": 788
     },
     {
       "tag": "h1",
@@ -2258,7 +2300,7 @@
       "owner": "aj-history",
       "actionContext": null,
       "pageCopy": false,
-      "line": 775
+      "line": 788
     },
     {
       "tag": "p",
@@ -2269,7 +2311,7 @@
       "owner": "aj-history",
       "actionContext": null,
       "pageCopy": true,
-      "line": 776
+      "line": 789
     },
     {
       "tag": "h3",
@@ -2281,7 +2323,7 @@
       "owner": "aj-history",
       "actionContext": null,
       "pageCopy": false,
-      "line": 777
+      "line": 790
     },
     {
       "tag": "p",
@@ -2292,7 +2334,7 @@
       "owner": "aj-history",
       "actionContext": null,
       "pageCopy": true,
-      "line": 778
+      "line": 791
     },
     {
       "tag": "h3",
@@ -2304,7 +2346,7 @@
       "owner": "aj-history",
       "actionContext": null,
       "pageCopy": false,
-      "line": 782
+      "line": 795
     },
     {
       "tag": "p",
@@ -2315,7 +2357,7 @@
       "owner": "aj-history",
       "actionContext": null,
       "pageCopy": true,
-      "line": 783
+      "line": 796
     },
     {
       "tag": "p",
@@ -2326,7 +2368,7 @@
       "owner": "aj-history",
       "actionContext": null,
       "pageCopy": true,
-      "line": 784
+      "line": 797
     },
     {
       "tag": "button",
@@ -2338,7 +2380,7 @@
       "owner": "aj-bots",
       "actionContext": null,
       "pageCopy": false,
-      "line": 791
+      "line": 804
     },
     {
       "tag": "h1",
@@ -2347,7 +2389,7 @@
       "owner": "aj-bots",
       "actionContext": null,
       "pageCopy": false,
-      "line": 791
+      "line": 804
     },
     {
       "tag": "button",
@@ -2358,7 +2400,7 @@
       "owner": "aj-bots",
       "actionContext": null,
       "pageCopy": false,
-      "line": 792
+      "line": 805
     },
     {
       "tag": "p",
@@ -2367,7 +2409,7 @@
       "owner": "aj-bots",
       "actionContext": null,
       "pageCopy": true,
-      "line": 793
+      "line": 806
     },
     {
       "tag": "button",
@@ -2379,7 +2421,7 @@
       "owner": "aj-friends",
       "actionContext": null,
       "pageCopy": false,
-      "line": 797
+      "line": 810
     },
     {
       "tag": "h1",
@@ -2388,7 +2430,7 @@
       "owner": "aj-friends",
       "actionContext": null,
       "pageCopy": false,
-      "line": 797
+      "line": 810
     },
     {
       "tag": "button",
@@ -2399,7 +2441,7 @@
       "owner": "aj-friends",
       "actionContext": null,
       "pageCopy": false,
-      "line": 798
+      "line": 811
     },
     {
       "tag": "p",
@@ -2410,7 +2452,7 @@
       "owner": "aj-friends",
       "actionContext": null,
       "pageCopy": true,
-      "line": 799
+      "line": 812
     },
     {
       "tag": "h1",
@@ -2419,7 +2461,7 @@
       "owner": "aj-recovery",
       "actionContext": null,
       "pageCopy": false,
-      "line": 808
+      "line": 821
     },
     {
       "tag": "p",
@@ -2430,7 +2472,7 @@
       "owner": "aj-recovery",
       "actionContext": null,
       "pageCopy": true,
-      "line": 809
+      "line": 822
     },
     {
       "tag": "p",
@@ -2441,7 +2483,7 @@
       "owner": "aj-recovery",
       "actionContext": null,
       "pageCopy": true,
-      "line": 813
+      "line": 826
     },
     {
       "tag": "button",
@@ -2453,7 +2495,7 @@
       "owner": "aj-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 816
+      "line": 829
     },
     {
       "tag": "button",
@@ -2466,7 +2508,7 @@
       "owner": "aj-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 815
+      "line": 828
     },
     {
       "tag": "p",
@@ -2477,7 +2519,7 @@
       "owner": "aj-recovery",
       "actionContext": null,
       "pageCopy": true,
-      "line": 817
+      "line": 830
     },
     {
       "tag": "p",
@@ -2489,7 +2531,7 @@
       "owner": "aj-recovery",
       "actionContext": null,
       "pageCopy": true,
-      "line": 818
+      "line": 831
     },
     {
       "tag": "p",
@@ -2500,7 +2542,7 @@
       "owner": "aj-recovery",
       "actionContext": null,
       "pageCopy": true,
-      "line": 819
+      "line": 832
     },
     {
       "tag": "a",
@@ -2509,7 +2551,7 @@
       "owner": "aj-recovery",
       "actionContext": null,
       "pageCopy": false,
-      "line": 819
+      "line": 832
     },
     {
       "tag": "h1",
@@ -2518,7 +2560,7 @@
       "owner": "aj-recovery",
       "actionContext": null,
       "pageCopy": false,
-      "line": 824
+      "line": 837
     },
     {
       "tag": "p",
@@ -2529,7 +2571,7 @@
       "owner": "aj-recovery",
       "actionContext": null,
       "pageCopy": true,
-      "line": 825
+      "line": 838
     },
     {
       "tag": "button",
@@ -2542,7 +2584,7 @@
       "owner": "aj-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 826
+      "line": 839
     },
     {
       "tag": "p",
@@ -2554,7 +2596,7 @@
       "owner": "aj-recovery",
       "actionContext": null,
       "pageCopy": true,
-      "line": 827
+      "line": 840
     },
     {
       "tag": "p",
@@ -2566,7 +2608,7 @@
       "owner": "aj-recovery",
       "actionContext": null,
       "pageCopy": true,
-      "line": 828
+      "line": 841
     },
     {
       "tag": "p",
@@ -2577,7 +2619,7 @@
       "owner": "aj-recovery",
       "actionContext": null,
       "pageCopy": true,
-      "line": 829
+      "line": 842
     },
     {
       "tag": "a",
@@ -2586,7 +2628,7 @@
       "owner": "aj-recovery",
       "actionContext": null,
       "pageCopy": false,
-      "line": 829
+      "line": 842
     },
     {
       "tag": "p",
@@ -2598,7 +2640,7 @@
       "owner": "aj-recovery",
       "actionContext": null,
       "pageCopy": true,
-      "line": 830
+      "line": 843
     },
     {
       "tag": "p",
@@ -2609,7 +2651,7 @@
       "owner": "aj-recovery",
       "actionContext": null,
       "pageCopy": true,
-      "line": 831
+      "line": 844
     },
     {
       "tag": "a",
@@ -2618,7 +2660,7 @@
       "owner": "aj-recovery",
       "actionContext": null,
       "pageCopy": false,
-      "line": 831
+      "line": 844
     },
     {
       "tag": "button",
@@ -2629,7 +2671,7 @@
       "owner": "aj-menu",
       "actionContext": null,
       "pageCopy": false,
-      "line": 837
+      "line": 850
     },
     {
       "tag": "h2",
@@ -2638,7 +2680,7 @@
       "owner": "aj-menu",
       "actionContext": null,
       "pageCopy": false,
-      "line": 837
+      "line": 850
     },
     {
       "tag": "kbd",
@@ -2649,7 +2691,7 @@
       "owner": "aj-menu",
       "actionContext": null,
       "pageCopy": false,
-      "line": 837
+      "line": 850
     },
     {
       "tag": "code",
@@ -2660,7 +2702,7 @@
       "owner": "aj-menu",
       "actionContext": null,
       "pageCopy": false,
-      "line": 846
+      "line": 859
     },
     {
       "tag": "div",
@@ -2672,7 +2714,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 856
+      "line": 869
     },
     {
       "tag": "button",
@@ -2684,7 +2726,7 @@
       "owner": "aj-menu",
       "actionContext": null,
       "pageCopy": false,
-      "line": 858
+      "line": 871
     },
     {
       "tag": "h2",
@@ -2693,7 +2735,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 859
+      "line": 872
     },
     {
       "tag": "kbd",
@@ -2704,7 +2746,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 861
+      "line": 874
     },
     {
       "tag": "input",
@@ -2715,151 +2757,52 @@
       "owner": "aj-search",
       "actionContext": null,
       "pageCopy": false,
-      "line": 864
-    },
-    {
-      "tag": "a",
-      "id": null,
-      "classes": [],
-      "owner": "aj-settings",
-      "actionContext": null,
-      "pageCopy": false,
-      "line": 866
-    },
-    {
-      "tag": "a",
-      "id": null,
-      "classes": [],
-      "owner": "aj-settings",
-      "actionContext": null,
-      "pageCopy": false,
-      "line": 867
-    },
-    {
-      "tag": "a",
-      "id": null,
-      "classes": [],
-      "owner": "aj-settings",
-      "actionContext": null,
-      "pageCopy": false,
-      "line": 868
-    },
-    {
-      "tag": "a",
-      "id": null,
-      "classes": [],
-      "owner": "aj-settings",
-      "actionContext": null,
-      "pageCopy": false,
-      "line": 869
-    },
-    {
-      "tag": "a",
-      "id": null,
-      "classes": [],
-      "owner": "aj-settings",
-      "actionContext": null,
-      "pageCopy": false,
-      "line": 870
-    },
-    {
-      "tag": "button",
-      "id": null,
-      "classes": [
-        "setsidebtn"
-      ],
-      "owner": "aj-settings",
-      "actionContext": null,
-      "pageCopy": false,
-      "line": 874
-    },
-    {
-      "tag": "button",
-      "id": null,
-      "classes": [
-        "setsidebtn"
-      ],
-      "owner": "aj-settings",
-      "actionContext": null,
-      "pageCopy": false,
-      "line": 875
-    },
-    {
-      "tag": "button",
-      "id": null,
-      "classes": [
-        "setsidebtn"
-      ],
-      "owner": "aj-settings",
-      "actionContext": null,
-      "pageCopy": false,
-      "line": 876
-    },
-    {
-      "tag": "button",
-      "id": null,
-      "classes": [
-        "setsidebtn"
-      ],
-      "owner": "aj-settings",
-      "actionContext": null,
-      "pageCopy": false,
       "line": 877
     },
     {
-      "tag": "button",
+      "tag": "a",
       "id": null,
-      "classes": [
-        "setsidebtn"
-      ],
-      "owner": "aj-settings",
-      "actionContext": null,
-      "pageCopy": false,
-      "line": 878
-    },
-    {
-      "tag": "button",
-      "id": null,
-      "classes": [
-        "setsidebtn"
-      ],
+      "classes": [],
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
       "line": 879
     },
     {
-      "tag": "button",
+      "tag": "a",
       "id": null,
-      "classes": [
-        "setsidebtn"
-      ],
+      "classes": [],
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
       "line": 880
     },
     {
-      "tag": "button",
+      "tag": "a",
       "id": null,
-      "classes": [
-        "setsidebtn"
-      ],
+      "classes": [],
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
       "line": 881
     },
     {
-      "tag": "button",
+      "tag": "a",
       "id": null,
-      "classes": [
-        "setsidebtn"
-      ],
+      "classes": [],
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
       "line": 882
+    },
+    {
+      "tag": "a",
+      "id": null,
+      "classes": [],
+      "owner": "aj-settings",
+      "actionContext": null,
+      "pageCopy": false,
+      "line": 883
     },
     {
       "tag": "button",
@@ -2870,7 +2813,106 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 883
+      "line": 887
+    },
+    {
+      "tag": "button",
+      "id": null,
+      "classes": [
+        "setsidebtn"
+      ],
+      "owner": "aj-settings",
+      "actionContext": null,
+      "pageCopy": false,
+      "line": 888
+    },
+    {
+      "tag": "button",
+      "id": null,
+      "classes": [
+        "setsidebtn"
+      ],
+      "owner": "aj-settings",
+      "actionContext": null,
+      "pageCopy": false,
+      "line": 889
+    },
+    {
+      "tag": "button",
+      "id": null,
+      "classes": [
+        "setsidebtn"
+      ],
+      "owner": "aj-settings",
+      "actionContext": null,
+      "pageCopy": false,
+      "line": 890
+    },
+    {
+      "tag": "button",
+      "id": null,
+      "classes": [
+        "setsidebtn"
+      ],
+      "owner": "aj-settings",
+      "actionContext": null,
+      "pageCopy": false,
+      "line": 891
+    },
+    {
+      "tag": "button",
+      "id": null,
+      "classes": [
+        "setsidebtn"
+      ],
+      "owner": "aj-settings",
+      "actionContext": null,
+      "pageCopy": false,
+      "line": 892
+    },
+    {
+      "tag": "button",
+      "id": null,
+      "classes": [
+        "setsidebtn"
+      ],
+      "owner": "aj-settings",
+      "actionContext": null,
+      "pageCopy": false,
+      "line": 893
+    },
+    {
+      "tag": "button",
+      "id": null,
+      "classes": [
+        "setsidebtn"
+      ],
+      "owner": "aj-settings",
+      "actionContext": null,
+      "pageCopy": false,
+      "line": 894
+    },
+    {
+      "tag": "button",
+      "id": null,
+      "classes": [
+        "setsidebtn"
+      ],
+      "owner": "aj-settings",
+      "actionContext": null,
+      "pageCopy": false,
+      "line": 895
+    },
+    {
+      "tag": "button",
+      "id": null,
+      "classes": [
+        "setsidebtn"
+      ],
+      "owner": "aj-settings",
+      "actionContext": null,
+      "pageCopy": false,
+      "line": 896
     },
     {
       "tag": "h3",
@@ -2881,7 +2923,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 887
+      "line": 900
     },
     {
       "tag": "button",
@@ -2892,7 +2934,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 892
+      "line": 905
     },
     {
       "tag": "small",
@@ -2901,7 +2943,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 892
+      "line": 905
     },
     {
       "tag": "small",
@@ -2910,7 +2952,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 899
+      "line": 912
     },
     {
       "tag": "small",
@@ -2921,7 +2963,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 899
+      "line": 912
     },
     {
       "tag": "button",
@@ -2933,7 +2975,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 900
+      "line": 913
     },
     {
       "tag": "button",
@@ -2946,7 +2988,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 901
+      "line": 914
     },
     {
       "tag": "button",
@@ -2959,7 +3001,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 901
+      "line": 914
     },
     {
       "tag": "button",
@@ -2970,7 +3012,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 903
+      "line": 916
     },
     {
       "tag": "small",
@@ -2979,7 +3021,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 903
+      "line": 916
     },
     {
       "tag": "button",
@@ -2990,7 +3032,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 905
+      "line": 918
     },
     {
       "tag": "small",
@@ -2999,7 +3041,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 905
+      "line": 918
     },
     {
       "tag": "small",
@@ -3010,7 +3052,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 905
+      "line": 918
     },
     {
       "tag": "button",
@@ -3022,7 +3064,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 906
+      "line": 919
     },
     {
       "tag": "a",
@@ -3031,7 +3073,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 908
+      "line": 921
     },
     {
       "tag": "button",
@@ -3043,7 +3085,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 910
+      "line": 923
     },
     {
       "tag": "button",
@@ -3056,7 +3098,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 911
+      "line": 924
     },
     {
       "tag": "h3",
@@ -3067,7 +3109,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 918
+      "line": 931
     },
     {
       "tag": "h4",
@@ -3078,7 +3120,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 923
+      "line": 936
     },
     {
       "tag": "h4",
@@ -3089,7 +3131,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 928
+      "line": 941
     },
     {
       "tag": "h4",
@@ -3100,7 +3142,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 933
+      "line": 946
     },
     {
       "tag": "button",
@@ -3111,7 +3153,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 936
+      "line": 949
     },
     {
       "tag": "small",
@@ -3120,7 +3162,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 936
+      "line": 949
     },
     {
       "tag": "summary",
@@ -3131,7 +3173,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 941
+      "line": 954
     },
     {
       "tag": "button",
@@ -3142,7 +3184,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 949
+      "line": 962
     },
     {
       "tag": "a",
@@ -3151,7 +3193,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 954
+      "line": 967
     },
     {
       "tag": "h3",
@@ -3162,7 +3204,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 958
+      "line": 971
     },
     {
       "tag": "button",
@@ -3173,7 +3215,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 959
+      "line": 972
     },
     {
       "tag": "small",
@@ -3182,7 +3224,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 959
+      "line": 972
     },
     {
       "tag": "button",
@@ -3193,7 +3235,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 961
+      "line": 974
     },
     {
       "tag": "small",
@@ -3202,7 +3244,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 961
+      "line": 974
     },
     {
       "tag": "button",
@@ -3213,7 +3255,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 962
+      "line": 975
     },
     {
       "tag": "small",
@@ -3222,7 +3264,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 962
+      "line": 975
     },
     {
       "tag": "button",
@@ -3233,7 +3275,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 963
+      "line": 976
     },
     {
       "tag": "small",
@@ -3242,7 +3284,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 963
+      "line": 976
     },
     {
       "tag": "button",
@@ -3253,7 +3295,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 964
+      "line": 977
     },
     {
       "tag": "small",
@@ -3262,7 +3304,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 964
+      "line": 977
     },
     {
       "tag": "button",
@@ -3273,7 +3315,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 965
+      "line": 978
     },
     {
       "tag": "small",
@@ -3282,7 +3324,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 965
+      "line": 978
     },
     {
       "tag": "button",
@@ -3293,7 +3335,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 966
+      "line": 979
     },
     {
       "tag": "small",
@@ -3302,7 +3344,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 966
+      "line": 979
     },
     {
       "tag": "button",
@@ -3313,7 +3355,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 967
+      "line": 980
     },
     {
       "tag": "small",
@@ -3322,7 +3364,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 967
+      "line": 980
     },
     {
       "tag": "button",
@@ -3333,7 +3375,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 969
+      "line": 982
     },
     {
       "tag": "small",
@@ -3342,7 +3384,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 969
+      "line": 982
     },
     {
       "tag": "button",
@@ -3353,7 +3395,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 971
+      "line": 984
     },
     {
       "tag": "small",
@@ -3362,7 +3404,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 971
+      "line": 984
     },
     {
       "tag": "button",
@@ -3373,7 +3415,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 973
+      "line": 986
     },
     {
       "tag": "small",
@@ -3382,7 +3424,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 973
+      "line": 986
     },
     {
       "tag": "button",
@@ -3393,7 +3435,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 975
+      "line": 988
     },
     {
       "tag": "small",
@@ -3402,7 +3444,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 975
+      "line": 988
     },
     {
       "tag": "button",
@@ -3413,7 +3455,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 976
+      "line": 989
     },
     {
       "tag": "small",
@@ -3422,7 +3464,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 976
+      "line": 989
     },
     {
       "tag": "button",
@@ -3433,7 +3475,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 991
+      "line": 1004
     },
     {
       "tag": "select",
@@ -3444,7 +3486,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 994
+      "line": 1007
     },
     {
       "tag": "input",
@@ -3455,7 +3497,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 995
+      "line": 1008
     },
     {
       "tag": "button",
@@ -3466,7 +3508,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 998
+      "line": 1011
     },
     {
       "tag": "input",
@@ -3477,7 +3519,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 999
+      "line": 1012
     },
     {
       "tag": "button",
@@ -3488,7 +3530,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1009
+      "line": 1022
     },
     {
       "tag": "input",
@@ -3499,7 +3541,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1010
+      "line": 1023
     },
     {
       "tag": "input",
@@ -3510,7 +3552,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1011
+      "line": 1024
     },
     {
       "tag": "button",
@@ -3521,7 +3563,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1015
+      "line": 1028
     },
     {
       "tag": "button",
@@ -3532,7 +3574,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1016
+      "line": 1029
     },
     {
       "tag": "h3",
@@ -3543,7 +3585,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1022
+      "line": 1035
     },
     {
       "tag": "button",
@@ -3554,7 +3596,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1026
+      "line": 1039
     },
     {
       "tag": "button",
@@ -3565,7 +3607,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1026
+      "line": 1039
     },
     {
       "tag": "button",
@@ -3576,7 +3618,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1026
+      "line": 1039
     },
     {
       "tag": "code",
@@ -3585,7 +3627,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1028
+      "line": 1041
     },
     {
       "tag": "button",
@@ -3596,7 +3638,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1028
+      "line": 1041
     },
     {
       "tag": "button",
@@ -3607,7 +3649,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1032
+      "line": 1045
     },
     {
       "tag": "button",
@@ -3618,7 +3660,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1032
+      "line": 1045
     },
     {
       "tag": "button",
@@ -3629,7 +3671,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1032
+      "line": 1045
     },
     {
       "tag": "button",
@@ -3640,7 +3682,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1038
+      "line": 1051
     },
     {
       "tag": "h3",
@@ -3651,7 +3693,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1047
+      "line": 1060
     },
     {
       "tag": "button",
@@ -3662,7 +3704,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1051
+      "line": 1064
     },
     {
       "tag": "button",
@@ -3673,7 +3715,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1053
+      "line": 1066
     },
     {
       "tag": "button",
@@ -3684,7 +3726,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1054
+      "line": 1067
     },
     {
       "tag": "button",
@@ -3695,7 +3737,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1063
+      "line": 1076
     },
     {
       "tag": "input",
@@ -3706,7 +3748,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1064
+      "line": 1077
     },
     {
       "tag": "button",
@@ -3717,7 +3759,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1066
+      "line": 1079
     },
     {
       "tag": "button",
@@ -3728,7 +3770,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1076
+      "line": 1089
     },
     {
       "tag": "button",
@@ -3739,7 +3781,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1076
+      "line": 1089
     },
     {
       "tag": "button",
@@ -3750,7 +3792,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1080
+      "line": 1093
     },
     {
       "tag": "button",
@@ -3761,7 +3803,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1080
+      "line": 1093
     },
     {
       "tag": "button",
@@ -3772,7 +3814,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1084
+      "line": 1097
     },
     {
       "tag": "button",
@@ -3783,7 +3825,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1084
+      "line": 1097
     },
     {
       "tag": "button",
@@ -3794,7 +3836,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1088
+      "line": 1101
     },
     {
       "tag": "button",
@@ -3805,7 +3847,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1088
+      "line": 1101
     },
     {
       "tag": "button",
@@ -3816,7 +3858,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1092
+      "line": 1105
     },
     {
       "tag": "button",
@@ -3827,7 +3869,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1092
+      "line": 1105
     },
     {
       "tag": "button",
@@ -3838,7 +3880,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1096
+      "line": 1109
     },
     {
       "tag": "button",
@@ -3849,7 +3891,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1096
+      "line": 1109
     },
     {
       "tag": "button",
@@ -3860,7 +3902,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1101
+      "line": 1114
     },
     {
       "tag": "button",
@@ -3871,7 +3913,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1107
+      "line": 1120
     },
     {
       "tag": "h4",
@@ -3882,7 +3924,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1112
+      "line": 1125
     },
     {
       "tag": "select",
@@ -3893,7 +3935,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1113
+      "line": 1126
     },
     {
       "tag": "input",
@@ -3905,7 +3947,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1114
+      "line": 1127
     },
     {
       "tag": "input",
@@ -3917,7 +3959,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1115
+      "line": 1128
     },
     {
       "tag": "input",
@@ -3929,7 +3971,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1116
+      "line": 1129
     },
     {
       "tag": "button",
@@ -3941,7 +3983,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1116
+      "line": 1129
     },
     {
       "tag": "textarea",
@@ -3953,7 +3995,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1117
+      "line": 1130
     },
     {
       "tag": "button",
@@ -3964,7 +4006,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1118
+      "line": 1131
     },
     {
       "tag": "code",
@@ -3973,7 +4015,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1120
+      "line": 1133
     },
     {
       "tag": "button",
@@ -3984,7 +4026,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1120
+      "line": 1133
     },
     {
       "tag": "h3",
@@ -3995,7 +4037,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1124
+      "line": 1137
     },
     {
       "tag": "button",
@@ -4007,7 +4049,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1127
+      "line": 1140
     },
     {
       "tag": "h3",
@@ -4018,7 +4060,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1143
+      "line": 1156
     },
     {
       "tag": "button",
@@ -4029,7 +4071,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1144
+      "line": 1157
     },
     {
       "tag": "small",
@@ -4038,7 +4080,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1144
+      "line": 1157
     },
     {
       "tag": "button",
@@ -4049,7 +4091,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1145
+      "line": 1158
     },
     {
       "tag": "small",
@@ -4058,7 +4100,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1145
+      "line": 1158
     },
     {
       "tag": "button",
@@ -4069,7 +4111,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1146
+      "line": 1159
     },
     {
       "tag": "small",
@@ -4078,7 +4120,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1146
+      "line": 1159
     },
     {
       "tag": "button",
@@ -4090,7 +4132,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1149
+      "line": 1162
     },
     {
       "tag": "button",
@@ -4102,7 +4144,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1155
+      "line": 1168
     },
     {
       "tag": "input",
@@ -4113,7 +4155,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1162
+      "line": 1175
     },
     {
       "tag": "input",
@@ -4124,7 +4166,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1163
+      "line": 1176
     },
     {
       "tag": "button",
@@ -4136,7 +4178,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1164
+      "line": 1177
     },
     {
       "tag": "input",
@@ -4147,7 +4189,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1165
+      "line": 1178
     },
     {
       "tag": "h3",
@@ -4158,7 +4200,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1170
+      "line": 1183
     },
     {
       "tag": "button",
@@ -4169,7 +4211,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1171
+      "line": 1184
     },
     {
       "tag": "kbd",
@@ -4180,7 +4222,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1171
+      "line": 1184
     },
     {
       "tag": "button",
@@ -4191,7 +4233,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1175
+      "line": 1188
     },
     {
       "tag": "button",
@@ -4202,7 +4244,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1175
+      "line": 1188
     },
     {
       "tag": "button",
@@ -4213,7 +4255,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1175
+      "line": 1188
     },
     {
       "tag": "a",
@@ -4222,7 +4264,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1178
+      "line": 1191
     },
     {
       "tag": "button",
@@ -4233,7 +4275,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1180
+      "line": 1193
     },
     {
       "tag": "input",
@@ -4244,7 +4286,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1188
+      "line": 1201
     },
     {
       "tag": "input",
@@ -4255,7 +4297,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1189
+      "line": 1202
     },
     {
       "tag": "button",
@@ -4267,7 +4309,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1193
+      "line": 1206
     },
     {
       "tag": "button",
@@ -4278,7 +4320,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1215
+      "line": 1228
     },
     {
       "tag": "button",
@@ -4289,7 +4331,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1216
+      "line": 1229
     },
     {
       "tag": "button",
@@ -4300,7 +4342,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1221
+      "line": 1234
     },
     {
       "tag": "button",
@@ -4311,7 +4353,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1226
+      "line": 1239
     },
     {
       "tag": "select",
@@ -4322,7 +4364,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1228
+      "line": 1241
     },
     {
       "tag": "button",
@@ -4333,7 +4375,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1229
+      "line": 1242
     },
     {
       "tag": "a",
@@ -4342,7 +4384,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1231
+      "line": 1244
     },
     {
       "tag": "button",
@@ -4353,7 +4395,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1236
+      "line": 1249
     },
     {
       "tag": "button",
@@ -4364,7 +4406,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1238
+      "line": 1251
     },
     {
       "tag": "button",
@@ -4375,7 +4417,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1244
+      "line": 1257
     },
     {
       "tag": "button",
@@ -4386,7 +4428,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1250
+      "line": 1263
     },
     {
       "tag": "button",
@@ -4397,7 +4439,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1312
+      "line": 1325
     },
     {
       "tag": "button",
@@ -4408,7 +4450,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1312
+      "line": 1325
     },
     {
       "tag": "button",
@@ -4419,7 +4461,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1312
+      "line": 1325
     },
     {
       "tag": "button",
@@ -4430,7 +4472,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1317
+      "line": 1330
     },
     {
       "tag": "button",
@@ -4441,7 +4483,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1323
+      "line": 1336
     },
     {
       "tag": "button",
@@ -4453,7 +4495,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1334
+      "line": 1347
     },
     {
       "tag": "button",
@@ -4465,7 +4507,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1335
+      "line": 1348
     },
     {
       "tag": "code",
@@ -4474,7 +4516,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1337
+      "line": 1350
     },
     {
       "tag": "button",
@@ -4485,7 +4527,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1337
+      "line": 1350
     },
     {
       "tag": "button",
@@ -4497,7 +4539,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1338
+      "line": 1351
     },
     {
       "tag": "button",
@@ -4508,7 +4550,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1338
+      "line": 1351
     },
     {
       "tag": "button",
@@ -4520,7 +4562,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1339
+      "line": 1352
     },
     {
       "tag": "button",
@@ -4532,7 +4574,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1348
+      "line": 1361
     },
     {
       "tag": "button",
@@ -4543,7 +4585,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1348
+      "line": 1361
     },
     {
       "tag": "button",
@@ -4554,7 +4596,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1353
+      "line": 1366
     },
     {
       "tag": "small",
@@ -4563,7 +4605,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1353
+      "line": 1366
     },
     {
       "tag": "h3",
@@ -4574,7 +4616,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1357
+      "line": 1370
     },
     {
       "tag": "button",
@@ -4585,7 +4627,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1360
+      "line": 1373
     },
     {
       "tag": "button",
@@ -4596,7 +4638,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1360
+      "line": 1373
     },
     {
       "tag": "button",
@@ -4607,7 +4649,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1360
+      "line": 1373
     },
     {
       "tag": "button",
@@ -4619,7 +4661,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1367
+      "line": 1380
     },
     {
       "tag": "button",
@@ -4631,7 +4673,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1372
+      "line": 1385
     },
     {
       "tag": "button",
@@ -4643,7 +4685,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1377
+      "line": 1390
     },
     {
       "tag": "button",
@@ -4655,7 +4697,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1382
+      "line": 1395
     },
     {
       "tag": "code",
@@ -4664,7 +4706,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1383
+      "line": 1396
     },
     {
       "tag": "button",
@@ -4676,7 +4718,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1385
+      "line": 1398
     },
     {
       "tag": "button",
@@ -4687,7 +4729,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1389
+      "line": 1402
     },
     {
       "tag": "button",
@@ -4698,7 +4740,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1393
+      "line": 1406
     },
     {
       "tag": "small",
@@ -4707,7 +4749,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1393
+      "line": 1406
     },
     {
       "tag": "h3",
@@ -4718,7 +4760,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1397
+      "line": 1410
     },
     {
       "tag": "a",
@@ -4727,7 +4769,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1401
+      "line": 1414
     },
     {
       "tag": "a",
@@ -4736,7 +4778,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1401
+      "line": 1414
     },
     {
       "tag": "a",
@@ -4745,7 +4787,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1401
+      "line": 1414
     },
     {
       "tag": "button",
@@ -4756,7 +4798,7 @@
       "owner": "aj-settings-control",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1405
+      "line": 1418
     },
     {
       "tag": "input",
@@ -4767,7 +4809,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1410
+      "line": 1423
     },
     {
       "tag": "button",
@@ -4780,7 +4822,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1410
+      "line": 1423
     },
     {
       "tag": "input",
@@ -4791,7 +4833,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1412
+      "line": 1425
     },
     {
       "tag": "button",
@@ -4804,7 +4846,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1412
+      "line": 1425
     },
     {
       "tag": "button",
@@ -4815,7 +4857,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1413
+      "line": 1426
     },
     {
       "tag": "button",
@@ -4826,7 +4868,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1413
+      "line": 1426
     },
     {
       "tag": "a",
@@ -4835,7 +4877,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1416
+      "line": 1429
     },
     {
       "tag": "a",
@@ -4844,7 +4886,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1416
+      "line": 1429
     },
     {
       "tag": "a",
@@ -4853,7 +4895,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1422
+      "line": 1435
     },
     {
       "tag": "a",
@@ -4862,7 +4904,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1422
+      "line": 1435
     },
     {
       "tag": "a",
@@ -4871,7 +4913,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1422
+      "line": 1435
     },
     {
       "tag": "a",
@@ -4880,7 +4922,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1426
+      "line": 1439
     },
     {
       "tag": "a",
@@ -4889,7 +4931,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1426
+      "line": 1439
     },
     {
       "tag": "a",
@@ -4898,7 +4940,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1426
+      "line": 1439
     },
     {
       "tag": "a",
@@ -4910,7 +4952,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1431
+      "line": 1444
     },
     {
       "tag": "small",
@@ -4919,7 +4961,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1431
+      "line": 1444
     },
     {
       "tag": "button",
@@ -4930,7 +4972,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1439
+      "line": 1452
     },
     {
       "tag": "h3",
@@ -4941,7 +4983,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1446
+      "line": 1459
     },
     {
       "tag": "select",
@@ -4952,7 +4994,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1447
+      "line": 1460
     },
     {
       "tag": "input",
@@ -4963,7 +5005,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1448
+      "line": 1461
     },
     {
       "tag": "summary",
@@ -4972,7 +5014,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1451
+      "line": 1464
     },
     {
       "tag": "input",
@@ -4983,7 +5025,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1452
+      "line": 1465
     },
     {
       "tag": "input",
@@ -4994,7 +5036,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1453
+      "line": 1466
     },
     {
       "tag": "input",
@@ -5005,7 +5047,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1454
+      "line": 1467
     },
     {
       "tag": "select",
@@ -5016,7 +5058,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1455
+      "line": 1468
     },
     {
       "tag": "input",
@@ -5027,7 +5069,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1456
+      "line": 1469
     },
     {
       "tag": "input",
@@ -5038,7 +5080,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1457
+      "line": 1470
     },
     {
       "tag": "select",
@@ -5049,7 +5091,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1458
+      "line": 1471
     },
     {
       "tag": "select",
@@ -5060,7 +5102,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1460
+      "line": 1473
     },
     {
       "tag": "button",
@@ -5073,7 +5115,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1464
+      "line": 1477
     },
     {
       "tag": "button",
@@ -5085,7 +5127,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1465
+      "line": 1478
     },
     {
       "tag": "button",
@@ -5097,7 +5139,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1466
+      "line": 1479
     },
     {
       "tag": "button",
@@ -5109,7 +5151,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1467
+      "line": 1480
     },
     {
       "tag": "summary",
@@ -5120,7 +5162,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1471
+      "line": 1484
     },
     {
       "tag": "input",
@@ -5131,7 +5173,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1474
+      "line": 1487
     },
     {
       "tag": "select",
@@ -5143,7 +5185,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1475
+      "line": 1488
     },
     {
       "tag": "button",
@@ -5156,7 +5198,7 @@
       "owner": "aj-icon-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1476
+      "line": 1489
     },
     {
       "tag": "input",
@@ -5167,7 +5209,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1477
+      "line": 1490
     },
     {
       "tag": "h3",
@@ -5178,7 +5220,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1483
+      "line": 1496
     },
     {
       "tag": "select",
@@ -5189,7 +5231,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1484
+      "line": 1497
     },
     {
       "tag": "a",
@@ -5198,7 +5240,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1497
+      "line": 1510
     },
     {
       "tag": "h3",
@@ -5209,7 +5251,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1499
+      "line": 1512
     },
     {
       "tag": "p",
@@ -5220,7 +5262,7 @@
       "owner": "aj-file",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1535
+      "line": 1548
     },
     {
       "tag": "input",
@@ -5231,7 +5273,7 @@
       "owner": "aj-file",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1538
+      "line": 1551
     },
     {
       "tag": "select",
@@ -5242,7 +5284,7 @@
       "owner": "aj-file",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1540
+      "line": 1553
     },
     {
       "tag": "button",
@@ -5254,7 +5296,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1541
+      "line": 1554
     },
     {
       "tag": "button",
@@ -5265,7 +5307,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1549
+      "line": 1562
     },
     {
       "tag": "code",
@@ -5274,7 +5316,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1554
+      "line": 1567
     },
     {
       "tag": "button",
@@ -5286,7 +5328,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1556
+      "line": 1569
     },
     {
       "tag": "button",
@@ -5298,7 +5340,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1557
+      "line": 1570
     },
     {
       "tag": "h3",
@@ -5309,7 +5351,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1560
+      "line": 1573
     },
     {
       "tag": "select",
@@ -5320,7 +5362,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1561
+      "line": 1574
     },
     {
       "tag": "select",
@@ -5331,7 +5373,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1562
+      "line": 1575
     },
     {
       "tag": "select",
@@ -5342,7 +5384,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1563
+      "line": 1576
     },
     {
       "tag": "select",
@@ -5353,7 +5395,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1564
+      "line": 1577
     },
     {
       "tag": "h3",
@@ -5364,7 +5406,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1567
+      "line": 1580
     },
     {
       "tag": "select",
@@ -5375,7 +5417,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1568
+      "line": 1581
     },
     {
       "tag": "select",
@@ -5386,7 +5428,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1569
+      "line": 1582
     },
     {
       "tag": "button",
@@ -5397,7 +5439,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1572
+      "line": 1585
     },
     {
       "tag": "select",
@@ -5408,7 +5450,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1575
+      "line": 1588
     },
     {
       "tag": "h3",
@@ -5419,7 +5461,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1578
+      "line": 1591
     },
     {
       "tag": "pre",
@@ -5430,7 +5472,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1579
+      "line": 1592
     },
     {
       "tag": "button",
@@ -5442,7 +5484,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1582
+      "line": 1595
     },
     {
       "tag": "button",
@@ -5454,7 +5496,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1593
+      "line": 1606
     },
     {
       "tag": "button",
@@ -5465,7 +5507,7 @@
       "owner": "aj-channel",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1651
+      "line": 1664
     },
     {
       "tag": "h3",
@@ -5476,7 +5518,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1655
+      "line": 1668
     },
     {
       "tag": "h3",
@@ -5487,7 +5529,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1664
+      "line": 1677
     },
     {
       "tag": "input",
@@ -5498,7 +5540,7 @@
       "owner": "aj-contacts",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1683
+      "line": 1696
     },
     {
       "tag": "button",
@@ -5510,7 +5552,7 @@
       "owner": "aj-contacts",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1684
+      "line": 1697
     },
     {
       "tag": "button",
@@ -5522,7 +5564,7 @@
       "owner": "aj-contacts",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1685
+      "line": 1698
     },
     {
       "tag": "button",
@@ -5534,7 +5576,7 @@
       "owner": "aj-contacts",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1686
+      "line": 1699
     },
     {
       "tag": "input",
@@ -5545,7 +5587,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1687
+      "line": 1700
     },
     {
       "tag": "h3",
@@ -5556,7 +5598,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1701
+      "line": 1714
     },
     {
       "tag": "button",
@@ -5569,7 +5611,7 @@
       "owner": "aj-icon-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1721
+      "line": 1734
     },
     {
       "tag": "button",
@@ -5581,7 +5623,7 @@
       "owner": "aj-remotes",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1722
+      "line": 1735
     },
     {
       "tag": "h3",
@@ -5592,7 +5634,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1729
+      "line": 1742
     },
     {
       "tag": "input",
@@ -5603,7 +5645,7 @@
       "owner": "aj-remotes",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1742
+      "line": 1755
     },
     {
       "tag": "button",
@@ -5614,7 +5656,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1744
+      "line": 1757
     },
     {
       "tag": "button",
@@ -5626,7 +5668,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1745
+      "line": 1758
     },
     {
       "tag": "button",
@@ -5638,7 +5680,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1749
+      "line": 1762
     },
     {
       "tag": "button",
@@ -5650,7 +5692,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1750
+      "line": 1763
     },
     {
       "tag": "button",
@@ -5663,7 +5705,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1751
+      "line": 1764
     },
     {
       "tag": "h3",
@@ -5674,7 +5716,7 @@
       "owner": "aj-settings",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1757
+      "line": 1770
     },
     {
       "tag": "ul",
@@ -5686,7 +5728,7 @@
       "owner": "aj-remotes",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1758
+      "line": 1771
     },
     {
       "tag": "h2",
@@ -5695,7 +5737,7 @@
       "owner": "aj-dialog",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1769
+      "line": 1782
     },
     {
       "tag": "summary",
@@ -5704,7 +5746,7 @@
       "owner": "aj-dialog",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1772
+      "line": 1785
     },
     {
       "tag": "pre",
@@ -5713,7 +5755,7 @@
       "owner": "aj-dialog",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1773
+      "line": 1786
     },
     {
       "tag": "button",
@@ -5724,7 +5766,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1776
+      "line": 1789
     },
     {
       "tag": "button",
@@ -5736,7 +5778,7 @@
       "owner": "aj-action",
       "actionContext": "dialog",
       "pageCopy": false,
-      "line": 1777
+      "line": 1790
     },
     {
       "tag": "button",
@@ -5747,7 +5789,7 @@
       "owner": "aj-recording",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1792
+      "line": 1805
     },
     {
       "tag": "button",
@@ -5758,7 +5800,7 @@
       "owner": "aj-recording",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1793
+      "line": 1806
     },
     {
       "tag": "button",
@@ -5770,7 +5812,7 @@
       "owner": "aj-recording",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1794
+      "line": 1807
     },
     {
       "tag": "button",
@@ -5781,7 +5823,7 @@
       "owner": "aj-recording",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1805
+      "line": 1818
     },
     {
       "tag": "button",
@@ -5790,7 +5832,7 @@
       "owner": "aj-recording",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1806
+      "line": 1819
     },
     {
       "tag": "button",
@@ -5801,7 +5843,7 @@
       "owner": "aj-recording",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1807
+      "line": 1820
     },
     {
       "tag": "button",
@@ -5810,7 +5852,7 @@
       "owner": "aj-recording",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1808
+      "line": 1821
     },
     {
       "tag": "button",
@@ -5819,7 +5861,7 @@
       "owner": "aj-recording",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1809
+      "line": 1822
     },
     {
       "tag": "button",
@@ -5830,7 +5872,7 @@
       "owner": "aj-reader",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1822
+      "line": 1835
     },
     {
       "tag": "button",
@@ -5841,7 +5883,7 @@
       "owner": "aj-reader",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1823
+      "line": 1836
     },
     {
       "tag": "button",
@@ -5852,7 +5894,7 @@
       "owner": "aj-reader",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1824
+      "line": 1837
     },
     {
       "tag": "button",
@@ -5863,7 +5905,7 @@
       "owner": "aj-reader",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1825
+      "line": 1838
     },
     {
       "tag": "button",
@@ -5874,7 +5916,7 @@
       "owner": "aj-reader",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1831
+      "line": 1844
     },
     {
       "tag": "div",
@@ -5885,7 +5927,7 @@
       "owner": "aj-reader",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1832
+      "line": 1845
     },
     {
       "tag": "button",
@@ -5894,7 +5936,7 @@
       "owner": "aj-reader",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1834
+      "line": 1847
     },
     {
       "tag": "input",
@@ -5903,7 +5945,7 @@
       "owner": "aj-reader",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1835
+      "line": 1848
     },
     {
       "tag": "button",
@@ -5912,7 +5954,7 @@
       "owner": "aj-reader",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1836
+      "line": 1849
     },
     {
       "tag": "button",
@@ -5923,7 +5965,7 @@
       "owner": "aj-history",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1842
+      "line": 1855
     },
     {
       "tag": "h2",
@@ -5932,7 +5974,7 @@
       "owner": "aj-history",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1842
+      "line": 1855
     },
     {
       "tag": "kbd",
@@ -5943,7 +5985,7 @@
       "owner": "aj-history",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1842
+      "line": 1855
     },
     {
       "tag": "button",
@@ -5954,7 +5996,7 @@
       "owner": "aj-action",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1846
+      "line": 1859
     },
     {
       "tag": "button",
@@ -5965,7 +6007,7 @@
       "owner": "aj-search",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1854
+      "line": 1867
     },
     {
       "tag": "h2",
@@ -5974,7 +6016,7 @@
       "owner": "aj-search",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1855
+      "line": 1868
     },
     {
       "tag": "button",
@@ -5985,7 +6027,7 @@
       "owner": "aj-search",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1856
+      "line": 1869
     },
     {
       "tag": "button",
@@ -5996,7 +6038,7 @@
       "owner": "aj-search",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1857
+      "line": 1870
     },
     {
       "tag": "input",
@@ -6005,7 +6047,7 @@
       "owner": "aj-search",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1859
+      "line": 1872
     },
     {
       "tag": "button",
@@ -6014,7 +6056,7 @@
       "owner": "aj-search",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1861
+      "line": 1874
     },
     {
       "tag": "button",
@@ -6023,7 +6065,7 @@
       "owner": "aj-search",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1861
+      "line": 1874
     },
     {
       "tag": "div",
@@ -6035,7 +6077,7 @@
       "owner": "aj-search",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1864
+      "line": 1877
     },
     {
       "tag": "button",
@@ -6046,7 +6088,7 @@
       "owner": "aj-menu",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1868
+      "line": 1881
     },
     {
       "tag": "h2",
@@ -6055,7 +6097,7 @@
       "owner": "aj-menu",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1868
+      "line": 1881
     },
     {
       "tag": "kbd",
@@ -6066,7 +6108,7 @@
       "owner": "aj-menu",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1868
+      "line": 1881
     },
     {
       "tag": "button",
@@ -6077,7 +6119,7 @@
       "owner": "aj-menu",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1868
+      "line": 1881
     },
     {
       "tag": "input",
@@ -6086,7 +6128,7 @@
       "owner": "aj-search",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1870
+      "line": 1883
     },
     {
       "tag": "a",
@@ -6097,7 +6139,7 @@
       "owner": "aj-menu",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1871
+      "line": 1884
     },
     {
       "tag": "small",
@@ -6106,7 +6148,7 @@
       "owner": "aj-attachment",
       "actionContext": null,
       "pageCopy": false,
-      "line": 1874
+      "line": 1887
     }
   ],
   "owners": [
@@ -6344,7 +6386,13 @@
     },
     {
       "source": "public/js/hotkey.js",
-      "line": 58,
+      "line": 74,
+      "owner": "aj-menu",
+      "kind": "literal-owner-binding"
+    },
+    {
+      "source": "public/js/pending-cards.js",
+      "line": 158,
       "owner": "aj-menu",
       "kind": "literal-owner-binding"
     },
@@ -6524,115 +6572,103 @@
     },
     {
       "source": "public/js/relay.js",
-      "line": 250,
+      "line": 252,
       "owner": "aj-prose",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 415,
+      "line": 417,
       "owner": "aj-choice",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 453,
+      "line": 455,
       "owner": "aj-choice",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 461,
+      "line": 463,
       "owner": "aj-choice",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 468,
+      "line": 470,
       "owner": "aj-choice",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 471,
+      "line": 473,
       "owner": "aj-choice",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 859,
+      "line": 879,
       "owner": "aj-approval",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 866,
+      "line": 886,
       "owner": "aj-approval",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2086,
+      "line": 2108,
       "owner": "aj-reply",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2114,
+      "line": 2136,
       "owner": "aj-reply",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2122,
+      "line": 2144,
       "owner": "aj-reply",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2138,
+      "line": 2160,
       "owner": "aj-reply",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2150,
+      "line": 2172,
       "owner": "aj-reply",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2153,
+      "line": 2175,
       "owner": "aj-reply",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2168,
+      "line": 2190,
       "owner": "aj-reply",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2178,
+      "line": 2200,
       "owner": "aj-reply",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2184,
-      "owner": "aj-reply",
-      "kind": "literal-owner-binding"
-    },
-    {
-      "source": "public/js/relay.js",
-      "line": 2192,
-      "owner": "aj-reply",
-      "kind": "literal-owner-binding"
-    },
-    {
-      "source": "public/js/relay.js",
-      "line": 2207,
+      "line": 2206,
       "owner": "aj-reply",
       "kind": "literal-owner-binding"
     },
@@ -6644,139 +6680,151 @@
     },
     {
       "source": "public/js/relay.js",
-      "line": 2215,
+      "line": 2229,
+      "owner": "aj-reply",
+      "kind": "literal-owner-binding"
+    },
+    {
+      "source": "public/js/relay.js",
+      "line": 2236,
+      "owner": "aj-reply",
+      "kind": "literal-owner-binding"
+    },
+    {
+      "source": "public/js/relay.js",
+      "line": 2237,
       "owner": "aj-prose",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2215,
+      "line": 2237,
       "owner": "aj-prose",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 1947,
+      "line": 1969,
       "owner": "aj-source",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2535,
+      "line": 2563,
       "owner": "aj-quote",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2535,
+      "line": 2563,
       "owner": "aj-quote",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2535,
+      "line": 2563,
       "owner": "aj-quote",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2944,
+      "line": 2985,
       "owner": "aj-reader",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 3018,
+      "line": 3059,
       "owner": "aj-reader",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 3446,
+      "line": 3488,
       "owner": "aj-attachment",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 3452,
+      "line": 3494,
       "owner": "aj-attachment",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 4420,
+      "line": 4508,
       "owner": "aj-menu",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 4605,
+      "line": 4693,
       "owner": "aj-suggestion",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 5453,
+      "line": 5541,
       "owner": "aj-history",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 5526,
+      "line": 5614,
       "owner": "aj-menu",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 5536,
+      "line": 5624,
       "owner": "aj-menu",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 5542,
+      "line": 5630,
       "owner": "aj-menu",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 5551,
+      "line": 5639,
       "owner": "aj-menu",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 5556,
+      "line": 5644,
       "owner": "aj-menu",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 6151,
+      "line": 6241,
       "owner": "aj-composer",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 6154,
+      "line": 6244,
       "owner": "aj-composer",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/replybtn.js",
-      "line": 117,
+      "line": 122,
       "owner": "aj-reply-action",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/replybtn.js",
-      "line": 126,
+      "line": 131,
       "owner": "aj-reply-action",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/replybtn.js",
-      "line": 186,
+      "line": 195,
       "owner": "aj-reply-action",
       "kind": "literal-owner-binding"
     },
@@ -6908,19 +6956,19 @@
     },
     {
       "source": "public/app.js",
-      "line": 1494,
+      "line": 1496,
       "owner": "aj-pairing",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/app.js",
-      "line": 1499,
+      "line": 1501,
       "owner": "aj-pairing",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/app.js",
-      "line": 1806,
+      "line": 1808,
       "owner": "aj-action",
       "kind": "literal-owner-binding"
     },
@@ -6934,7 +6982,7 @@
   "sourceBindings": {
     "public/js/accounts.js": "5a2b037fd303bf8ec165b52445aec59d8c221693d49526075511ae99aa010b38",
     "public/js/agentname.js": "e1408bea1d5e9fec171a316093d7e7898d1785361e4d2ab3130edcbd20aa69d8",
-    "public/js/api.js": "5d7a65087883499fbb5b443f2e76a9fa1064e6e6b205e102c5641081fc700fc2",
+    "public/js/api.js": "79d538d4f30d7be658b2e3e4db768e62911a9db70c54c4af76e5391eb203f7fe",
     "public/js/approval-note.js": "b967a3b91f8796325dff7b9912dcbde86c4cb12f8d26ffaa45c4d3b76a3c3098",
     "public/js/asr-settings.js": "752d2c19525f33d4391ed83d68baa38538a258c054e45a22e50de0b70183a391",
     "public/js/asr-setup.js": "93f40bd0c5f3caaffcdbe7347093112260f3eb5125c899840daea6027c4e9d14",
@@ -6953,13 +7001,13 @@
     "public/js/calendar.js": "d894742d21ba00911b059b60fc407c9ad178a16cc4a0deb96bff8590ec3c897d",
     "public/js/calsync.js": "adbc656abd7c1a4da97db3595511c7236ad585ee0cfa0b41ace2e0d7b33d578b",
     "public/js/cardkeys.js": "0e01245bbe05db4dda551a8bbe5c90b6c888703867787a8babe6925159604e26",
-    "public/js/cardplace.js": "5b0da3fb7528b42b1040e4164e2ecdbf03fd8f708b31744d6fd7ca3614ede3bd",
+    "public/js/cardplace.js": "f326601ada75537d5562ce857eeddb67f3d2948383b7dcdb50ae1c33f8e55e93",
     "public/js/cardsync.js": "0d65fbe4ced3e8866b1c001c12bf8d319ee2d3bf02ffe2c460ac9a626cd2537a",
     "public/js/chatheal.js": "56f25b7eb5a95069338b9b72bf4035ae66cc768c65926cbd2420a677e4e00532",
     "public/js/cmdgist.js": "e054c2c6bd1cc4dd6a512bc5177a42fd47041dc3807e4e37f7a36b55149433f1",
     "public/js/cmdrun.js": "0e5725e9436b898b2139375caf67b50dc18206df92d19f4eaae96c45f71511b6",
     "public/js/components.gen.js": "08760eb29847bcd0b762707273b7632999c44557bf373dffd82d0e154cfc7dd8",
-    "public/js/components.js": "3e4b985ffd88bf338a83186e05bc3c926fe62382710315758875fd22988325ef",
+    "public/js/components.js": "ed52ad2f463137fe645e670a3039ff7a4558cd34477dd4dd94e72605ce94806f",
     "public/js/composer-focus.js": "11e1b4976f5d29d56181b88d625e2d37676ca866a6d73a72e74693934b3b94c3",
     "public/js/contacts.js": "f4325c736b4acb32554b58a73e3c74b6941741c212f555698aa5b021bc49a23c",
     "public/js/control-gestures.js": "6d75d32f1940fa35e97d86e9997d972aacf96e7120b5756cdbc3c74858689ecb",
@@ -6977,7 +7025,7 @@
     "public/js/faceid.js": "20f117b7921ed728ee648c0c4c5dfe6ee69c87f12c2e6ecfbb0482efffefcf6c",
     "public/js/file-gestures.js": "eb74a96a4117ebb1dee1da84cab300ee85a5ca5601b12a4d7bbc818d6288c0ca",
     "public/js/fit.js": "ddee002e4c19a6bc4159b039a1c14d923488d16df1fc5d09e3538e87573070bd",
-    "public/js/five-pages.js": "043ab4ed93845dbd47fd0197f28da93bed474159d401af18510516d2ed3d45b5",
+    "public/js/five-pages.js": "f3338337af0e8b47767a04cc393b3965bc98e4178547079f53bb2b1673c16d6e",
     "public/js/forward-choice.js": "f4fa07455f529983f6179e061b3e9ca4200ddef645220ccbc7d5855f024e7f06",
     "public/js/friends.js": "5891bd45e04442aaabc652ace0114f060ae06c25299468517aa35a7118e59dc0",
     "public/js/fsedit.js": "8835583328c198547911a4fdec818d354dcb96c5876d00511761f7472a7a4bdb",
@@ -6985,10 +7033,10 @@
     "public/js/helpcard.js": "575ddf48739763895254600e1ec8f15d55d6bbb3eacfd19085abdcce0c65ddb9",
     "public/js/history-corners.js": "3fb684060a007f0338aaad563a817ec23c782d1761dbcf3a88af41fd441da766",
     "public/js/hostmove.js": "307e810c6bdd5dc7fc620c3405008f5bb1b98b1221cd5ff113e18c68e9015fba",
-    "public/js/hotkey.js": "dacb69d1838ee1a16a91dc82c390cd2d6216e1b64c274c8bb9d4a98f4b1747e5",
+    "public/js/hotkey.js": "66965c5d1e52b184700783971634d4c07e82bdf4a656ebf2b3526d6391a3bbd8",
     "public/js/icons.js": "07237847aabc9bbc3a92be48ae2f2fd055986d479cd7baf555fca3705fdbcccd",
     "public/js/imessage.js": "d9fac46b58ccd9855b927fb371538c68b57e0c0feff56488cf2484b3271890e5",
-    "public/js/interactions.gen.js": "968de91f5d1a4be353dda95b2661f87cda32af311396233fedd2de5d917d5409",
+    "public/js/interactions.gen.js": "510c727b7ecac8295a1711dfa7c2387f6363de9a98b9e7674b20ee431175d743",
     "public/js/ios-chrome.js": "8797fd098677399207a309daa05ba9b317119c9522b9ed1b226937d795f2cabf",
     "public/js/jcard-color.js": "3b1588a75e89834e1bb6fa7750ed5f5f718669dfafe50318bfdeb40919a73fdf",
     "public/js/jcards.js": "0e628f21ec3a01584ea8b462ef52f913cfd720b3b2a7226663d3cfe53327a04e",
@@ -7015,7 +7063,7 @@
     "public/js/notify.js": "4db53372fe4a88379515a4f118544043c73f0816742e4913180b89603bb5cdfd",
     "public/js/offhint.js": "c14f11ded1845ae048274a46973297762b68d4430ed7f8a63d8add7510ebccd3",
     "public/js/ontop.js": "c331fd538c654ea041d696303a310ee02058f7040534dc0e1b6b67bf1c0fdb9b",
-    "public/js/outbox.js": "72d648918c531033d149e277c3571666de604c8df7578dd9a9f2372c6a7a63d7",
+    "public/js/outbox.js": "ce1f3a0c90c015dfcc33d363a954b812f3cc75367485ee149d241db245106a1a",
     "public/js/ownergrant.js": "9762ff5ec3d9d35b157cf42ec314f8beabb261891877195a214b72d6d4f14f2c",
     "public/js/pagefind.js": "8e3aff11196585746356c3744668c7fe9f21eb849d05a23cf55639d926513893",
     "public/js/pageshot.js": "a4f57a45cd78b977c896c210643fcd3564582b852f8a75e25f944f4b182b8e0b",
@@ -7038,11 +7086,11 @@
     "public/js/quotapace.js": "a9282c5a79b8688bc80e208543d274d94db2e1719320caeb1b99198330a799dd",
     "public/js/reader-swipe.js": "8186188343a57badb0bc6898a20da6265bb6f5d73d829fb89334862a3d2700cf",
     "public/js/reconnect.js": "c3d65248eb3fd5e8252d9c3bf669cae414db8493d5da3d0ab82f87609deeb9c5",
-    "public/js/relay.js": "fd4d1a9705b966cc859183d92a151841d671312702b6adfd7d091d5b0e9a0890",
+    "public/js/relay.js": "24f331d2f2a6ebdc4bd769dc31e3c6c933fd40e2cf59a29a6b7586a994cdd754",
     "public/js/remotes.js": "636dfb782fd7143792e9ddd824b0fa4c82f746ef99be80352538ee47a9319074",
     "public/js/render.js": "ff4dc5fa511053b27be15d30e4dcd0f3e85d7c45cf6eefbd389c0812f37a6e88",
     "public/js/renew.js": "7aeee1c55861877026d74a6cb9337a2c714b96228bf9bda602bc486ed9a7be0d",
-    "public/js/replybtn.js": "66070fd161a1f76fceb1c1364de381d9738a5a373c5a2bf07b6744891d0314e2",
+    "public/js/replybtn.js": "1e6f04a056909fab302c80a28ec79fad895fda22483528481ea157a43aa64f3d",
     "public/js/report-actions.js": "b21b8bf1f6535ce1e92f944fd68312564fa55e69e5be36be6b778054a1ff7882",
     "public/js/rescue.js": "72d47928c3886f8e560dbd66f3f0727314690406677fbee225d5d92fff25829d",
     "public/js/robot-color.js": "75d2d25d528de980ddca2a7de7a2ecd71ca661fd063b90ff3b6f1a78c8a43a2b",
@@ -7060,7 +7108,7 @@
     "public/js/selfheal.js": "c0517fa6476a5a411ee0b8e381792778e8aa1fd41960d2758f84a9ee8a1f6675",
     "public/js/sendvol.js": "79eba168a4e860f1a17d0a2bc1054d1feff32f9549edfe349cc9609802360e80",
     "public/js/session-help.js": "e43e481f453dfd5ff2b40b4476c2acad5277bf2473b23acd36cb2ce6448f4983",
-    "public/js/session.js": "1583d7cdcf0b84a57fbabbb62cf0e17fdccc31a1a7d4e56545ac1fd4b6a883e3",
+    "public/js/session.js": "3658447d7d9438b2e81a5d9e41ea599639e80077764c522213fb8a1e5b36d0ff",
     "public/js/setkeys.js": "9671faec5729be9e9cc67d0b07ce53bc2ea2055219a29c39d29b6f8864390e55",
     "public/js/settings.js": "fb14946974d7efb679b6b7c64287a64a466a5cb4d5b7e88dffbdf9da898cf963",
     "public/js/setup.js": "2efacc45f41c49aa32e57e3f1794d11b208cd5f7cbf9f4bd5d325f8f1d7605ae",
@@ -7070,12 +7118,12 @@
     "public/js/shotclip.js": "90cdfdae7dd58ce644d71898ddaa892ecf1d0bb686c8cf7ffc1ccc7222458560",
     "public/js/shotcopy.js": "2d4097e0f3274fcd25ec35ae2ffd2944a1301a59d04f78d020ff8dedc533a384",
     "public/js/skillhealth.js": "06e78648bc92ff0194a831ef0adf2d87c45f3453a99ba8fc98a71d43e829bc52",
-    "public/js/snap.js": "8a203ad2b2795c488ba6cae51ce3c48eea8a10e2ed8123acbf4c9a42923fa649",
+    "public/js/snap.js": "47f13908ef8d2292155b187cfb206831075140ab4acf32e334dbb14988f09417",
     "public/js/speak.js": "f3fad00801f278b5518d6b52e9a2295ad4b8762fc22326406aae3da8b3b18c23",
     "public/js/store.js": "7371e01be5eaf799b1c46cbc5d81ae509429be19b511a42ca6135f1966aa41e0",
     "public/js/surface-outline.js": "69a345d71eb21475421e3bf48d681f22c022754947824f6d548d58f8167e0240",
     "public/js/t.js": "b839f946fe7d1f0bf6b9d49c2b75df577ac57422034f7d534683dec83cf6c748",
-    "public/js/termcommands.js": "655ee67bf998b7e09c30f5c8714a469b34e89618d4fdec015936bbddd9c577c2",
+    "public/js/termcommands.js": "18da4df54ad8599e637d89bc694150de7fee826555e01e16220a768c21f38aed",
     "public/js/termhook.js": "5459a339cfc93c27fd74333364c72367d3ba55de6acb77a7de520827961b8dbf",
     "public/js/terminal.js": "fbad81ddc341602a75ded0869362d42f68811e67ec83255d844e15d538d6dc6b",
     "public/js/termkeys.js": "2500398550b7c1343ed4775e62922d0a29d2082a3f3f2d4dce8db1c057674a55",
@@ -7088,7 +7136,7 @@
     "public/js/topfit.js": "e31c5de1c64a59f8e1f7081ef1bfe1c7a28320d2b4fe769bcf6fcc729c1a8342",
     "public/js/turnsplit.js": "75a9419b33883ffd86ac6802ec517d1e94554db1a91ae938ceaeba13ec82f706",
     "public/js/tvremote.js": "466394f354ad53491727a1fdb757a3fcec0cd1efddb9eb633d61b0aad8dba921",
-    "public/js/ui.js": "72bda6419d4adb3dd34a2457d40a47749d45541639f0304a01da50dfca9e9157",
+    "public/js/ui.js": "6136033d74b955d609c65bf3be2e9f8f6e2c14e2262d1a586876777d34969632",
     "public/js/unread.js": "04eb0e7f2aad674ce8c90670092f74cfbd671534a4a020a35dc4a58fef683645",
     "public/js/upgcard.js": "edc06ef8782fa19a4296e1a701be66ab75ff0c58cbcaec5bd82f215d12998609",
     "public/js/usagedlg.js": "6d4b07a4faac76cb7e7f0ecaaeff4c1c00ccf200111e9fa0fa4c6f7bdf66856b",
@@ -7102,9 +7150,9 @@
     "public/js/wechat.js": "be520be3efcfff835b23e9348c663b347c658319529119743379eba7c24ae04d",
     "public/js/workflow-compose.js": "e5e308c83023506f051db2e00d9816e97a87785bb8c4b562d1f5511317097b77",
     "brand/lang.js": "f25ac1572b70f5f29870742e213d6d66e8b5f8676b4c948ba42fd9a6cc8c8ef0",
-    "public/app.js": "cc52da15d5cdf978c7466bb8320b0e4077223cbf8fff81c48202aa9de76b105a",
-    "public/index.html": "72b45e8f8634b975814b66f052ac8dc447267113f5004f063580e6c5b92a3274",
-    "public/js/approval-anchor541.js": "66c5be20d6398b670b0189fd02d94cd9ab0205bdb5c36f5fd9999ef78e215dce",
+    "public/app.js": "1b95b1c7c6a8edb9994d5ba066e275172fbad5c68dd5d0cbc17fa51ccb960037",
+    "public/index.html": "04db1eb4cd4e524643b3d98dd71a7a548fa1d5a2df9ff3fca2b4925b29abc56e",
+    "public/js/approval-anchor541.js": "1f2df8b91adc58eb0d9decd28515a46f076cc18e130283eef893ebb1fdc80af7",
     "public/js/approval-source572.js": "8f5167ecbc2ba7261374be9f74b04ec9911b0d00c5220542ece70058b1cc3342",
     "public/js/approval-special541.js": "e6cf22bcd0169e9bcd501351547aa471b7402a2992244325fd4ed1ea53fea41d",
     "public/js/approval541.js": "05eca479238eaf90c4d728626b6e5a5291e6c1869ed5de2b3a226a671f00b146",
@@ -7117,7 +7165,8 @@
     "public/js/owner-hosts.js": "71cd3ac0e69b0aa07a8ac7f082aaa3157c0dfe21f356b125d06820c4ce07f759",
     "public/js/private-files.js": "26658674504076d3197e757bb029aad6d29082eee051f864813ee32dad9782b5",
     "public/js/remote-names.js": "926620ebcbe526b9c4818bd39489665f48872d589366a2aca476b369a85c5aac",
-    "public/js/shortfields.js": "c09de2d83271a7982b4ec622fa159396349946add7ff39acffe2e230a7f42711"
+    "public/js/shortfields.js": "c09de2d83271a7982b4ec622fa159396349946add7ff39acffe2e230a7f42711",
+    "public/js/pending-cards.js": "40bb04258545e431f6310443e3b299ff41a685174e38c56548d06c1b28854279"
   },
   "notes": [
     "sites/finalDynamicBindings and staticControls are current explicit source bindings; mk fourth-argument contracts and local helper alternatives remain source-reviewed and runtime-audited.",
@@ -8977,7 +9026,13 @@
     },
     {
       "source": "public/js/hotkey.js",
-      "line": 58,
+      "line": 74,
+      "owner": "aj-menu",
+      "kind": "literal-owner-binding"
+    },
+    {
+      "source": "public/js/pending-cards.js",
+      "line": 158,
       "owner": "aj-menu",
       "kind": "literal-owner-binding"
     },
@@ -9157,115 +9212,103 @@
     },
     {
       "source": "public/js/relay.js",
-      "line": 250,
+      "line": 252,
       "owner": "aj-prose",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 415,
+      "line": 417,
       "owner": "aj-choice",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 453,
+      "line": 455,
       "owner": "aj-choice",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 461,
+      "line": 463,
       "owner": "aj-choice",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 468,
+      "line": 470,
       "owner": "aj-choice",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 471,
+      "line": 473,
       "owner": "aj-choice",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 859,
+      "line": 879,
       "owner": "aj-approval",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 866,
+      "line": 886,
       "owner": "aj-approval",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2086,
+      "line": 2108,
       "owner": "aj-reply",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2114,
+      "line": 2136,
       "owner": "aj-reply",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2122,
+      "line": 2144,
       "owner": "aj-reply",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2138,
+      "line": 2160,
       "owner": "aj-reply",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2150,
+      "line": 2172,
       "owner": "aj-reply",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2153,
+      "line": 2175,
       "owner": "aj-reply",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2168,
+      "line": 2190,
       "owner": "aj-reply",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2178,
+      "line": 2200,
       "owner": "aj-reply",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2184,
-      "owner": "aj-reply",
-      "kind": "literal-owner-binding"
-    },
-    {
-      "source": "public/js/relay.js",
-      "line": 2192,
-      "owner": "aj-reply",
-      "kind": "literal-owner-binding"
-    },
-    {
-      "source": "public/js/relay.js",
-      "line": 2207,
+      "line": 2206,
       "owner": "aj-reply",
       "kind": "literal-owner-binding"
     },
@@ -9277,139 +9320,151 @@
     },
     {
       "source": "public/js/relay.js",
-      "line": 2215,
+      "line": 2229,
+      "owner": "aj-reply",
+      "kind": "literal-owner-binding"
+    },
+    {
+      "source": "public/js/relay.js",
+      "line": 2236,
+      "owner": "aj-reply",
+      "kind": "literal-owner-binding"
+    },
+    {
+      "source": "public/js/relay.js",
+      "line": 2237,
       "owner": "aj-prose",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2215,
+      "line": 2237,
       "owner": "aj-prose",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 1947,
+      "line": 1969,
       "owner": "aj-source",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2535,
+      "line": 2563,
       "owner": "aj-quote",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2535,
+      "line": 2563,
       "owner": "aj-quote",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2535,
+      "line": 2563,
       "owner": "aj-quote",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 2944,
+      "line": 2985,
       "owner": "aj-reader",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 3018,
+      "line": 3059,
       "owner": "aj-reader",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 3446,
+      "line": 3488,
       "owner": "aj-attachment",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 3452,
+      "line": 3494,
       "owner": "aj-attachment",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 4420,
+      "line": 4508,
       "owner": "aj-menu",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 4605,
+      "line": 4693,
       "owner": "aj-suggestion",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 5453,
+      "line": 5541,
       "owner": "aj-history",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 5526,
+      "line": 5614,
       "owner": "aj-menu",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 5536,
+      "line": 5624,
       "owner": "aj-menu",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 5542,
+      "line": 5630,
       "owner": "aj-menu",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 5551,
+      "line": 5639,
       "owner": "aj-menu",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 5556,
+      "line": 5644,
       "owner": "aj-menu",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 6151,
+      "line": 6241,
       "owner": "aj-composer",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/relay.js",
-      "line": 6154,
+      "line": 6244,
       "owner": "aj-composer",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/replybtn.js",
-      "line": 117,
+      "line": 122,
       "owner": "aj-reply-action",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/replybtn.js",
-      "line": 126,
+      "line": 131,
       "owner": "aj-reply-action",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/js/replybtn.js",
-      "line": 186,
+      "line": 195,
       "owner": "aj-reply-action",
       "kind": "literal-owner-binding"
     },
@@ -9541,19 +9596,19 @@
     },
     {
       "source": "public/app.js",
-      "line": 1494,
+      "line": 1496,
       "owner": "aj-pairing",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/app.js",
-      "line": 1499,
+      "line": 1501,
       "owner": "aj-pairing",
       "kind": "literal-owner-binding"
     },
     {
       "source": "public/app.js",
-      "line": 1806,
+      "line": 1808,
       "owner": "aj-action",
       "kind": "literal-owner-binding"
     }

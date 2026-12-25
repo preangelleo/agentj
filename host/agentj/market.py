@@ -2312,7 +2312,7 @@ def _perm_lines(perm: dict, inferred: bool, allow, src: str, extra: list, under:
 
 REFUSALS = ("denied", "timeout", "no_signature", "no_device", "estop", "serve_stop", "group_source", "owner_grant_scope",
             "too_many", "busy", "secret_path", "queue_full", "application_ingress_unverified", "authority_changed", "package_review", "terminal_preview",
-            "ingress_background_running", "remote_gone")
+            "remote_gone")
 
 
 def _next_step(name, *, version, harness, workspace, params, params_file, sign_as, replace) -> str:

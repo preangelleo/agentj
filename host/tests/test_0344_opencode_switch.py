@@ -62,7 +62,7 @@ class PhoneRecovery(unittest.IsolatedAsyncioTestCase):
         self.receipt = self.enterContext(patch.object(switch_harness,'read_receipt',return_value=rec))
         self.retry = self.enterContext(patch.object(switch_harness,'host_job',return_value={'ok':True}))
         req = {'kind':'switch','target':'opencode','model':self.model}
-        with patch('agentj.approval_material.verified_phone_chat',return_value=(self.host.agent,src)):
+        with patch('agentj.approval_material.scope',return_value={'kind':'agent','agent':self.host.agent,'origin':src}):
             self.origin = repair.capture(self.host, req, 1234)
 
     def reports(self):

@@ -21,7 +21,9 @@ class SkillShadow(unittest.TestCase):
         # then +agentj-ego-lite (11-24 follow-up for the dedicated browser) — 38 → 39; 0.31.9 R-0101 +agentj-cloudflare
         # (chairman 12-10: "就在我们下一个版里把这个打包进去……基础功能") — 39 → 40.
         # 0.31.20: +agentj-grok-bot (chairman 12-15, vr-0320-grok-bot-skill-1215) — 40 → 41.
-        self.assertEqual(len(expected),41)
+        # vr-cloud-pending-cards-1224: +agentj-pending (chairman 12-24: the packaged skill behind /pending) — 41 → 42.
+        self.assertEqual(len(expected),42)
+        self.assertIn("agentj-pending", expected)
         self.assertIn("agentj-grok-bot", expected)
         self.assertIn("agentj-cloudflare", expected)
         self.assertIn("agentj-ego-lite", expected)

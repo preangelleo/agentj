@@ -81,7 +81,7 @@ class SharedNoticeQueue(unittest.IsolatedAsyncioTestCase):
                     await asyncio.wait_for(wait_started.wait(), 3)
                     await asyncio.wait_for(merge_tested.wait(), 3)
                     self.assertIs(agent.cur_send, first, "a queued notice or owner request replaced the active Send")
-                    self.assertIs(host._turn_started[0], first)
+                    self.assertIs(host._hook_turn[0], first)
                     self.assertEqual(len(writes), 1)
                     self.assertEqual(agent.q.qsize(), 1)
                     agent.state.status = "idle"

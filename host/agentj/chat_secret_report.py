@@ -1,5 +1,5 @@
 """Visible outcomes for an input card created by the host-verified owner phone turn."""
-from . import provenance
+from . import owner_lineage, provenance
 from .compose import Send
 
 
@@ -25,6 +25,7 @@ class Receipt:
         self.native_id = host.st.agent_session(self.agent.kind)
         host._task_id()
         self.task_epoch = host.task_epoch
+        self.lineage = owner_lineage.current(host)
         self.detached = self.reported = self.resumed = False
         self.saved = False
 
@@ -83,6 +84,7 @@ class Continuation(Send):
         text = ('密钥已保存。请继续本对话中原先等待密钥的任务，并回复结果。' if receipt.host.lang != 'en' else
                 'The key has been saved. Continue the task that was waiting for it in this conversation and report the result.')
         super().__init__('agentj-secret', '', 0, text=text, by='Agent J', source=provenance.system())
+        owner_lineage.stamp(self, receipt.lineage)
 
     def delivery_allowed(self):
         return self.receipt.current(self)

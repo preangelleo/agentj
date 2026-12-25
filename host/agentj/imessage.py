@@ -544,7 +544,8 @@ class IMessage:
         if not provenance.owner_speaking(getattr(self.host, "agent", None)) and not provenance.delegated_turn(getattr(self.host, "agent", None)) and not approval_level.autonomous(self.host):
             self.host.st.log("imessage_refused", op=str(op)[:16], reason="untrusted_turn")
             return {"ok": False, "why": "untrusted_turn", "detail": provenance.outsider_detail()}
-        if provenance.delegated_turn(getattr(self.host, "agent", None)):
+        if (provenance.delegated_turn(getattr(self.host, "agent", None))
+                and not provenance.same_owner_turn(getattr(self.host, "agent", None))):
             ans = await self.host.ask("AgentJSameOwnerAction", {"summary": "Same owner: imessage " + str(op), "request": req}, batch=False)
             if ans.get("behavior") != "allow":
                 return {"ok": False, "why": "denied"}

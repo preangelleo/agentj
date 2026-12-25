@@ -96,7 +96,9 @@ def owner(host):
     if actor == "terminal":
         return True
     agent = host.agent
-    return (actor in ("native", "owner_local") and not getattr(getattr(agent, "cur_send", None), "hook_notice", None)
+    if actor == "task_local":           # the owner's request from their other paired device
+        return provenance.same_owner_turn(agent)
+    return (actor == "native" and not getattr(getattr(agent, "cur_send", None), "hook_notice", None)
             and provenance.owner_turn_contract(agent) in ("direct_owner_turn", "verified_owner_channel"))
 
 

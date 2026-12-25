@@ -55,7 +55,7 @@ Function keys also work while a text field is focused. System or input-method sh
 | `y` | Tap the copy icon | Copy the whole reply |
 | `Y` | Tap the copy icon just left of expand / collapse at the card's bottom right | Copy the whole message (a voice-only message: its transcript) |
 | `r` | Tap the curved-arrow icon | Reply to this one (the quote shows above the message box, focus stays in it; Esc cancels); Alt+Shift+A also works while typing |
-| `W` | Tap the round share icon at the bottom left | Hot key: by default share as a web report (puts /web-page-report in the message box, never sends; on an older reply also quotes it); once rebound, runs the command or skill you chose — /clear still asks first |
+| `W` | Tap the round stamp icon at the bottom left | Opens the list of what waits for you; when empty, drafts /pending (never sent) or runs what you chose — /clear still asks first |
 | `Enter` `Enter` | Double-press OK on a large-screen remote | Large-screen full-screen reader (two OK presses under 400 ms) |
 | `v` | Tap the file card, picture or Full screen; double-tap a non-audio file card to view that file full screen | Preview the first file on this page (← → in the preview for the others) |
 | `d` | Tap the download icon | Download the first file on this page |
@@ -149,8 +149,9 @@ Function keys also work while a text field is focused. System or input-method sh
 | `Y` | Tap the copy icon just left of expand / collapse at the card's bottom right | Copy the whole message (a voice-only message: its transcript) |
 | `Alt+Shift+A` · `r` | Tap the curved-arrow icon | Reply to this one (the quote shows above the message box, focus stays in it; Esc cancels); Alt+Shift+A also works while typing |
 | — | Select words in the reply | Select some words to quote them; each further selection adds one more (up to 5, from any replies, also in the full-screen reader) |
-| `W` | Tap the round share icon at the bottom left | Hot key: by default share as a web report (puts /web-page-report in the message box, never sends; on an older reply also quotes it); once rebound, runs the command or skill you chose — /clear still asks first |
-| — | Hold the round share icon at the bottom left | Change which command or skill the hot key runs (search, confirm, saved; the icon stays the same) |
+| `W` | Tap the round stamp icon at the bottom left | Opens the list of what waits for you; when empty, drafts /pending (never sent) or runs what you chose — /clear still asks first |
+| — | Hold the round stamp icon at the bottom left | Change which command or skill the hot key runs (search, confirm, saved; the icon stays the same) |
+| — | Tap the round icon with a number at the bottom left | Open the list of what waits for you; tap one to go to it, then the next opens |
 | `v` | Tap the file card, picture or Full screen; double-tap a non-audio file card to view that file full screen | Preview the first file on this page (← → in the preview for the others) |
 | `Alt+Shift+D` · `d` | Tap the download icon | Download the first file on this page |
 | `Alt+Shift+X` · `x` | Tap the share icon | Share the first file on this page with the system share sheet |

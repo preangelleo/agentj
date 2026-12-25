@@ -202,7 +202,7 @@ async def host_card(h, text: str, target: dict, face: bool = True) -> str:
     from .terminal import CARD_TTL, TOOL
     if h.stopped():
         return "estop"
-    trusted = (not provenance.untrusted_turn(getattr(h, "agent", None))
+    trusted = (provenance.owner_present(getattr(h, "agent", None))
                or provenance.unattended_turn(getattr(h, "agent", None)) in ("system", "same_host", "scheduled_task")
                or bool(provenance.owner_channel_turn(getattr(h, "agent", None))))
     if not face and trusted and not provenance.owner_grant_required(getattr(h, "agent", None)) and approval_level.level(h.preferences, h.st) == "harness":

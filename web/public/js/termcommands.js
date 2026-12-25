@@ -52,7 +52,7 @@ export function routeOf(cmd, {named = () => null, usable = () => false, canOpen 
   return usable() ? 'term' : 'agent';
 }
 
-let H = { say: async () => false, agent: () => 'Agent' };
+let H = { say: async () => false, agent: () => 'Agent', ran: () => {} };
 export function configure(h) { H = { ...H, ...h }; }
 const runs = new Map();          // `${page.id}:${index}` → {st: run|done|fail, route, out, code, ms, hidden, cut, why, sid, open}
 let shown = null;                // {root, page}: the page on screen (a late result repaints only that one)
@@ -192,13 +192,14 @@ async function go(key, cmd, route, name, page) {
   if (route === 'open') { enter(cmd); return; }
   if (route === 'agent') {
     const text = t('p584.agentMsg', { agent: H.agent() }) + '\n```sh\n' + cmd + '\n```';
-    await H.say(text, page.id);
+    await H.say(text, page.id, 'r' + key.split(':')[1]);
     return;
   }
   const r = { st: 'run', route, sid: null, open: false };
   remember(key, r); repaint(page);
   if (route === 'named') {
     const m = await cmdExec(name);
+    if (m.why !== 'cancel') H.ran(page.id);
     if (m.why === 'cancel') runs.delete(key);
     else Object.assign(r, m.ok || Number.isInteger(m.code) ? { st: m.code === 0 ? 'done' : 'fail', out: m.out, code: m.code, ms: m.ms, cut: m.cut }
       : { st: 'fail', why: m.why || 'failed' });
@@ -212,7 +213,7 @@ async function go(key, cmd, route, name, page) {
     else Object.assign(r, { st: 'fail', why: (m && m.why) || 'failed', sent: !!m && m.sent === true });
     repaint(page);
   } });
-  if (how === 'sent' || how === 'open') return;
+  if (how === 'sent' || how === 'open') { H.ran(page.id); return; }
   runs.delete(key); repaint(page);
   if (how === 'pty') { enter(cmd); toast(t('p584.pty'), 5000); }
   else if (how === 'busy') toast(t('p584.busy'), 4000);

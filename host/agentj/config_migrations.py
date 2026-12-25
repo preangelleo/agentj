@@ -30,8 +30,13 @@ def _keep_shared(raw, ctx=None):
     return p.edit(raw, 'agent.session_mode', 'shared')
 _keep_shared.wants_ctx = True
 
+def _hot_action(raw):
+    # The corner button's former factory value, also as 「恢复默认」 wrote it. Any other choice survives; choosing it again later stays.
+    v = p.get(p.parse(raw), 'ui.card_hot_action')
+    return p.edit(raw, 'ui.card_hot_action', 'pending') if v in ('web-page-report', '/web-page-report') else raw
+
 MIGRATIONS = (("202610040001", _sparse_v1), ("202610050047", _tts_successor), ("202610120174", _keep_shared),
-              (isolation.MIGRATION, None))
+              ("202612241224", _hot_action), (isolation.MIGRATION, None))
 
 def run(st=None, *, pending=False):
     st = st or State()

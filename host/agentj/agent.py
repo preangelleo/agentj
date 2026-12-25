@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from . import bg, claude_account_resume, compact_status, compactprep, danger, fence, humane, slash, main_identity
 from .slash import Result
 from .envcompat import getenv
+from .state import together
 from .text import clean, clean_line, text_units, pick
 
 MAX_TEXT = 4000               # = wire.MAX_TEXT (UTF-16 units per app message)
@@ -1152,11 +1153,7 @@ class Agent:
         if not self.cfg.get("_workflow_ceo"):
             self.identity_stale = True
 
-    async def _clean_generation(self):
-        pass
-
     async def _identity_refresh(self) -> None:
-        await self._clean_generation()
         if self.restart_pending:              # P59 (A167): an owned-harness restart asked for while a turn ran (or idle)
             if self.isolation_pending:
                 await self.native_hold()      # 0311: a turn Claude's background children opened ends first (HOLD_MAX)
@@ -1218,17 +1215,19 @@ class Agent:
         if not old:
             return Result(humane.of(self, "clear.noop"), "info", sep=True)
         await self.drop_conversation()
-        st.set_agent_session(self.kind + ".prev", old)
-        st.set_agent_session(self.kind, None)
+        with together(st):
+            st.set_agent_session(self.kind + ".prev", old)
+            st.set_agent_session(self.kind, None)
         return Result(humane.of(self, "clear.kept"), sep=True, undo=True)
 
     def record_session(self, sid: str) -> None:
 
         st = self.host.st
         cleared = not st.agent_session(self.kind) and bool(st.agent_session(self.kind + ".prev"))
-        st.set_agent_session(self.kind, sid)
-        if hasattr(self, "_start_account"):
-            claude_account_resume.record(st, self.kind, sid, self._start_account)
+        with together(st):
+            st.set_agent_session(self.kind, sid)
+            if hasattr(self, "_start_account"):
+                claude_account_resume.record(st, self.kind, sid, self._start_account)
         if cleared:
             self.host.clear_resume(self.kind, sid)
 
@@ -1242,8 +1241,9 @@ class Agent:
             st.set_agent_session(self.kind + ".prev", None)
             return Result(humane.of(self, "undo.late"), "error")
         await self.drop_conversation()
-        st.set_agent_session(self.kind, prev)
-        st.set_agent_session(self.kind + ".prev", None)
+        with together(st):
+            st.set_agent_session(self.kind, prev)
+            st.set_agent_session(self.kind + ".prev", None)
         return Result(humane.of(self, "undo.done"), sep=True)
 
     async def cmd_help(self, arg: str) -> Result:
@@ -1412,32 +1412,6 @@ class ClaudeAgent(Agent):
     async def reload_identity(self) -> None:
 
         await self._end_proc()
-
-    async def _clean_generation(self):
-        from . import provenance
-        from .application_ingress import SPAN_MARGIN as m
-        from .core.process_evidence import row
-        p, send, h = getattr(self, "proc", None), self.cur_send, self.host
-        spans, board, r = h.__dict__.get("_nonowner_spans") or [], getattr(getattr(h, "busy", None), "mem", None), self.__dict__.get("claude_children")
-        if not send or not provenance.owner_intent(send.source, send):
-            return
-        asked = h.__dict__.pop("_renew_own_claude", None)
-        if (asked is None or asked is not p or not spans or any(e is None for _, e in spans) or p.returncode is not None
-                or self.cfg.get("_workflow_ceo") or getattr(h, "agent", None) is not self or not self.owns_harness()
-                or not isinstance(board, dict)
-                or any(isinstance(v, dict) and v.get("session") == "own" for v in list(board.values()))
-                or r and (r.first is not None or r.native_open())):
-            return
-        b = row(p.pid)
-        if b and b[0] == os.getpid() and any(e + m >= b[1] for _, e in spans):
-            h.st.log("agent_restart", agent=self.kind, reason="nonowner_generation")
-            shown = getattr(h, "turn_shown", False)
-            h.agent_notice("Agent J 重开了 Claude 以确认是你本人，后台任务已结束。/ Agent J restarted Claude to confirm it's you; "
-                           "background work ended.", login={})
-            h.turn_shown = shown
-            await self._end_proc()
-            await asyncio.sleep(2 * m)
-            self.halting = False
 
     def __init__(self, host, cfg: dict):
         super().__init__(host, cfg)
@@ -2166,6 +2140,8 @@ class ClaudeAgent(Agent):
         # measured tokens without substituting an alias or stale percentage.
         from . import context_snapshot
         ctx = {"used": used, "max": positive(mx), "model_id": selected, "at": time.time()} if type(used) is int and used >= 0 else None
+        if ctx and u.get("percentage") is not None:
+            ctx["pct"] = u["percentage"]           # Claude Code's own number, the same one its status line shows
         if context_snapshot.percent(ctx) is None:
             ctx = None
         if self.cur_model() == selected:

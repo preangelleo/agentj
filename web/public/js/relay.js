@@ -88,6 +88,7 @@ import { askKind as friendAsk, renderAsk as renderFriendAsk, addFriendCmd, openF
 import { wireComponents, repaintCards, chooseStore } from './components.js';
 import { linkSlash, rescueCard } from './slashlink.js';
 import { linkSettings } from './setloc.js';   // 0389: Settings locators — the Agent's links and 「去设置」 buttons   // 0.26.9 #433 #447: /commands in replies, system pages, command results = internal links
+import * as pend from './pending-cards.js';   // vr-cloud-pending-cards-1224: 待审批
 import * as replyBtn from './replybtn.js';   // P368 (#78): [派](reply:派) one-tap answers + #tags in the reply
 
 import {glyph} from './icons.js';
@@ -211,14 +212,15 @@ function enhanceReplySurface(root,p,reader=false){
  const own=()=>{const q=currentPage();return !!scope&&ownReplyScope(q,reader)===scope&&q.id===p.id&&q.reply===p.reply;};
  paintActions(root,p,{scope:()=>ownReplyScope(currentPage(),reader),allowed:own,visible:replyBtn.onScreen,lang:globalThis.AJLang?.get?.()||'zh',
   handlers:HANDLERS,passkey,reply:words=>sayReply(words,replyBtn.older(p,pages())?p:null)});
+ const quoted=()=>replyBtn.older(p,pages())?p:null;
  if(!replyDataOnly(p))linkSettings(root,loc=>C.goSetting?.(loc),t);   // 0389: the Agent's [label](settings:loc)
  (reader?renderReaderMedia:renderMedia)(root,p);
  renderForm(root,p);
  // §29.4: a form or a chooser is submitted offline too, so its scope is the paired computer, connected or not.
  const cardHost=()=>(lastHost=hostId()||lastHost||outbox.host), cardScope=ownReplyScope(p,reader,cardHost());
  const tryCard=(words,card)=>{const q=currentPage();return !!cardScope&&ownReplyScope(q,reader,cardHost())===cardScope&&q.id===p.id&&q.reply===p.reply&&sayCard(p.id,words,card);};
- wireComponents(root,replyBtn.agentWords(p)&&!assistPage&&p.end!=='open'&&!reader,text=>{appendText('\n'+text+'\n');if(reader)closeReader();},words=>sayReply(words,replyBtn.older(p,pages())?p:null),cardScope&&cardScope+':turn:'+p.id,tryCard,(title,n)=>cardState(p.id,title,n));
- replyBtn.paint(root,p,{pages,say:reader?async(words,parent)=>{const ok=await sayReply(words,parent);if(ok)closeReader();return ok;}:sayReply,find:search.find});
+ wireComponents(root,replyBtn.agentWords(p)&&!assistPage&&p.end!=='open'&&!reader,text=>{appendText('\n'+text+'\n');if(reader)closeReader();},(words,g)=>sayReply(words,quoted(),{id:p.id,g}),cardScope&&cardScope+':turn:'+p.id,tryCard,(title,n)=>cardState(p.id,title,n));
+ replyBtn.paint(root,p,{pages,waits:pend.waits,say:reader?async(words,parent,tag)=>{const ok=await sayReply(words,parent,tag);if(ok)closeReader();return ok;}:sayReply,find:search.find});
  terminalCommands(root,p);
  if(p.end!=='open')approval541.reopenButton(root,p,approvalById,approvalOptions());
 }
@@ -588,6 +590,7 @@ function syncApprovalAnchor(){
  const pending=!!cur?.card,expanded=document.body.dataset.sheet==='1';
  const submitted=!!apprOpt&&apprOpt.key===cardKey(cur?.card);
  approval541.updateAnchor(C.openCount()-Number(submitted),pending&&!expanded&&!submitted,pending&&expanded,reopenApprovalSheet);
+ pend.sync();
 }
 function approvalVisibility(s){
  const p=s.approval;if(!approval541.enabled(p))return;
@@ -604,9 +607,26 @@ function reopenApprovalSheet() {
   voidFold = null;
   if (cur) renderCard(cur);
 }
+/** §10.2c: the approval cards this device put away. Without a fingerprint: rows of the 待审批 list. With one: never a row,
+    one button at the foot of its sheet (the disc's own 「展开待审批请求」 has stepped aside). */
+function awayCards(passkey){
+  const ids = new Set([...deferredApprovals].filter(k => k.startsWith(channel() + ':')).map(k => k.slice(channel().length + 1)));
+  if (cur?.card?.kind === 'permission' && foldedCard === cardKey(cur.card)) ids.add(cur.card.id);
+  return [...ids].map(id => approvalById(id)).filter(p => p && p.state === "open" && !cardExpired(p) && !!p.passkey_required === passkey)
+    .map(p => ({id: p.id, ts: p.at ? p.at * 1000 : 0, title: String(p.summary || p.tool || "").split("\n")[0].slice(0, 80)}));
+}
+function openPendingCard(id){
+  const card = id.slice(2);
+  deferredApprovals.delete(deferredKey(card));
+  if (!C.raiseCard(card)) return false;
+  C.goChat?.();
+  setTimeout(reopenApprovalSheet, 0);                // after the repaint that puts this card in front
+  return true;
+}
 function foldApprovalSheet() {
   if (cur?.card?.kind === 'permission') {
     deferredApprovals.add(deferredKey(cur.card.id));
+    if (!cur.approval?.passkey_required) pend.fold(cur.card.id);
     if (deferredApprovals.size > 256) deferredApprovals.delete(deferredApprovals.values().next().value);
   }
   foldedCard = cur && cur.card ? cardKey(cur.card) : null;
@@ -1153,7 +1173,7 @@ function paintUsage(u){
   w.dataset.known = post || typeof ctx === "number" ? "1" : "0";
   w.style.setProperty("--lvl", post ? POST_COMPACT_LEVEL : typeof ctx === "number" ? ctx / 100 : 0);
   w.dataset.lvl = typeof ctx === "number" ? String(ctx) : "";
-  w.setAttribute('aria-label', typeof ctx === 'number' ? t('r.usage.ctx', {p:ctx}) : t('r.usage.none'));
+  w.setAttribute('aria-label', typeof ctx === 'number' ? t('r.usage.ctx', {p:ctx}) : post ? t('r.usage.ctxPost') : `${t('p207set.usage.ctx')} · ${t('p207set.usage.ctxNone')}`);
   w.title = Number.isFinite(u.context_used) ? (Number.isFinite(u.context_limit) && u.context_limit > 0 ? `${u.context_used} / ${u.context_limit}` : `${u.context_used} tokens`) : w.getAttribute('aria-label');
   if (Number.isFinite(u.context_used) && typeof ctx !== 'number') w.setAttribute('aria-label', w.title);
 }
@@ -1194,7 +1214,7 @@ function meterToast(e){
   const windows = u.source ? quotaWindows(u).map(x => ({window: x.window, reset: x.reset || quotaReset(u, x.window), label: t('r.meter.' + ({weekly:'week',daily:'daily',monthly:'monthly','5h':'h5'}[x.window])), pct: x.pct,
     ...(x.at ? {at: x.at} : {}), ...(x.stale ? {stale: true} : {}), ...(x.account ? {account: x.account, session: x.session} : {}), ...(x.tasks ? {tasks: x.tasks} : {}), ...(x.passed ? {passed: true} : {}), ...(x.expired ? {expired: true} : {})})) : [];
   const ctx = typeof u.context_pct === 'number' ? u.context_pct : null;
-  const ctxText = ctx != null ? null : Number.isFinite(u.context_used) ? `${u.context_used} tokens` : postCompact ? t('p207set.usage.ctxPost') : null;
+  const ctxText = ctx != null ? null : Number.isFinite(u.context_used) ? `${u.context_used} tokens` : t(postCompact ? 'p207set.usage.ctxPost' : 'p207set.usage.ctxNone');
   openUsage({source: !!u.source, windows, ctx, ctxText, heartbeat: u.heartbeat_usage, reset_credits: u.reset_credits, age: u.age_s != null ? u.age_s : null}, e && e.currentTarget);
 }
 
@@ -1519,7 +1539,9 @@ function visiblePage(p){
         ["queued", "held", "waited_s", "stuck", "wait", "notice", "detail"].includes(k))) return false;
   return !silentTurn(p) && (visibleReply(p) || !!src?.text?.trim() || !!src?.att?.length || !!p.card);
 }
-function toNewest(){ follow = true; tailWait = false; shownKey = null; stick = true; showPage(); }
+/** §10.2c: while the owner walks through 待审批 nothing but his own tap on the page number (tapNewest) takes the page away. */
+function toNewest(){ if (pend.walking()) return; follow = true; tailWait = false; shownKey = null; stick = true; showPage(); }
+function tapNewest(){ pend.leave(); toNewest(); }
 // P340 (Leo 10-16 #21): a message sent while he reads an older page leaves him there — only a send from the newest page
 // (or the page still waiting for its reply) follows it to the new page. His own page arriving does the same (upsertTurn);
 // a reply that lands while he is back in history lights the page number as any new reply does (P102 / P333).
@@ -1637,7 +1659,7 @@ export function upsertTurn(p){
     trimLoaded();
   } else return;
   pagesCache = null;
-  if (p.source && ["phone","cmd"].includes(p.source.k) && p.source.dev === C.myDev() && p.end === "open" && !previous && onNewestPage()){ follow = true; shownKey = null; }
+  if (p.source && ["phone","cmd"].includes(p.source.k) && p.source.dev === C.myDev() && !pend.walking() && p.end === "open" && !previous && onNewestPage()){ follow = true; shownKey = null; }
   if (histSettled()) return;             // P398: dequeue → paintQueued → showPage
   showPage();
 }
@@ -1858,7 +1880,7 @@ export function replyCtx(){ return {pages, say: sayReply}; }
     message's page (turn id) or its send id. It is no longer queued; its page says 「已插入当前这一轮」. */
 export function onSteered(m){
   if (!m) return;
-  const atTail = onNewestPage() && !rdAt && !mediaViewerOpen();
+  const atTail = !pend.walking() && onNewestPage() && !rdAt && !mediaViewerOpen();
   let id = Number.isInteger(m.mid) ? m.mid : null;
   const q = queued.find(x => (typeof m.mid === "string" && x.sid === m.mid) || (id !== null && x.turn === id));
   if (q){ if (id === null && Number.isInteger(q.turn)) id = q.turn; if (Number.isInteger(m.turn)) activeTurn = m.turn; sawDelivered(); queued.splice(queued.indexOf(q), 1); }
@@ -1908,7 +1930,7 @@ function showPage(){
   const pinned = ps.findIndex(p => pageKey(p) === oldId);   // 0.26.9 #471: a continuation card has its own key
   const tail = ps[ps.length - 1];
   if (pinned >= 0 && pinned < ps.length - 1){
-    const onNewest = (follow || tailWait) && !rdAt && !mediaViewerOpen();   // P573: a file open full screen keeps its page too
+    const onNewest = !pend.walking() && (follow || tailWait) && !rdAt && !mediaViewerOpen();   // P573: a file open full screen keeps its page too
     if (!onNewest){ pageAt = pinned; follow = false; tailWait = false; }               // paging history / reading full-screen
     else if (!visibleReply(tail)){ pageAt = pinned; follow = false; tailWait = true; }  // its reply is not here yet
     else { follow = true; tailWait = false; }                                           // P132: newest page → go to the new one
@@ -2278,7 +2300,7 @@ async function goPage(delta){
   return true;
 }
 async function goEdge(newest){
-  if (newest){ toNewest(); return; }
+  if (newest){ tapNewest(); return; }
   follow = false; tailWait = false; pageAt = 0;
   while (await loadOlder()) {}
   pageAt = 0; shownKey = null; showPage();
@@ -2440,7 +2462,7 @@ function fitBar(){
   group.style.setProperty("--rm-count", count);
   const br = bar.getBoundingClientRect();
   if (!br.width) return;
-  const wr = el("stuck-recover") && !el("stuck-recover").hidden ? el("stuck-recover") : !el("ownerQueueBtn").hidden ? el("ownerQueueBtn") : el("pending541") && !el("pending541").hidden ? el("pending541") : el("webReportBtn"), cs = getComputedStyle(bar);
+  const wr = el("stuck-recover") && !el("stuck-recover").hidden ? el("stuck-recover") : !el("pendCardsBtn").hidden ? el("pendCardsBtn") : !el("ownerQueueBtn").hidden ? el("ownerQueueBtn") : el("pending541") && !el("pending541").hidden ? el("pending541") : el("webReportBtn"), cs = getComputedStyle(bar);
   // from the bar's own box, not wr's current place: an overflowing row (before this fit lands) pushes wr left in WebKit
   const wcs = wr && !wr.hidden && wr.getClientRects().length ? getComputedStyle(wr) : null;
   const from = br.left + parseFloat(cs.paddingLeft || "0") + (wcs ? wr.offsetWidth + parseFloat(wcs.marginLeft || "0") + parseFloat(wcs.marginRight || "0") : 0);
@@ -2464,6 +2486,10 @@ function slashOn(p, cmd, hint, hintFrom){
   const ps = pages(), i = ps.indexOf(p);
   const older = p.id !== null && i >= 0 && ps.slice(i + 1).some(x => x.id !== null);
   if (older && !quotes.some(q => q.id === p.id) && addQuote(pageQuote(p)) === "full") toast(t('r.quote.max'), 2600);
+  slashDraft(cmd, older ? hintFrom : hint);
+}
+// `cmd` at the front of the field (never doubled), the words already there after it, never sent
+function slashDraft(cmd, hint){
   const re = new RegExp("^[/\\uff0f]" + cmd.slice(1).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?:[ \\t]+|$)", "i");
   const rest = input.value.replace(re, "").replace(/^\s+/, "");
   input.value = cmd + " " + rest;
@@ -2471,12 +2497,14 @@ function slashOn(p, cmd, hint, hintFrom){
   focusComposer();
   input.setSelectionRange(input.value.length, input.value.length);
   autosize(); refreshSend(); saveDraft();
-  toast(older ? hintFrom : hint, 5200);
+  toast(hint, 5200);
 }
 // P285: one tap on the hot key. A command does exactly what its row in the ≡ list does (/clear: confirmSheet first, the same
 // danger confirmation as typing it — a hot key never skips it); /customize and /switch-harness are sent as their rows send them.
 export async function hotTap(p = currentPage()){
+  if (pend.ask()) return;                                     // something waits: the list, whatever the binding (the W key too)
   const n = hotName(), k = hotKind(n);
+  if (k === "pending") return slashDraft("/pending", t('pend.hint'));
   if (k === "report") return webReport(p);
   if (k === "run" || k === "clear"){ const r = await runCmd(n); if (r){ toNewest(); if (r !== "repair") executionToast(t('r.run.sent', {cmd: "/" + n}), 1600); } return; }
   if (n === "customize") return sayPreset("cmds");
@@ -2599,8 +2627,9 @@ function markExcerpt(root, ex){
   clearTimeout(markT); markT = setTimeout(() => H.delete("aj-quote"), 2600);
   return true;
 }
-async function jumpToTurn(id){
+async function jumpToTurn(id, quiet = false){
   if (typeof id !== "number" || !(id > 0)) return;
+  for (let n = 0; hist.older && n < 200; n++) await new Promise(res => setTimeout(res, 50));   // a batch already on its way
   while (!hist.turns.some(p => p.id === id) && olderLeft() && hist.turns[0].id > id){
     const b = await loadOlderBatch(); if (!b || !b.all) break;
   }
@@ -2609,10 +2638,22 @@ async function jumpToTurn(id){
     const turn = hist.turns.find(p => p.id === id);
     if (turn && activityKind(turn)) openSilent(id,true);
     else if (turn && silentTurn(turn)) openSilent(id);
-    else toast(t('r.quote.gone'), 2200);
-    return;
+    else { if (!quiet) toast(t('r.quote.gone'), 2200); return false; }
+    return true;
   }
   pageAt = i; follow = i === pages().length - 1; tailWait = false; shownKey = null; showPage();
+  return true;
+}
+/** §10.2c: open a 待审批 message wherever it is → ok | gone | offline. A read cut by a reconnect is tried again. */
+async function jumpPending(id){
+  C.goChat?.();
+  for (let n = 0; n < 4; n++){
+    if (await jumpToTurn(id, true)) return "ok";
+    if (!C.connected()) return "offline";
+    if (!historySync && !(olderLeft() && hist.turns[0].id > id)) return "gone";
+    await new Promise(res => setTimeout(res, 400 * (n + 1)));
+  }
+  return "gone";
 }
 
 // ---- select to quote (relay ADR-046; §10.6 excerpt) ---------------------------------------
@@ -2893,7 +2934,7 @@ async function rdJump(where){
   try {
     const before = rdAt?.key;
     if (where === "first") await goEdge(false);
-    else if (where === "last") toNewest();
+    else if (where === "last") tapNewest();
     else if (!(await goFirstUnread(false))) return;
     const dir = where === "last" ? -1 : 1;
     for (let i = 0; i < 500 && rdOpen() && !rdHasText(currentPage()); i++) if (!(await goPage(dir))) break;
@@ -3247,6 +3288,7 @@ export function setConn(on, text){
   }
   if (on && (!was || quietLost)) uploadsResume();
   if (on) quietLost = false;
+  if (on) pend.ready();
   if (on) drainOut(); else outbox.lost();          // 0.15.2: the offline queue goes out on ready, stops on a drop
   paintOut();
   wordsSrc = null; paintHistorySync(); showPage(); paintChrome(); refreshSend(); paintSayCancel();
@@ -3268,7 +3310,7 @@ let draftTimer = 0, draftQ = Promise.resolve();
 export function saveDraft(){
   clearTimeout(draftTimer);
   return (draftQ = draftQ.then(async () => {
-    const tx = input ? input.value : "";
+    const tx = input && input.value !== handed ? input.value : "";      // words put back live with their quote, which no draft keeps
     try{
       if (!tx.trim()) await dbDel("draft");
       else await putSealed("draft", {t: tx, at: Date.now()});
@@ -3959,6 +4001,7 @@ async function runCmd(cmd, arg = ""){
 // A phone command a tap asked for (P529 refused-command list, 0.26.9 #433 #447 command links): the same path as typing it.
 async function phoneCmd(cmd, arg = ""){
   if (cmd === 'reset') { C.resetConn?.(); return; }
+  if (cmd === 'pending' && pend.ask()) return;
   if (cmd === 'add-friend') { await addFriendCmd(''); return; }
   if (document.body.dataset.conn !== 'on') { toast(t('p181.offline'), 3000); return; }
   const full = '/' + cmd + (arg ? ' ' + arg : '');
@@ -4001,24 +4044,59 @@ export const sayVoiceAssist = () => sayWords(t('tts.assistPrompt'), t('tts.assis
 const saySwitch = () => sayWords(SWITCH_CMD, t('p238.sent'));
 // P368: a one-tap answer in the reply = the owner typing those words and tapping Send (same signed say)
 // P398 (#154): a tap on an older page = a reply to it (the same reply_to / excerpt as 回复), 「回复 #N」 on both sides
-const sayReply = (words, p = null) => sayWords(words, t('p368.sent', {say: words}), p && Number.isInteger(p.id) ? p.id : null);
+const sayReply = (words, p = null, tag = null) => sayWords(words, t('p368.sent', {say: words}), p && Number.isInteger(p.id) ? p.id : null, tag);
 /** 「继续切换」 after a sign-in (authrescue.js): the same words the owner would type, so the same checks (12-22). */
 export const saySwitchTo = (label) => sayReply(t('ar.resumeSay', {h: label}));
 export const sayReviewedLearning = text => sayWords(text, t('learning.asked'));
 // #584: a code block's 「执行」 on a phone (and 「问 Agent」 under its result) — an owner message quoting that reply
-configureRun({say: (text, id) => sayWords(text, t('p584.sent'), Number.isInteger(id) ? id : null), agent: () => (C && C.agentName ? C.agentName() : 'Agent')});
-async function sayWords(text, done, replyTo = null){
+configureRun({say: (text, id, g) => sayWords(text, t('p584.sent'), Number.isInteger(id) ? id : null, g ? {id, g} : null), ran: id => pend.ran(id), agent: () => (C && C.agentName ? C.agentName() : 'Agent')});
+async function sayWords(text, done, replyTo = null, tag = null){
   releaseComposer();
   if (C.estopOn()){ toast(t('r.say.stopped'), 3200); return false; }
-  if (!C.connected()){ toast(t('p181.offline'), 3000); return false; }
+  const sid = C.api.newSid(), mark = tag && pend.tagFor(tag.id, tag.g);   // §10.2c: an answer to a 待审批 message
+  if (!C.connected()) return mark ? tapOut(sid, text, replyTo, mark) : (toast(t('p181.offline'), 3000), false);
   sendFollow();
   let r;
-  try{ r = await C.api.say({sid: C.api.newSid(), text, att: [], reply_to: replyTo, excerpt: null}); }
+  try{ r = await C.api.say({sid, text, att: [], reply_to: replyTo, excerpt: null, pend: mark}); }
   catch(_){ r = {ok: false, why: "other"}; }
+  // the same sid waits in the offline queue: `dup` there if it had arrived, never a second message
+  if (mark && !r.ok && (requeueable(r) || r.why === "too_many")) return tapOut(sid, text, replyTo, mark);
+  if (mark && r.why === "settled"){ pend.done(mark.id); pend.tell(t('pend.elsewhere'), 2600); return true; }
   if (!r.ok){ toast(r.why === "stopped" ? t('r.say.stopped') : t('r.say.err.' + (SAY_ERR.includes(r.why) ? r.why : "other")), 3000); return false; }
+  if (mark) pend.done(mark.id);
   if (!C.p33()) C.saidOld(text);
   launchRocket();
-  toast(done, 2200);
+  (mark ? pend.tell : toast)(done, 2200);
+  return true;
+}
+/** What a refused answer says it belonged to: the page's own quote, or what was kept of it when it was tapped. */
+function aboutPage(id){ const p = hist.turns.find(x => x.id === id); return p ? {...pageQuote(p), line: plainLine(p.reply).slice(0, 200)} : null; }
+/** A tapped answer the computer refused because its message was dealt with since: the owner is told which one, and its words go
+ *  to the field, quoting that message, only when the owner taps for them — never by themselves, where a second tap on Send or a
+ *  dictation would take them along. One at a time, 15 s each; the page's own buttons can be tapped again as well. */
+let refused = [], refusedTimer = 0, toldNot = 0, handed = null;
+function offerBack(e){
+  if (e) refused.push(e);
+  if (refusedTimer || !refused.length) return;
+  const x = refused[0], next = (ms, drop) => { clearTimeout(refusedTimer); refusedTimer = setTimeout(() => { refusedTimer = 0; if (drop) refused.shift(); offerBack(); }, ms); };
+  toldNot = performance.now() + 15000; next(15000, true);
+  toastAction(t('pend.notSent', {say: x.text.replace(/\s+/g, " ").trim().slice(0, 40)}), t('p414.putBack'), () => {
+    if (refused[0] !== x) return;           // unpaired since, or tapped twice
+    if (input.value || atts.length || quotes.length || sending || asrBusy || ptt){ toast(t('pend.fieldBusy'), 3000); next(3000, false); return; }
+    const id = x.rt?.id ?? x.pend.id;
+    addQuote(aboutPage(id) || {kind: null, speaker: C.agentName(), ts: x.ts, line: "", ...x.about, id});
+    input.value = handed = x.text; input.dispatchEvent(new Event("input"));
+    next(0, true);
+  }, 15000);
+}
+/** A tapped answer that can not go now: into the offline queue. The composer's own draft is not touched. It always names its
+ *  message: the Agent may have asked something else by the time it goes. `held`: refused when that message was dealt with since. */
+function tapOut(sid, text, replyTo, mark){
+  const e = {sid, text, ts: Date.now(), rt: {id: replyTo ?? mark.id, excerpt: null}, att: null, pend: {...mark, held: true}, about: aboutPage(replyTo ?? mark.id)};
+  if (outbox.add(e) === "full"){ toast(t('offline.full', {n: OUT_MAX}), 3200); return false; }
+  pend.tell(t('pend.queued'), 2600);
+  pend.sync();
+  if (C.connected()) drainOut();
   return true;
 }
 // P286: the say's quote fields — the first as reply_to / excerpt (every host knows those), the rest as quote_more; a host
@@ -4060,6 +4138,8 @@ async function say(voiceReady = false){
     pushHist(text); settleField(text); autosize(); saveDraft();
     openSilent(undefined, true); return;
   }
+  // /pending · /待审批 while something waits: the list is here, no turn of the Agent; with nothing waiting it goes out as a message
+  if (!atts.length && pend.isAsk(text) && pend.ask()){ pushHist(text); settleField(text); autosize(); saveDraft(); return; }
   // P332 (§33): /reset = 紧急修复 ① (the signed reset ladder) — before the stop / offline checks: it is how a stuck link is fixed
   if (/^[/\uff0f]reset$/i.test(text.trim()) && !atts.length && !quotes.length){
     pushHist(text); settleField(text); autosize(); saveDraft();
@@ -4192,8 +4272,9 @@ function sayCard(turn, text, {title, n, answers}){
   if (!off) sendFollow();
   return new Promise(done => {
     cardWait.set(sid, {done, off});
-    if (outbox.add(e) === "full"){ cardWait.delete(sid); toast(t('offline.full', {n: OUT_MAX}), 3200); done(false); }
-    else if (!off) drainOut();
+    if (outbox.add(e) === "full"){ cardWait.delete(sid); toast(t('offline.full', {n: OUT_MAX}), 3200); done(false); return; }
+    pend.sync();                           // §10.2c: submitted = dealt with here, also while it waits for the link
+    if (!off) drainOut();
   });
 }
 /** → was it sent while the owner looked on (no 「已送出」 line for what waited offline)? */
@@ -4257,7 +4338,7 @@ async function outSay(e){
     if (live.some(a => a.st === "up")) return {ok: false, why: "offline"};          // the connection went again
     if (live.some(a => a.st !== "ready")) return {ok: false, why: "att_failed"};
     recTry(e.sid, live);
-    const r = await C.api.say({sid: e.sid, card: e.card || null, att: live.map(a => a.id),...quoteArgs(e.text, e.rt ? [e.rt, ...(e.more || [])] : [])});
+    const r = await C.api.say({sid: e.sid, card: e.card || null, pend: e.pend || null, att: live.map(a => a.id),...quoteArgs(e.text, e.rt ? [e.rt, ...(e.more || [])] : [])});
     if (r.ok || r.why !== "att_gone" || n) return r;
     const gone = new Set(Array.isArray(r.att) ? r.att : live.map(a => a.id));
     for (const a of live) if (gone.has(a.id)){ a.up = null; a.st = "up"; }
@@ -4267,12 +4348,19 @@ let resent = 0, resentTimer = 0;
 function outDone(e, r, kind){
   const list = held.get(e.sid) || [];
   held.delete(e.sid);
-  const seen = e.card && cardDone(e, r, kind);
+  const seen = e.card && cardDone(e, r, kind), of = e.pend ? e.pend.id : e.card ? e.card.turn : null;
+  if (of !== null){
+    if (kind === "sent" && r.why !== "dup") pend.done(of); else pend.sync();   // dup: the computer's list knows whether it counted
+    if (r.why === "settled" && e.pend){
+      replyBtn.unsaid(of, e.pend.g, [el("words"), el("rdWords")]);
+      offerBack(e);
+    } else if (r.why === "settled") toast(t('pend.elsewhere'), 2600);
+  }
   if (e.card && kind !== "sent") return;
   if (kind === "sent"){
-    if (!seen){
+    if (!seen && r.why !== "settled"){
       resent++; clearTimeout(resentTimer);   // P424 (#145): what waited for the link is told once it went out
-      resentTimer = setTimeout(() => { if (resent) toast(t('p424.resent', {n: resent}), 3200); resent = 0; }, 800);
+      resentTimer = setTimeout(() => { if (resent) toast(t('p424.resent', {n: resent}), 3200); resent = 0; }, Math.max(800, toldNot - performance.now()));   // never over 「没有发出」
     }
     if (r.ok && r.state === "queued" && !early.has(e.sid)) { queued.push({sid: e.sid, text: e.text, atts: list.slice(), rt: null, turn: r.turn, at: Date.now(), ...(e.card ? {card: e.card} : {})}); recWait(e.sid, r.turn, list); }
     else if (r.ok && Number.isInteger(r.turn)){ if (!isInserting(r.turn)) activeTurn = r.turn; sawDelivered(); }
@@ -4381,9 +4469,9 @@ function insertSlash(cmd){
 function menuFromHost(j){
   if (!j || !Array.isArray(j.items)) return null;
   const items = [], skills = [], seen = new Set();
-  // The host keeps up to 60 owner rows, then appends its two built-in Agent commands.
-  const builtins = j.items.slice(MENU_LIMITS.items, MENU_LIMITS.items + 2).filter(it =>
-    it && (it.cmd === SWITCH_CMD || it.cmd === "/feedback-to-agentj-father"));
+  // The host keeps up to 60 owner rows, then appends its built-in Agent commands.
+  const builtins = j.items.slice(MENU_LIMITS.items, MENU_LIMITS.items + 4).filter(it =>
+    it && (it.cmd === SWITCH_CMD || it.cmd === "/feedback-to-agentj-father" || it.cmd === "/pending"));
   for (const it of j.items.slice(0, MENU_LIMITS.items).concat(builtins)){
     if (!it || typeof it.cmd !== "string" || typeof it.desc !== "string") continue;
     const cmd = it.cmd.slice(0, MENU_LIMITS.cmd);
@@ -4461,7 +4549,7 @@ function renderMenu(){
     }
   }
   if (host.skills.length){ group(t('r.menu.skills')); for (const [cmd, why] of host.skills) item(cmd, why, {slash: cmd}); }
-  menuItems = RUN.map(c => ["/" + c, runDescription(c), ""]).concat(hostMenu?.reload ? [["/reload", t('p320.reloadDesc'), ""]] : [], [["/reset", t('p332.menuDesc'), ""]], [["/customize", t('p181.customize'), ""]], [["/background", t("p0331.title"), ""]], toolItems(true), switchItems(), fromHost, host.skills);
+  menuItems = RUN.map(c => ["/" + c, runDescription(c), ""]).concat(hostMenu?.reload ? [["/reload", t('p320.reloadDesc'), ""]] : [], [["/reset", t('p332.menuDesc'), ""]], [["/customize", t('p181.customize'), ""]], [["/background", t("p0331.title"), ""]], toolItems(true), switchItems(), fromHost, host.skills, fromHost.filter(it => it[0] === "/pending" && t('pend.alias') !== it[0]).map(it => [t('pend.alias'), it[1], it[2]]));
   // P412 (#175): Agent J's own first — a harness command with the same name shows once (Agent J's)
   const native = (host.native || []).filter(it => !menuItems.some(m => m[0] === it[0]));
   if (native.length){
@@ -5793,7 +5881,7 @@ export function forgetLocal(){
   speaker?.stop();
   configureSharedSpeech(null);
   speakSt.clear();
-  forgetRefusals(); forgetActions(); chooseStore.forget();
+  forgetRefusals(); forgetActions(); chooseStore.forget(); pend.forget();
   localEpoch++;
   resetAsrFallback();
   histMem = []; histAt = -1;
@@ -5801,7 +5889,7 @@ export function forgetLocal(){
   clearTimeout(draftTimer); lastSent = null;
   if (inflight){ inflight.cancelled = true; inflight.forgotten = true; if (inflight.wake) inflight.wake(); }
   queued.length = queuedPart.length = 0; holds.clear(); queueWatch.reset(); observedQueue.clear(); queueStuck = false;
-  outbox.wipe(); spoken.clear(); cardWait.clear(); cardSent.clear(); lastHost = null;
+  outbox.wipe(); refused = []; handed = null; spoken.clear(); cardWait.clear(); cardSent.clear(); lastHost = null;
   for (const l of held.values()) for (const a of l) if (a.url){ URL.revokeObjectURL(a.url); a.url = null; }
   held.clear();
   if (cardReading()) closeReader();
@@ -5980,7 +6068,7 @@ export function init(ctx){
   // a long press still selects text, and a double click no longer selects a word first.
   dblTap(el("omText"), rdTarget, () => setOm(!el("om").classList.contains("open")));
   el("pgPrev").addEventListener("click", () => goPage(-1));   // @ix page.prev
-  const latestCorner = () => { if (pageAt !== pages().length - 1 || unreadReply) toNewest(); };
+  const latestCorner = () => { if (pageAt !== pages().length - 1 || unreadReply || pend.walking()) tapNewest(); };
   el("pgLatest").addEventListener("click", () => { if (unreadReply) latestCorner(); });
   historyDoubleTap(el("pgLatest"), latestCorner, undefined, { singleTouch: true });   // @ix page.newest
   historyDoubleTap(el("omFirst"), () => goEdge(false));   // @ix page.earliest
@@ -5996,6 +6084,8 @@ export function init(ctx){
   }, text => executionToast(text, 3500), what => C.api.queueDrop(what));
   el("webReportBtn").addEventListener("click", () => hotTap(currentPage()));   // P216 / P285 @ix card.web_report
   longPress(el("webReportBtn"), openHot);   // P285 @ix card.hot_pick
+  pend.init({jump: jumpPending, newest: toNewest, page: () => currentPage().id, queued: () => outbox.items.filter(e => e.pend || e.card).map(e => e.pend ? e.pend.id : e.card.turn),
+    folded: () => awayCards(false), keyCards: () => awayCards(true), openCard: openPendingCard});
   try{ const barSize = new ResizeObserver(() => fitBar());
     // P340: the group's width is fitBar's own output now — observing it would loop (WebKit reports it); the bar and the
     // left button (hidden / shown) are the inputs
@@ -6338,7 +6428,7 @@ export function init(ctx){
     if (b.dataset.prompt){ closeMenu(); sayPreset(b.dataset.prompt); return; }
     if (b.dataset.estop){ closeMenu(); C.estop(b.dataset.estop === "stop"); return; }
     if (b.dataset.tui !== undefined){ tuiToast(b.dataset.tui); return; }   // P412 #175: listed with the reason it cannot be done here
-    if (b.dataset.slash){ closeMenu(); insertSlash(b.dataset.slash); }
+    if (b.dataset.slash){ closeMenu(); if (!(pend.isAsk(b.dataset.slash) && pend.ask())) insertSlash(b.dataset.slash); }
   });
   input.addEventListener("input", () => { if (!composing) updateSug(); });
   input.addEventListener("compositionend", updateSug);
@@ -6607,7 +6697,7 @@ export function init(ctx){
     "card.copy": () => copyReply(),
     "card.copy_source": () => copySource(),
     "card.reply": () => startReply(currentPage()),
-    "card.web_report": () => { if (shown("webReportBtn") && !el("webReportBtn").disabled) hotTap(currentPage()); },   // P216 / P285
+    "card.web_report": () => { if (shown("pendCardsBtn")) pend.ask(); else if (shown("webReportBtn") && !el("webReportBtn").disabled) hotTap(currentPage()); },   // P216 / P285
     "file.preview": () => fileAct("pv"),
     "file.download": () => fileAct("dl"),
     "file.share": () => fileAct("sh"),

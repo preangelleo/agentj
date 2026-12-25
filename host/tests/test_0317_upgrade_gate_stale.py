@@ -61,7 +61,7 @@ class UpgradeGateStaleBackground(unittest.TestCase):
         a.session = {'sessionId': 'u0317-session', 'pid': 4242, 'procStart': '777'}
         a.phone_turn = a.phone_seen = False
         a.cur_send, a.proc, a.sub_pending, a.status = None, None, [], 'idle'
-        a.bg_live, a.bg_parent, a.bg_known, a.bg_nested, a.bg_clean = {}, {}, None, {}, None
+        a.bg_live, a.bg_parent, a.bg_nested = {}, {}, {}
         a.bg_live_gen = a._generation()
         a.main_seen_at = time.monotonic()
         a.untrusted_state, a.untrusted_foreign, a.untrusted_at, a.peer_low = None, False, 0.0, False

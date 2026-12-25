@@ -95,14 +95,16 @@ class SudoNobodyOnline(T.OfflineReminder):
 
 class Words(unittest.TestCase):
 
-    def test_within_limits_listed_and_not_offered_to_secret_cards(self):
+    def test_within_limits_listed_and_said_by_secret_cards_too(self):
         key = "plaza.install.remote_gone"
         self.assertLessEqual(len(humane.template(key, "zh")), humane.DATA["limits"]["zh"])
         self.assertLessEqual(len(humane.template(key, "en")), humane.DATA["limits"]["en"])
         self.assertIn("remote_gone", market.REFUSALS)
         self.assertIn(GONE, elevate.MSG["remote_gone"])
-        # secret cards keep their own expiry words (their own card text, not this ticket)
-        self.assertEqual(elevate._say({"result": "timeout", "offline": True}, "secret"), elevate.SECRET_MSG["timeout"])
+        # secret cards say it too since 0.33.5, in their own words: there is no command that did not run
+        self.assertEqual(elevate._say({"result": "timeout", "offline": True}, "secret"), elevate.SECRET_MSG["remote_gone"])
+        self.assertEqual(elevate._say({"result": "timeout"}, "secret"), elevate.SECRET_MSG["timeout"])
+        self.assertIn(GONE, elevate.SECRET_MSG["remote_gone"])
 
 
 if __name__ == "__main__":

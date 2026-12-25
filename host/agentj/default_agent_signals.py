@@ -114,5 +114,5 @@ def recovered(sig: dict, *, quota=None, now=None) -> bool:
 def owner_turn(agent) -> bool:
     """The owner started this turn: not a workflow CEO, friend / untrusted, scheduled or system turn (P401's rule)."""
     from . import provenance
-    return not (getattr(agent, 'cfg', None) or {}).get('_workflow_ceo') and not provenance.untrusted_turn(agent) \
+    return not (getattr(agent, 'cfg', None) or {}).get('_workflow_ceo') and provenance.owner_present(agent) \
         and not provenance.unattended_turn(agent)

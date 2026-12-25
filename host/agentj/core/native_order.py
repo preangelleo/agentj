@@ -44,9 +44,18 @@ def _recorded_kind(source):
     return source['kind']
 
 
+def frozen_owner(order, source):
+    """The owner's order. order_host records a same-owner source under an owner_turn parent only after it proved that turn
+    (2026-12-24); the plain JSON read back is a record of that and proves nothing for any other order."""
+    return provenance.is_owner(source) or (
+        type(source) in (dict, provenance.HostDelegated) and source.get('kind') == 'same_owner' and source.get('role') == 'task'
+        and set(source) <= {'kind', 'role', 'relay'} and order.meta.get('origin') == 'owner_turn'
+        and (order.meta.get('parent') or {}).get('kind') == 'owner_turn')
+
+
 def frozen_source(order, source):
     parent = order.meta.get('parent') or {}
-    return provenance.is_owner(source) or (order.meta.get('origin') == 'task'
+    return frozen_owner(order, source) or (order.meta.get('origin') == 'task'
         and parent.get('kind') == 'task' and parent.get('source_class') in ('system', 'same_host')
         and _recorded_kind(source) == parent['source_class'])
 

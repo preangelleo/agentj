@@ -1,0 +1,227 @@
+{
+ "schema": "agentj.news/v1",
+ "version": "0.33.5",
+ "items": [
+  {
+   "zh": {
+    "what": "左下角的圆形按钮换成印章图标。Agent 给了选项、表单或提问而你还没答，按钮上会显示有几件；点开是清单，处理完一条自动到下一条，不想办的点「不用办了」。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "The round button at the bottom left now has a stamp icon. When the Agent gave you choices, a form or a question and you have not answered yet, it shows how many are waiting. Tap it for the list; after you deal with one, the next opens. Tap “Not needed” to drop one.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "在手机、微信、Telegram 或邮件里发 `/pending` 或 `/待审批`，Agent 会把等你定的事逐条列给你。",
+    "action": "要看待办就发 `/pending` 或 `/待审批`。"
+   },
+   "en": {
+    "what": "Send `/pending` from your phone, WeChat, Telegram or email, and the Agent lists everything that waits for your decision, one by one.",
+    "action": "Send `/pending` to see what waits for you."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "原来点这个按钮是分享成网页报告，现在改为在输入框里发 `/web-page-report`；自己换绑过命令的，没有待审批时照旧执行。",
+    "action": "要分享成网页报告就发 `/web-page-report`。"
+   },
+   "en": {
+    "what": "This button used to share a reply as a web report. To do that now, send `/web-page-report` in the message box. If you gave the button a command of your own, it still runs whenever nothing is waiting.",
+    "action": "Send `/web-page-report` to share a reply as a web report."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "你从手机、电脑、Telegram、微信、邮箱或自己的另一台设备说的话，都算你本人的要求。后台任务做完后 Agent 接着做，也还算你本人的要求。要密钥、取文件、运行管理员命令不再被误拒。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "What you say from your phone, your computer, Telegram, WeChat, email or another device of yours all counts as your own request. It still does when the Agent goes on after a background task ends. Asking for a key, fetching a file or running an administrator command is no longer refused by mistake.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "从自己的另一台设备派来的任务，按你为这台电脑选的权限执行。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Tasks you send from another device of yours run with the permissions you chose for this computer.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "两台设备几乎同时点同一个选项，只算先点的那一次，后点的会看到「另一台设备已经回过这一条」。隔几秒再点，会照常发给 Agent。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "If you tap a choice for the same message on two devices at almost the same time, only the first tap counts. The other device tells you it was “Already answered on another device”. A tap a few seconds later goes to the Agent as usual.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "Claude Code 自己转到后台的长命令，跑完后按实际结果报告，不再说「结果不明」。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Long commands that Claude Code moves to the background are reported with their real result when they finish, no longer as “result unknown”.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "claude"
+   ]
+  },
+  {
+   "zh": {
+    "what": "排在别的任务后面的后台任务，等待期间不再反复提醒。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "A background task that waits for another one no longer reminds you again and again while it waits.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "需要你在手机上批准或填写密钥、卡片，但没人能处理时，Agent 会说清下一步：还没配对手机就先配对；手机都不在线，就打开手机上的 Agent J 再试。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "When something needs your approval or a key on the phone and nobody can answer, the Agent now says what to do next: pair a phone if none is paired, or open Agent J on the phone and try again if every phone is offline.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "电脑硬盘很慢时，换会话不再让手机断线；这时重启 Agent J，刚换的会话也不会丢。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "When the computer's disk is very slow, starting a new conversation no longer disconnects your phone. If Agent J restarts at that moment, the new conversation is kept.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复了用新版 Claude Code 时，手机上的上下文水位一直贴底、过半提醒不出现的问题。读不到数时会写明「暂时没有读数」。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Fixed the context level on the phone staying at the bottom, and the half-full reminder not appearing, with newer Claude Code versions. When there is no reading, it now says so.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "claude"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复了有些后台任务结束后，系统里会留下空排队记录的问题。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Fixed empty queue entries left in the system after some background tasks ended.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复了电脑硬盘很慢时，你已经及时点了同意，却被按超时处理的问题。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Fixed approvals being treated as timed out on a computer with a very slow disk, although you had approved in time.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复了点「全部停下」后马上恢复，停下之前刚从手机发的消息仍会执行的问题。现在这条会标为没有送达，需要时请重新发送。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Fixed messages sent from your phone just before “Stop everything” still running if you resumed right away. They are now marked as not delivered; send them again if you still want them.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复了客服 bot 登记被云端拒绝后不停重试的问题。现在间隔会逐次拉长，最长一小时；你改名、启用或停用后，会马上再试。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Fixed a support bot asking the cloud again and again after its registration was refused. It now waits longer each time, up to an hour, and tries again at once when you rename it or turn it on or off.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "all"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复了手机接着你自己打开的 OpenCode（共享会话）时，Agent J 一重启，手机就接不上的问题。真接不上时，手机会说明是哪种原因，并给一行可以直接复制的命令，把会话改回独立会话；`agentj doctor` 也会查出来。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Fixed the phone losing the OpenCode you opened yourself (shared session) as soon as Agent J restarted. When it really cannot connect, the phone says which reason it is and gives one line to copy that switches back to an independent session. `agentj doctor` finds it too.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "opencode"
+   ]
+  },
+  {
+   "zh": {
+    "what": "修复了 Mac 上开着隔离时 OpenCode 起不来的问题；起不来时手机会说明原因和怎么办。",
+    "action": "不用设置，升级后生效。"
+   },
+   "en": {
+    "what": "Fixed OpenCode not starting on a Mac with isolation on. When it cannot start, the phone says why and what to do.",
+    "action": "Nothing to set up; it works after the upgrade."
+   },
+   "applies_to": [
+    "opencode"
+   ]
+  }
+ ]
+}

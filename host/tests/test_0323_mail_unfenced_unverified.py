@@ -84,25 +84,6 @@ class UnfencedUnverified(unittest.IsolatedAsyncioTestCase):
         await w.wait_closed()
         return out
 
-    async def test_tainted_owner_turn_reuses_fix1_renewal(self):
-        """Jarvis 1216b: reuse fix1's application_ingress.tainted + _renew_own_claude, never a second copy."""
-        from types import SimpleNamespace
-        from agentj import application_ingress, provenance
-
-        async def refuse(*_a, **_k):
-            return {"behavior": "deny", "reason": "application_ingress_unverified"}
-        proc = object()
-        self.host.ask = refuse
-        self.host.agent = SimpleNamespace(cur_send=SimpleNamespace(source={"kind": "phone"}), proc=proc)
-        for tainted, owner, renewed in ((True, True, True), (True, False, False), (False, True, False)):
-            with self.subTest(tainted=tainted, owner=owner), \
-                    patch.object(application_ingress, "tainted", return_value=tainted), \
-                    patch.object(provenance, "owner_intent", return_value=owner):
-                self.host.__dict__.pop("_renew_own_claude", None)
-                res = await self.ctl_mail()
-                self.assertEqual(res.get("why"), "unverified", res)
-                self.assertIs(self.host.__dict__.get("_renew_own_claude"), proc if renewed else None)
-
 
 class IsolationIsTheOwnersChoice(unittest.TestCase):
     """1216b ②: the customer was told to turn isolation on, then off. Packaged guidance says the switch is the owner's

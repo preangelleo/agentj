@@ -218,7 +218,7 @@ class Binding:
         self.send = row['execution'].send
         self.origin = copy.deepcopy(approval_review.snapshot(h))
         self.source = copy.deepcopy(provenance.turn_source(self.agent))
-        if not provenance.is_owner(self.source) or provenance.untrusted_turn(self.agent) or provenance.owner_grant_required(self.agent) or not self.origin or not self.origin.get('verified') or self.origin.get('suspicious') or self.origin.get('material_unknown') or self.origin != getattr(self.send, 'approval_origin', None):
+        if not provenance.is_owner(self.source) or provenance.untrusted_turn(self.agent) or provenance.owner_grant_required(self.agent) or not self.origin or not self.origin.get('verified') or self.origin.get('suspicious') or self.origin != getattr(self.send, 'approval_origin', None):
             raise ValueError('native source')
         task = getattr(h, '_task_id', None)
         if callable(task): task()

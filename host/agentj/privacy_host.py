@@ -91,20 +91,14 @@ def _feedback_pairing_live(host, send):
 
 
 def _origin(host, peer_pid, gate=None, *, brokered=False):
-    """Return only the live, request-bound caller proof for outbound feedback.
-
-    Do not infer owner identity from process ancestry: background/system turns share
-    the host process tree but are not an interactive owner request.
-    """
+    """The record of the turn the calling process belongs to, while the phone that started it is still paired."""
     from . import approval_material
     if peer_pid is None:
         return None
     origin = approval_material.verified_caller_origin(host, peer_pid)
-    if gate != 'feedback':
+    if gate != 'feedback' or origin is None:
         return origin
     paired = _feedback_pairing_live if brokered else approval_material.feedback_pairing_live
-    if origin is None:
-        return approval_material.verified_phone_feedback(host, peer_pid, pairing_live=paired)
     send = getattr(getattr(host, 'agent', None), 'cur_send', None)
     if (origin.get('channel') == 'phone' and origin.get('message_id') == getattr(send, 'turn', None)
             and not paired(host, send)):
@@ -117,7 +111,7 @@ def _refusal(host, origin):
         return 'peer_unverified'
     if host.stopped():
         return 'stopped'
-    if not origin.get('verified') or origin.get('suspicious') or origin.get('material_unknown'):
+    if not origin.get('verified') or origin.get('suspicious'):
         return 'source_denied'
     return None
 
@@ -170,7 +164,7 @@ def failure(why):
 
 
 async def handle(host, req, *, peer_pid=None, _brokered_feedback=False):
-    from . import privacy, approval_material
+    from . import privacy
     from .heartbeat import session_key
     why = None
     if (not isinstance(req, dict) or set(req) != {'t', 'gate', 'draft'} or req['t'] != 'privacy_check'
@@ -186,8 +180,6 @@ async def handle(host, req, *, peer_pid=None, _brokered_feedback=False):
     owner = session_key(agent)
     gate = req.get('gate') if isinstance(req, dict) else None
     if why is None:
-        if gate == 'feedback':
-            await approval_material.observe_phone_delivery(host, peer_pid)
         origin = _origin(host, peer_pid, gate, brokered=_brokered_feedback)
         why = _refusal(host, origin)
     result = None

@@ -1,20 +1,11 @@
-"""P63: the default session mode (shared) on OpenCode v2.
+"""P63: the shared session mode on OpenCode v2 (`agent.session_mode = "shared"`: the owner's choice, not the default).
 
-`agent.session_mode = "shared"` is the default. Without an owner server (`shared_opencode_port` unset) Agent J starts an
-ordinary `opencode serve` itself (shared.py, `owned_server`). Before P63 that path asked `opencode --version` and refused
-2.x outright ("v2 的 /api 协议尚未接入") — the official installer shipped v2 then (1.x again since 1.19.2; P357), so a
-default install with the official OpenCode never answered (0.15.3a1). The independent mode was fine: P60's e2e only ran that one.
-
-This class is that owned ordinary server on v2: the protocol is agent_opencode2's (session / prompt / `/api/event` /
-permission reply / interrupt / compact / model / forms → question cards), the shared semantics are shared.py's:
-- P67: owned server honors configured filesystem isolation; native permission rules stay unchanged;
-- P67: owned server gets the main-Agent identity and phone language; an external owner keeps native identity;
-- the ordinary session is titled "Agent J shared", kept across serve restarts (key / proxy change), its id in
-  `shared_session_id`;
-- #579 uses the v2 native execute.before plugin for dispatch budget only. The separate optional high-risk warning layer
-  still follows native permission rules; neither dispatch enforcement nor its reminder grants permissions.
-- slash commands work (the server is Agent J's own child). A v2 server the OWNER started (`shared_opencode_port`) is attached
-  by OwnerOpenCodeV2Agent below (P64; before it, a plain notice only): text, cards and desktop mirroring, nothing else.
+Without an owner server (`shared_opencode_port` unset) Agent J starts an ordinary `opencode serve` itself (shared.py,
+`owned_server`). Protocol: agent_opencode2; shared semantics: shared.py:
+- P67: configured isolation, main-Agent identity and phone language; native permission rules stay unchanged;
+- titled "Agent J shared", kept across serve restarts, its id in `shared_session_id`;
+- #579: the native execute.before plugin only enforces the dispatch budget, it grants nothing;
+- slash commands work. The owner's own v2 server is attached by OwnerOpenCodeV2Agent below (P64): text, cards, mirroring.
 """
 from __future__ import annotations
 
@@ -158,21 +149,13 @@ class SharedOpenCodeV2Agent(OpenCodeV2Agent):
             await self.risk_channel.stop()
 
 
-OWNER_V2_RISK = ("附着你自己开的 OpenCode v2 server 时，「高危操作提醒」用不了：v1 的预执行插件不是 v2 插件，而改你 server 上会话的权限规则"
-                 "又不是 Agent J 该做的事。二选一：关掉 agent.high_risk_warnings，或去掉 agent.shared_opencode_port 让 Agent J 自己启动 OpenCode。"
-                 " / High-risk warnings are unavailable on an OpenCode v2 server you started (the v1 plugin is not a v2 plugin and Agent"
-                 " J never edits your session's rules): turn agent.high_risk_warnings off, or unset agent.shared_opencode_port.")
-
-
 class OwnerOpenCodeV2Agent(SharedOpenCodeV2Agent):
     """P64: a shared session on an OpenCode v2 server the OWNER started (`shared_opencode_port` + `shared_session_id`).
 
-    Same contract as the v1 owner path (shared.SharedOpenCodeAgent): the owner's server and session are attached, never
-    started, restarted, re-permissioned or killed; the password comes from Agent J's own environment
-    (OPENCODE_SERVER_PASSWORD / _USERNAME), never config or the phone; text only (slash commands and /model stay on the
-    desktop); the desktop is a legitimate approver (its replies resolve the phone's cards, never count as tampering); what
-    the owner types on the desktop is mirrored to the phone. v2 shape (measured on 2.0.23): a typed prompt is
-    `session.inbox.enqueued {inboxID, item: {type: user, payload: {text}}}`; the reply streams as `session.text.ended`."""
+    As on v1 (shared.SharedOpenCodeAgent) it is attached, never started, restarted, re-permissioned or killed; the password
+    comes from Agent J's own environment (OPENCODE_SERVER_PASSWORD / _USERNAME), never config or the phone; text only;
+    the desktop's replies resolve the phone's cards, and what is typed there is mirrored. Typed prompt (2.0.23):
+    `session.inbox.enqueued {inboxID, item: {type: user, payload: {text}}}`; the reply: `session.text.ended`."""
     owned_server = False
 
     def _own_protocol(self) -> bool:
@@ -182,52 +165,47 @@ class OwnerOpenCodeV2Agent(SharedOpenCodeV2Agent):
         return False
 
     async def _spawn(self) -> bool:
-        from .shared import _ExternalServer
+        from .shared import _ExternalServer, owner_fail
         if self.cfg.get("high_risk_warnings", False):
-            self.proc, self.failed_start = None, True
-            self.local_fail(OWNER_V2_RISK)
-            return False
+            return owner_fail(self, "owner_risk")
+        why = await self._why()
+        if why:
+            return owner_fail(self, why)
         self.proc = _ExternalServer()
         self.phone_texts: list = []                  # texts posted from the phone, until their inbox event names them
         self.phone_inbox: set = set()
         self.desktop_turn = False
         try:
-            st, info = await self.client.request("GET", "/api/info")
-            if st != 200 or not isinstance(info, dict) or not isinstance(info.get("version"), str):
-                raise HTTPError(f"info {st}")
             self.root = self.cfg["dir"]
             self.agent_rules, self.rules = [], []
             self.connected_at_start = await self._connected()
             self.texts_seen, self.identity_sent, self.step_tokens = set(), {}, None
             await self._attach()
             from .main_opencode_hook import prepare
-            await prepare(self)  # install for the next native load; never global location reload
+            # Installed for the next native load; never a global reload, and not waited for: the plugin reports once, when OpenCode
+            # loads it, so a restarted Agent J never hears it again (ADR-579: main_thread says guard_pending until it does).
+            await prepare(self)
             self.connected = asyncio.Event()
             self._bg(self._events(self.proc))
             await asyncio.wait_for(self.connected.wait(), CONNECT_WAIT)
-            if self.risk_channel:
-                await asyncio.wait_for(self.risk.ready.wait(), CONNECT_WAIT)
         except (OSError, ValueError, HTTPError, asyncio.TimeoutError):
-            self.proc = None
-            self.failed_start = True
-            self.fail_notice(pick(getattr(self.host, "lang", "zh"), "不能附着Agent J 主机 OpenCode server/session。", "Cannot attach the desktop OpenCode server/session."))
-            return False
+            return owner_fail(self, "owner_open")
         self.failed_start = False
         self.host.st.log("agent_attach", agent=self.kind, protocol="v2", owner=True)
         return True
 
+    async def _why(self):
+        """Why this server and session cannot be attached now; None = they can."""
+        from .opencode_start import _answers
+        return await _answers(self.client, str(self.cfg.get("shared_session_id") or ""), None, self.cfg["dir"])
+
     async def _attach(self) -> None:
-        """Exactly the session the owner named, in this project — never a new one, never a PATCH."""
-        sid = self.cfg.get("shared_session_id")
-        if not isinstance(sid, str) or not re.fullmatch(r"ses[A-Za-z0-9_-]+", sid):
-            raise HTTPError("exact session id required")
+        """Exactly the session the owner named (_why has checked it) — never a new one, never a PATCH."""
+        sid = self.cfg["shared_session_id"]
         st, s = await self.client.request("GET", f"/api/session/{quote(sid)}")
         s = _data(s)
-        if st != 200 or not isinstance(s, dict) or s.get("id") != sid:
+        if st != 200 or not isinstance(s, dict):
             raise HTTPError("session unavailable")
-        where = (s.get("location") or {}).get("directory") if isinstance(s.get("location"), dict) else None
-        if not isinstance(where, str) or os.path.realpath(where) != os.path.realpath(self.cfg["dir"]):
-            raise HTTPError("wrong working directory")
         self.session_model = s.get("model") if isinstance(s.get("model"), dict) else None
         self.sid = sid
         self.host.st.set_agent_session(self.kind, sid)
@@ -244,7 +222,7 @@ class OwnerOpenCodeV2Agent(SharedOpenCodeV2Agent):
 
     async def command(self, name, arg):
         await self._initial()
-        from .slash import Result
+        from .shared import owner_refusal
         if name in ("compact", "context", "cost", "usage", "status", "help"):
             res = await super().command(name, arg)
             if name == 'compact' and res.kind == 'ok':
@@ -252,7 +230,7 @@ class OwnerOpenCodeV2Agent(SharedOpenCodeV2Agent):
                 with contextlib.suppress(OSError, ValueError, HTTPError, asyncio.TimeoutError):
                     await self.context_meter(include_quota=False)
             return res
-        return Result(pick(getattr(self.host, "lang", "zh"), "没有执行：附加 OpenCode v2 的 API 不能切换桌面会话；用桌面 /new 或 /model，再指定新 session id。", "Not executed: attached OpenCode v2 cannot switch the desktop session; use /new or /model, then select the session ID."), "error")
+        return owner_refusal(self)
 
     async def apply_model(self, model, effort, default=False):
         return "unsupported"
@@ -260,6 +238,8 @@ class OwnerOpenCodeV2Agent(SharedOpenCodeV2Agent):
     async def turn(self, text: str) -> None:
         if not await self._initial():
             return
+        if self._transport_ready() and await self._why():
+            await self._kill(self.proc)              # another port or password, or the session is gone: _spawn says which, nothing is sent
         if not await self._ensure_started():
             return
         self.phone_texts.append(text)

@@ -21,12 +21,12 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest import mock
 
-from agentj import approval_material, privacy, privacy_host
+from agentj import approval_material, privacy, privacy_host, provenance
 from agentj.core import process_evidence
 from agentj.shared_codex import SharedCodexAgent
 
 _TICK = os.sysconf('SC_CLK_TCK')
-# Linux-backed twin (/proc rows rendered as darwin rows); the real-Mac run is test_r0331_owner_lineage.RealDarwin.
+# Linux-backed twin (/proc rows rendered as darwin rows); a real Mac runs process_evidence.darwin_row itself.
 LINUX = sys.platform.startswith('linux') and hasattr(time, 'CLOCK_BOOTTIME')
 _BOOT = time.time() - time.clock_gettime(time.CLOCK_BOOTTIME) if LINUX else 0.0   # fixed once: rows stable across calls
 
@@ -85,11 +85,10 @@ class DarwinOwnedHarness(unittest.IsolatedAsyncioTestCase):
             time.sleep(.01)
         return pid
 
-    def owner_turn(self, agent, *, origin=None):
-        agent.cur_send = NS(created=time.monotonic(), approval_origin=dict(origin or self.origin))
-        with mock.patch.object(approval_material.sys, 'platform', 'darwin'):    # macOS clocks: process_evidence.now() is wall
-            approval_material.turn_start(self.host(agent), agent.cur_send)     # serve.agent_turn_start (R-0052 stamp)
-        time.sleep(2.0 / _TICK + .02)      # kernel start ticks are coarse: the command starts strictly after the turn
+    def owner_turn(self, agent, *, origin=None, source=None):
+        agent.cur_send = NS(created=time.monotonic(), approval_origin=dict(origin or self.origin),
+                            source=source or provenance.phone())
+        self.host(agent)
 
     def codex_shared(self):
         agent = object.__new__(SharedCodexAgent)       # the real class: no `session` dict, a Host-owned app-server
@@ -111,7 +110,7 @@ class DarwinOwnedHarness(unittest.IsolatedAsyncioTestCase):
     async def check(self, host, peer):
         req = {'t': 'privacy_check', 'gate': 'feedback', 'draft': {'problem': 'the owner asked to send this'}}
         endpoint = mock.Mock(return_value=privacy.Verdict('ok', probability=.01))      # the fake Jev endpoint
-        with mock.patch.object(approval_material.sys, 'platform', 'darwin'), \
+        with mock.patch.object(sys, 'platform', 'darwin'), \
              mock.patch.object(privacy, 'layer2', endpoint):
             result = await privacy_host.handle(host, req, peer_pid=peer)
         return result, endpoint
@@ -148,12 +147,13 @@ class DarwinOwnedHarness(unittest.IsolatedAsyncioTestCase):
         peer = self.command()
         await self.assert_refused(self.host(agent), peer)
 
-    async def test_background_command_from_an_earlier_turn_cannot_borrow_the_new_turn(self):
+    async def test_background_command_from_an_earlier_turn_belongs_to_the_agent(self):
+        """vr-cloud-owner-false-reject-1224: which turn a process of the Agent was started in is not asked."""
         agent = self.codex_shared()
         old = self.command()                 # started before this owner turn (a kept app-server's background child)
-        time.sleep(2.0 / _TICK + .02)
         self.owner_turn(agent)
-        await self.assert_refused(self.host(agent), old)
+        result, _ = await self.check(self.host(agent), old)
+        self.assertEqual(result['status'], 'ok', result)
 
     async def test_unrelated_same_uid_process_refused(self):
         agent = self.codex_shared()
@@ -172,28 +172,31 @@ class DarwinOwnedHarness(unittest.IsolatedAsyncioTestCase):
         agent.proc = NS(pid=self.anchor.pid, returncode=0)                   # Host already reaped / saw it exit
         await self.assert_refused(self.host(agent), peer)
 
-    async def test_forged_or_stale_origin_refused(self):
+    async def test_a_record_of_another_conversation_is_never_shown_as_the_source(self):
         agent = self.codex_shared()
         self.owner_turn(agent, origin={**self.origin, 'session': '6'})       # another history epoch
-        await self.assert_refused(self.host(agent), self.command())
-        self.owner_turn(agent, origin={k: v for k, v in self.origin.items() if k not in ('message_id', 'root_message_id')})
-        await self.assert_refused(self.host(agent), self.command())
+        with mock.patch.object(sys, 'platform', 'darwin'):
+            origin = approval_material.verified_caller_origin(self.host(agent), self.command())
+        self.assertEqual((origin['channel'], origin['message_id'], origin['session']), ('host', None, str(self.epoch)))
 
-    async def test_friend_turn_is_source_denied(self):
-        agent = self.codex_shared()
-        self.owner_turn(agent, origin={**self.origin, 'verified': False, 'suspicious': True, 'channel': 'friend_task'})
-        await self.assert_refused(self.host(agent), self.command(), why='source_denied')
+    async def test_outsiders_turns_are_refused(self):
+        for source in (provenance.HostDelegated({'kind': 'friend_task', 'role': 'task'}), provenance.automation('hook'),
+                       provenance.email_guest('guest@example.com'), provenance.normalize(None)):
+            with self.subTest(source=source.get('kind')):
+                agent = self.codex_shared()
+                self.owner_turn(agent, origin={**self.origin, 'verified': False, 'suspicious': True}, source=source)
+                await self.assert_refused(self.host(agent), self.command())
 
     async def test_turn_ended_scope_is_not_live(self):
         agent = self.codex_shared()
         h = self.host(agent)
         self.owner_turn(agent)
         peer = self.command()
-        with mock.patch.object(approval_material.sys, 'platform', 'darwin'):
-            scope = approval_material._direct_scope(h, peer)
+        with mock.patch.object(sys, 'platform', 'darwin'):
+            scope = approval_material.scope(h, peer)
             self.assertIsNotNone(scope)
             agent.cur_send = None                                            # turn end clears cur_send
-            self.assertFalse(approval_material._scope_live(h, scope, peer))
+            self.assertFalse(approval_material.scope_live(h, scope, peer))
             self.assertIsNone(approval_material.verified_caller_origin(h, peer))
 
 

@@ -6,10 +6,10 @@ verified: []
 ---
 # Native shared sessions — 0.13
 
-`shared` is the default. An upgrade from 0.12 that has no session-mode override
-uses shared without replacing device keys or its pairing allowlist. Explicit
-`independent` retains the fenced, separate conversation and its original danger
-list. Never change native permission settings to suppress phone cards.
+`independent` is the default (0.20 and later): Agent J starts its own conversation
+and leaves the owner's terminal alone. `shared` is an advanced choice, only when the
+owner names it; "take over Agent J" / 「接管 Agent J」 is not that. An install whose
+default was shared (0.13–0.19) keeps it as an explicit value. Never change native permission settings to suppress phone cards.
 
 Claude uses the production relay's authenticated local socket transport and its
 foreground/background-aware committed Stop state machine. Registry idle cannot

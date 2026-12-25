@@ -2780,6 +2780,43 @@ def cmd_queue(a) -> None:
     print(f"已从排队中移除 {len(done)} 条 / removed {len(done)}" + (f"；没动 {skipped}（正在执行、还没送出——请在手机上删——或已不在排队）/ left {skipped} (running, not yet sent — remove those on the phone — or no longer queued)" if skipped else ""))
 
 
+def cmd_pending(a) -> None:
+    """vr-cloud-pending-cards-1224: the owner's 「待审批」 list — see it, add a page that has no button, take one down."""
+    st = State()
+    _need_init(st)
+    if a.mode == "done" and not a.ids:
+        sys.exit("撤下哪几条？给出编号（agentj pending list 第一列） / which ones? give ids (first column of agentj pending list)")
+    if a.mode == "mark" and len(a.ids) > 1:
+        sys.exit("一次标一条 / mark one page at a time")
+    req = {"cmd": "pending", "op": a.mode}
+    if a.mode == "mark":
+        req.update(**({"id": a.ids[0]} if a.ids else {}), **({"title": a.title} if a.title else {}))
+    elif a.mode == "done":
+        req["ids"] = a.ids
+    try:
+        res = names.ctl_call(st, req, 15)
+    except names.ServeBusy:
+        res = None
+    if isinstance(res, dict) and res.get("error") == "no_page":
+        sys.exit("找不到这条消息；这一轮没有页面时请给编号 / no such page; give an id when this turn has no page of its own")
+    if not isinstance(res, dict) or not res.get("ok"):
+        sys.exit("Agent J 服务没有响应，没有改动 / the Agent J service did not answer; nothing changed")
+    if a.json:
+        print(json.dumps(res, ensure_ascii=False))
+        return
+    if a.mode == "list":
+        items = res.get("items") or []
+        if not items:
+            print("没有待审批 / nothing is waiting for the owner")
+        for x in items:
+            print(f"{x['id']}\t{time.strftime('%m-%d %H:%M', time.localtime(x['ts'] / 1000))}\t{x['kind']}\t{x['title']}")
+    elif a.mode == "mark":
+        print(f"已列入待审批：#{res['id']} {res.get('title') or ''} / added to the owner's list")
+    else:
+        done, skipped = res.get("done") or [], res.get("skipped") or []
+        print(f"已撤下 {len(done)} 条 / took down {len(done)}" + (f"；不在清单里 {skipped} / not in the list {skipped}" if skipped else ""))
+
+
 def cmd_pause(a) -> None:
     from . import hold
     _need_init(State())
@@ -3518,6 +3555,8 @@ def cmd_service(a) -> None:
                 service_recovery.launch_job(st, service.agentj_argv() + ["service", "restart"], "maintenance")
                 print("✓ 服务将在当前任务结束后重启 / service restart queued until idle")
                 return
+            print("正在等旧程序退出：手头的事做完就重启，最多等 10 分钟。急的话在手机发 /stop / waiting for running work, 10 minutes at most; "
+                  "send /stop on the phone to end it", file=sys.stderr, flush=True)
             r = service.restart(st)
             print(f"✓ 已重启 / restarted: {r['name']}")
             return
@@ -3772,8 +3811,7 @@ def cmd_update(a) -> None:
         if r["status"] == "newer":
             print(f"  （agentj update apply 会运行 / it runs:  {r['command']}）")
         return
-    if r.get("status") == "newer":
-        _upgrade_guard("apply")
+    same_owner = r.get("status") == "newer" and _upgrade_guard("apply") is True
     if r.get("status") == "newer" and not a.yes:
         held = _upgrade_gate(r)
         if held:
@@ -3781,7 +3819,7 @@ def cmd_update(a) -> None:
             raise SystemExit(update._exit_of(held["reason"]))
     st = State()
     if r.get("status") == "newer" and a.version in (None, r.get("latest")):
-        handed = _update_in_session(st, r)
+        handed = _update_in_session(st, r, same_owner)
         if handed:
             print(update.result_block(handed))
             raise SystemExit(handed["exit"])
@@ -3791,13 +3829,17 @@ def cmd_update(a) -> None:
     raise SystemExit(res["exit"])
 
 
-def _upgrade_guard(action: str) -> None:
-    """R-0060: a friend's turn → the owner's card; an Agent whose host cannot confirm the turn → refused (upgrade_friend)."""
+def _upgrade_guard(action: str) -> bool:
+    """R-0060: a friend's turn → the owner's card; an Agent whose host cannot confirm the turn → refused (upgrade_friend).
+    → True for a proven request from the owner's other device."""
     from . import update, upgrade_friend
     held = upgrade_friend.guard(State(), action)
+    if held == {"same_owner": True}:
+        return True
     if held:
         print(update.result_block(held))
         raise SystemExit(held["exit"])
+    return False
 
 
 def _upgrade_failed(st, res: dict) -> None:
@@ -3812,21 +3854,28 @@ def _upgrade_failed(st, res: dict) -> None:
         pass
 
 
-def _update_in_session(st, r: dict) -> dict | None:
-    """ADR-0313-update-in-session: serve runs the /update job (no exit 137). None = the in-process apply."""
+def _update_in_session(st, r: dict, same_owner: bool = False) -> dict | None:
+    """ADR-0313-update-in-session: serve runs the /update job (no exit 137). None = the in-process apply. Inside the fence
+    the host takes over only a request it proved to be the owner's from their other device."""
     from . import ctl_auth, fence, update, upgrade_friend
     from .names import ctl_call
-    if not set(os.environ) & set(ctl_auth.AGENT_ENV) or fence.inside():
+    fenced = fence.inside()
+    if fenced and not same_owner:
         return None
-    try:
-        ans = ctl_call(st, {"cmd": "upgrade_session", "caller": "agent"}, 20)
-    except Exception:  # noqa: BLE001 — refused below, nothing installed
-        ans = None
+    if fenced:
+        ans = update._host(st, "session", 30)
+    elif not set(os.environ) & set(ctl_auth.AGENT_ENV):
+        return None
+    else:
+        try:
+            ans = ctl_call(st, {"cmd": "upgrade_session", "caller": "agent"}, 20)
+        except Exception:  # noqa: BLE001 — refused below, nothing installed
+            ans = None
     why = ans.get("why") if isinstance(ans, dict) and ans.get("ok") is False else None
     base = {"from": update.__version__, "to": r.get("latest"), "service": "unchanged"}
     if isinstance(ans, dict) and ans.get("ok") is True and ans.get("accepted") is True:
         return {**base, "result": "accepted", "reason": "handed_to_host", "exit": 0}
-    if why == "not_hosted":
+    if why == "not_hosted" and not fenced:
         return None
     if why == "market_managed":
         return update.market_result()
@@ -4492,6 +4541,12 @@ def main(argv=None):
     qu.add_argument("--all", action="store_true", help="全部排队消息 / every queued message")
     qu.add_argument("--json", action="store_true")
     qu.set_defaults(fn=cmd_queue)
+    pe = sub.add_parser("pending", help="主人的「待审批」清单：list 列出 · mark [编号] 把一条没有按钮的消息标成等主人定（默认当前这一轮）· done <编号…> 已解决就撤下 / the owner's open confirmations")
+    pe.add_argument("mode", nargs="?", default="list", choices=["list", "mark", "done"], help="list 列出（默认）· mark 标记 · done 撤下 / list (default), mark, done")
+    pe.add_argument("ids", nargs="*", type=int, help="页编号（list 第一列）/ page ids (first column of list)")
+    pe.add_argument("--title", help="mark 用：一句话说明要主人定什么 / with mark: what to decide")
+    pe.add_argument("--json", action="store_true")
+    pe.set_defaults(fn=cmd_pending)
     ps = sub.add_parser("pause", help="⏸ 暂停整只 Agent：这一轮做完，之后自动来的工作排队，你的消息照常（`agentj resume` 恢复）/ pause the whole Agent")
     ps.add_argument("what", nargs="?", default="on", choices=["on", "off", "status"], help="on 暂停（默认）· off 恢复 · status 状态 / pause (default), resume, show")
     ps.set_defaults(fn=cmd_pause)

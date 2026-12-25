@@ -10,7 +10,7 @@ from unittest import mock
 
 import market_fixtures as fx
 import test_plaza_install_card as base
-from agentj import application_ingress, approval_material, market, plaza_perms, provenance
+from agentj import application_ingress, approval_material, market, owner_channels, plaza_perms, provenance
 from agentj.core import process_evidence
 import test_plaza_host_install as host_tests
 
@@ -43,7 +43,8 @@ class TerminalInstall(base.CardFixture):
                     mock.patch.object(application_ingress.ctl_auth, "refusal", return_value=None), \
                     mock.patch.object(application_ingress.ctl_auth, "has_tty", return_value=True):
                 with application_ingress.native(self.host, writer, req, 503, os.getuid()):
-                    self.assertFalse(application_ingress.allowed(self.host), "generic task policy stays in force")
+                    # vr-cloud-owner-false-reject-1224: the owner's own terminal asks for itself, whatever turn is running
+                    self.assertTrue(application_ingress.allowed(self.host))
                     return await plaza_perms.serve_card(self.host, req)
         self.assertEqual(asyncio.run(go()), {"ok": True, "terminal": True})
         self.assertEqual(self.cards(), [])
@@ -84,17 +85,14 @@ class SharedClaudeRequest(base.CardFixture):
         self.addCleanup(seat_gate.stop)
         self.host.agent.session = {"pid": 501, "procStart": "anchor"}
         self.host.agent.turn_gen = 1
-        self.host.agent.bg_known = (501, "anchor")
-        self.host.agent.bg_live = {}
 
     async def framed(self, handler, req, *args, **kw):
         writer = mock.Mock()
         writer.is_closing.return_value = False
         rows = {501: (10, 90.0, "anchor"), 502: (501, 140.0, "shell"),
                 503: (502, 145.0, "cli")}
-        self.host._nonowner_floor = 100.0
         with mock.patch.object(application_ingress, "_process", return_value="cli"), \
-                mock.patch.object(approval_material, "_direct_scope", return_value=None), \
+                mock.patch.object(approval_material, "_unit", return_value=None), \
                 mock.patch.object(process_evidence, "row", side_effect=rows.get), \
                 mock.patch.object(application_ingress.ctl_auth, "refusal", return_value="agent"):
             with application_ingress.native(self.host, writer, req, 503, os.getuid()):
@@ -104,9 +102,7 @@ class SharedClaudeRequest(base.CardFixture):
                 certified=True, **manifest_overrides):
         agent = self.host.agent
         agent.native_source = provenance.terminal()
-        agent.cur_send = SimpleNamespace(source=source, hook_notice=hook_notice) if injected else None
-        if injected:
-            approval_material.turn_start(self.host, agent.cur_send)
+        agent.cur_send = SimpleNamespace(source=source, hook_notice=hook_notice, turn=7) if injected else None
         agent.turn_gen += 1
         data, manifest = self.package(name, **manifest_overrides)
         key = fx.TestKey()
@@ -169,6 +165,9 @@ class SharedClaudeRequest(base.CardFixture):
         self.assertEqual(self.cards(), [])
 
     def test_injected_web_and_wechat_turns_still_need_signed_card(self):
+        # vr-cloud-owner-false-reject-1224: a WeChat turn is the owner's while WeChat is bound as it was when the message came.
+        self.host._channel_received = {7: "binding"}
+        self.enterContext(mock.patch.object(owner_channels, "bound", return_value="binding"))
         for name, source in (("web-flow", provenance.phone()), ("wx-flow", provenance.wechat_owner())):
             with self.subTest(name=name):
                 res, progress = self.request(source, injected=True, name=name)

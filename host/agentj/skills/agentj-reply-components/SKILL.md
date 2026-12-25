@@ -23,6 +23,20 @@ A button is `[name](settings:do/ID)`; the phone shows its registered name and on
 
 写成 `[名称](settings:do/编号)`，手机显示登记名，点一下就在手机上执行。编号见上，已启用的用 `agentj button list` 查，`agentj button show 编号` 打印可粘贴的那一行。别放进引用或代码。正文说清要做什么，不提按钮在哪：旧网页只显示文字。其他通道自动改文字。
 
+### Waiting for the owner / 等主人定
+
+A finished reply with reply: links, a run button, a confirm / choose / form card, or a question you are waiting on joins the owner's 「待审批」 list by itself. It leaves the list when the owner taps, submits, quotes it or picks 「不用办了」. Ordinary reports never join. You keep the rest tidy:
+
+- The owner must decide, but the reply has no button: `agentj pending mark --title "one-sentence question"` in that same turn (`mark ID` for an earlier page).
+- One sentence answered several items, or an item is settled or no longer applies: `agentj pending list`, then `agentj pending done ID ID`. Take down only what is really settled; when unsure, leave it.
+- Never repeat or chase an item because it is on the list, and never stop other work for it.
+
+回复里有 reply: 选项、「执行」按钮、确认卡、选择卡或表单，或者你正在等主人回答提问，都会自动进主人的「待审批」清单。主人点了、提交了、引用回复了，或选了「不用办了」，就自动离开。普通报告不会进。其余由你整理：
+
+- 要主人定、回复里又没有按钮：在同一轮运行 `agentj pending mark --title "一句话问题"`；标以前的消息用 `mark 编号`。
+- 主人一句话答复了好几条，或者某条已经解决、已经失效：先 `agentj pending list`，再 `agentj pending done 编号 编号`。只撤真正解决的，拿不准就留着。
+- 不要因为清单里有就重发或催促，也不要为此停下别的事。
+
 Local files / 本地文件：Mention Agent J’s internal skills by name in plain text. Refer to internal program or state files by filename only, without the path. Use complete Markdown links or image references only for files you intend to share. Absolute paths and ~/ both work. For a deterministic current-page attachment, run `agentj file show PATH --label LABEL --json` as a standalone Bash command in the admitted owner phone turn. It reuses host path/type/secret checks and cannot select a device, group or friend. No live owner turn returns failure (including standalone desktop turns). `queued` is pending: next run the receipt's `next` command, `agentj file status TICKET --json`, on its own. It waits up to 30 s and returns `attached_to_page` or `failure` with a plain `hint`. Follow the size recovery steps below for `too_big`. For other failures, tell the owner the hint. `attached_to_page` with `download:"waiting"` means the phone has not fetched it yet: run its `next` command once more. Only client_downloaded:true means the phone fetched the file; a `not_downloaded` failure means it did not. Never claim the owner saw it otherwise. Do not use owner-only notify/send as a fallback. `PATH` accepts absolute paths and `~/`; it still must stay within the admitted working root. Failure reasons: `broker_unavailable` means the local attachment service cannot be reached; `no_owner_session` means the current owner turn or its context could not be confirmed; `native_admission_missing` means this exact request has not been admitted by the AI tool; `native_admission_expired` means its admission is no longer valid; `native_admission_ambiguous` means more than one valid admission matches. These failures do not attach a file. If the current turn is still active, run the attachment command on its own. If the turn has expired or cannot be verified, ask the owner to send a fresh message in the same session from their paired remote.
 
 提到 Agent J 内置技能时，直接用纯文本写技能名。提到程序内部文件或状态文件时，只写文件名，不写路径。Markdown 链接和图片引用只用于要交付的文件，支持绝对路径和 ~/。需要明确附到当前页时，在获准的主人手机回合单独运行 `agentj file show PATH --label 说明 --json`；沿用主机路径、类型和秘密检查，不能指定设备、群或好友。无有效主人回合（包括独立桌面回合）即失败。queued 只是排队：接着单独运行回执里的 `next` 命令 `agentj file status TICKET --json`，最多等 30 秒，返回 attached_to_page 或带一句人话 hint 的 failure，遇到大小限制先按下文自行处理，其他失败把 hint 告诉主人。attached_to_page 带 `download:"waiting"` 表示手机还没取走：再单独运行一次其中的 `next` 命令。只有 client_downloaded:true 才表示手机已取走文件；why 为 not_downloaded 的 failure 表示手机没取走。其余情况都不能声称主人已看到。不要借主人专用 notify/send 绕过。`PATH` 支持绝对路径和 `~/`，文件仍须位于本轮获准的工作目录内。失败说明：`broker_unavailable` 表示无法连接本机附图服务；`no_owner_session` 表示无法确认当前主人回合或其上下文；`native_admission_missing` 表示 AI 工具尚未准入这条具体请求；`native_admission_expired` 表示准入已失效；`native_admission_ambiguous` 表示匹配到多条有效准入。这些失败都没有附上文件。当前回合有效时，让 Agent 单独运行这条命令；回合已失效或无法确认时，请用已配对的遥控器在同一会话重新发消息。

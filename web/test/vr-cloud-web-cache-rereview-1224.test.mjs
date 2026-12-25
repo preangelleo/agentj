@@ -39,7 +39,8 @@ test('the command itself: --record, a second time, and what a first deploy print
     for (const f of ['pack.mjs', 'release-dirs.mjs', 'releases.json', 'wrangler.toml', 'public']) cpSync(join(WEB, f), join(dir, f), { recursive: true, filter: (p) => !/\.packed/.test(p) });
     const run = (args, env = {}) => { try { return execFileSync('node', ['pack.mjs', ...args], { cwd: dir, encoding: 'utf8', stdio: 'pipe', env: { PATH: process.env.PATH, ...env } }); } catch (e) { return `STOPPED ${e.stderr}`; } };
     const toml = join(dir, 'wrangler.toml'), text = readFileSync(toml, 'utf8').replace(/^WEB_HOST = .*$/m, 'WEB_HOST = "nowhere.invalid"'); writeFileSync(toml, text);   // never the real site
-    assert.match(run(['--record']), /^recorded: /); assert.match(run(['--record']), /^already recorded: /); assert.equal(JSON.parse(readFileSync(join(dir, 'releases.json'), 'utf8')).releases.length, 1);
+    const known = () => JSON.parse(readFileSync(join(dir, 'releases.json'), 'utf8')).releases, before = known();   // the shipped ones are in it since 0.33.4
+    assert.match(run(['--record']), /^recorded: /); assert.match(run(['--record']), /^already recorded: /); assert.equal(known().length, before.length + 1); assert.deepEqual(known().filter((r) => before.some((b) => b.digest === r.digest)), before);
     assert.match(run([], { WRANGLER_COMMAND: 'deploy', AJ_WEB_PREVIOUS: 'none' }), /previous none/);
     assert.match(run([], { WRANGLER_COMMAND: 'deploy' }), /STOPPED[\s\S]*not available/);
   } finally { rmSync(dir, { recursive: true, force: true }); }

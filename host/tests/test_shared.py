@@ -268,7 +268,7 @@ class OpenCodeOrdinaryStartup(unittest.IsolatedAsyncioTestCase):
         with patch.object(shared.OpenCodeAgent,'_spawn',side_effect=AssertionError('must not fall back')):
             self.assertFalse(await a._spawn())
         self.assertTrue(a.is_down())
-        self.assertIn('agentj config unset agent.shared_opencode_port',a.local_fail.call_args.args[0])
+        self.assertIn('agentj config set agent.session_mode independent && agentj service restart',a.local_fail.call_args.args[0])
 
 class SafetyDefaults(unittest.TestCase):
     def test_default_shared_keeps_warning_layer_on(self):

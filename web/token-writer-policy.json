@@ -308,6 +308,19 @@
       ]
     },
     {
+      "path": "js/cardplace.js",
+      "line": 199,
+      "sourceSha256": "f326601ada75537d5562ce857eeddb67f3d2948383b7dcdb50ae1c33f8e55e93",
+      "kind": "finite-layout-vars",
+      "purpose": "vr-cloud-pending-cards-1224 names pend_list and pend_res in NOT_CARDS (they draw no card); the setter and its four finite geometry keys are unchanged.",
+      "tokenNames": [
+        "--host-stage-height",
+        "--host-stage-left",
+        "--host-stage-top",
+        "--host-stage-width"
+      ]
+    },
+    {
       "path": "js/popup-layout.js",
       "line": 41,
       "sourceSha256": "fc69f57d8969cd54fbed8538b3953a606c65b5a20a200a747b5fa9e0f77b8a48",

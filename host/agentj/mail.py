@@ -2526,6 +2526,13 @@ class Mail:
         self.triage.wake.set()
         return cfg
 
+    async def asked_for_key(self, peer) -> dict:
+        """A command asks for the password card: the card says who, and an outsider's keeps to its one place."""
+        from . import approval_material, approval_review
+        origin = await asyncio.to_thread(approval_material.mail_caller_origin, self.host, peer)
+        with approval_review.origin_scope(origin or approval_review.ORIGIN.get()):
+            return await self.secret_card()
+
     async def secret_card(self, *, recover: bool = True, only: str | None = None, settings: bool = False) -> dict:
         """See ARCHITECTURE."""
         cfg = read_config(self.st)

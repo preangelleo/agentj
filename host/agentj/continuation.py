@@ -83,7 +83,7 @@ def accepted(agent, send, *, starting=False):
     if roster is not None and roster.live() and not starting:
         roster.accept(send)
         return
-    if not provenance.owner_intent(getattr(send, 'source', None), send):
+    if not (provenance.owner_intent(getattr(send, 'source', None), send) or provenance.same_owner_send(host, send)):
         other_input(agent)
 
 

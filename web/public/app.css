@@ -220,6 +220,8 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   animation:aj-status-drift 17s linear infinite reverse;opacity:.9}
 @keyframes aj-status-drift{to{transform:translateX(-50%)}}
 .water[data-known="0"]{display:block}
+/* No reading (also right after a compaction): only the permanent floor, without a water surface, so it never reads as 0 %. */
+.water:is([data-known="0"],[data-post="1"]):not([data-compacting="1"]) .wave{display:none}
 @media (prefers-reduced-motion: reduce){ .water .wave{animation:none} }
 /* Compacting (G11 / 2b): the context window is being squeezed, so the water
    itself says so — the surface sinks from where it is (transform only: the
@@ -4597,7 +4599,6 @@ details.fixcmd>summary{min-height:44px;display:flex;align-items:center;cursor:po
 
 /* #330: only choices that contain an explanation stack their title and detail. */
 .words .rbtn:has(>small){flex-direction:column;align-items:flex-start;text-align:left}
-.words .rbtn[data-recovery="refresh_turn"]{min-height:56px}
 /* #575 WeChat close is channel-local, with the exact 447 media-close geometry and paint. */
 #wechat-panel .wc-close:where([data-aj-owner="aj-channel"]){-webkit-appearance:none;appearance:none;flex:none;width:44px;height:44px;border-radius:12px;border:0;background:none;color:var(--c-lotion);display:grid;place-items:center;padding:0;cursor:pointer;font:300 30px/1 var(--font-body);position:absolute;right:12px;top:12px}
 #wechat-panel .wc-close:where([data-aj-owner="aj-channel"]):active{background:rgba(250,249,245,.15)}
@@ -5091,6 +5092,10 @@ body:has(#elev.secret:not([hidden])) #tools{visibility:hidden}
 @media(prefers-reduced-motion:reduce){#ownerQueueBtn .queuePulse{animation:none}}
 /* 0311: 「恢复会话连接」 holds the left disc while the session is stuck; every other occupant steps aside (same disc, size, place). */
 .rmbar:has(#stuck-recover:not([hidden])) :is(#webReportBtn,#main-thread-interrupt,#ownerQueueBtn,#pending541){display:none!important}
+/* vr-cloud-pending-cards-1224: 待审批 takes the disc after a stuck session; what steps aside stays in its sheet. */
+.rmbar:has(#stuck-recover:not([hidden])) #pendCardsBtn{display:none}
+.rmbar:has(#pendCardsBtn:not([hidden])) :is(#webReportBtn,#main-thread-interrupt,#ownerQueueBtn,#pending541){display:none!important}
+.rmbar #pendCardsBtn{position:relative;visibility:visible}   /* it is about the list, not about the card under it */
 .rmbar #stuck-recover{visibility:visible}   /* a host notice hides the card's own actions; this one acts on the session */
 #stuck-recover .gspin{display:none}
 #stuck-recover[data-state=run] .g0{display:none}

@@ -66,7 +66,7 @@ WHY_TEXT = {
 
 CHANNELS = "channels-weixin"
 ISSUE_REASONS = ("browser_unavailable", "page_not_ready", "qr_not_found", "capture_timeout", "capture_blank")
-ISSUE_RESULTS = ("no_qr", "no_browser", "no_device", "busy", "disabled", "stopped", "host_login",
+ISSUE_RESULTS = ("no_qr", "no_browser", "no_device", "offline", "busy", "disabled", "stopped", "host_login",
                  "host_login_unavailable", "already", "gone", "refused", "failed")
 
 
@@ -237,6 +237,16 @@ class LoginCards:
                 except OSError:
                     pass  # Losing the phone does not erase the original command result.
 
+    def _login_phone(self, send):
+        """The one phone that gets the code: the one the running message came from, else the paired one connected last."""
+        asked = getattr(send, "phone_binding", None)
+        if self._binding_live(asked):
+            return asked
+        for s in reversed(list(self.host.sessions.values())):
+            if s.sign_pub and self._binding_live(phone := getattr(s, "login_phone", None)):
+                return phone
+        return None
+
     async def request_from_agent(self, req, peer):
         site = req.get("site")
         if login_cli.spec(site):
@@ -245,27 +255,19 @@ class LoginCards:
         binding = None
         source_live = None
         if type(peer) is int and isinstance(req.get("site"), str) and req["site"] in bs.templates():
-            original = getattr(self.host.agent, "cur_send", None)
-            if req["site"] == CHANNELS:
-                await approval_material.observe_phone_delivery(self.host, peer)
-            proof = await asyncio.to_thread(approval_material.verified_phone_chat, self.host, peer)
-            if proof:
-                agent, origin = proof
-                send = getattr(agent, "cur_send", None)
-                if (self.host.agent is agent and original is send and getattr(send, "turn", None) == origin["message_id"]
-                        and str(self.host.hist.epoch) == origin["session"]):
-                    native_live = None
-                    if req["site"] == CHANNELS and getattr(agent, "kind", None) == "codex":
-                        from . import browser_login_native
-                        native_live = await browser_login_native.claim(agent, req, peer)
-                        if native_live is None:
-                            return await self.request(req, owner=None)
-                    binding = getattr(send, "phone_binding", None)
-                    def source_live():
-                        return (self.host.agent is agent and getattr(agent, "cur_send", None) is send
-                                and str(self.host.hist.epoch) == origin["session"]
-                                and (native_live is None or (native_live() and send.approval_origin == origin))
-                                and approval_material.phone_main_live(agent))
+            held = await asyncio.to_thread(approval_material.scope, self.host, peer)
+            if held and held["kind"] != "unit":
+                agent, send, turn = held["agent"], held["send"], held["typed"]
+                epoch = str(self.host.hist.epoch)
+
+                def source_live():
+                    return (self.host.agent is agent and getattr(agent, "cur_send", None) is send
+                            and (turn is None or approval_material.typed(self.host) == turn)
+                            and str(self.host.hist.epoch) == epoch
+                            and not approval_material.unpaired(self.host, send))
+                binding = self._login_phone(send)
+                if binding is None and req["site"] == CHANNELS:
+                    return {"result": "no_device" if not self.host._approvers() else "offline"}
         res = await self.request(req, owner=binding, source_live=source_live)
         if (res.get("result") in ISSUE_RESULTS and res["result"] not in ("already", "host_login")
                 and self._binding_live(binding) and source_live()):
@@ -810,13 +812,12 @@ class LoginCards:
                 or any(c.get("source") == "cli" or c["site"] == site for c in self.cards.values()))
 
     async def _cli_request(self, site: str, raw, peer) -> dict:
-        from . import automation_grant
+        from . import application_ingress
 
         host, requests = self.host, self.cli_requests
         if host.stopped():
             return {"result": "failed", "reason": "stopped"}
-        _, task = await asyncio.to_thread(automation_grant.owner_facts, host, peer)
-        if not automation_grant.owner_ingress(host, task=task):
+        if not application_ingress.allowed(host):
             return {"result": "failed", "reason": "not_owner_turn"}
         now = time.monotonic()
         if not requests.take_slot(now):

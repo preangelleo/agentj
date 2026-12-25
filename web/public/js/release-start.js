@@ -59,7 +59,9 @@
   if (!can.relList || !can.relList.supports || !can.relList.supports("modulepreload") || !can.relList.contains("modulepreload")) return plain();
   try { sure = localStorage.getItem(CHECKED) === navigator.userAgent; } catch (e) { /* blocked storage */ }
   if (!sure) {   // once per browser version: this file with a wrong integrity must be refused, with the right one it must arrive
-    ask("sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "?wrong", plain, function () { refused = true; asked(); });
+    // Chromium from the version this was tested with (vr-cloud-web-cache-1224-browser.mjs) does refuse: asking would only leave a red line in its console.
+    refused = /\bChrome\/(?:15[2-9]|1[6-9]\d|[2-9]\d\d|\d{4,})\./.test(navigator.userAgent);
+    if (!refused) ask("sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "?wrong", plain, function () { refused = true; asked(); });
     ask(me.integrity, "?right", function () { reached = true; asked(); }, function () { fail("check"); });
   }
   document.addEventListener("DOMContentLoaded", function () {

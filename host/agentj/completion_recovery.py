@@ -44,15 +44,28 @@ def valid_row(row):
         and isinstance(action['input_sha256'], str) and re.fullmatch(r'[a-f0-9]{64}', action['input_sha256']))
 
 
+def _joined(c):
+    return c if isinstance(c, str) else ''.join(b['text'] for b in c if isinstance(b, dict) and isinstance(b.get('text'), str)) if isinstance(c, list) else ''
+
+
+def native_text(item):
+    """The words of a record that can carry Claude's task notification; whose words they are is native_ids' question."""
+    if item.get('type') == 'queue-operation':
+        return _joined(item.get('content'))
+    box, field = ('attachment', 'prompt') if item.get('type') == 'attachment' else ('message', 'content')
+    return _joined(item[box].get(field)) if isinstance(item.get(box), dict) else ''
+
+
 def native_ids(item, enqueued=None):
-    """Task ids of Claude's own finished-task notification: delivered on the main thread (record-level origin only), or a
-    queue removal whose identical enqueue this reader saw (`enqueued`: the caller's set of content digests; None → never)."""
+    """Task ids of Claude's own finished-task notification: delivered on the main thread (record-level origin only: a turn of
+    its own, or attached to the running one), or a queue removal whose identical enqueue this reader saw (`enqueued`: the
+    caller's set of content digests; None → never)."""
     if not isinstance(item, dict) or item.get('isSidechain'):
         return []
     from .transcript_input import proactive_origin
     if item.get('type') == 'queue-operation' and item.get('operation') in ('enqueue', 'remove'):
-        text = item.get('content')
-        if not isinstance(text, str) or not text.lstrip().startswith('<task-notification>') or enqueued is None:
+        text = native_text(item)
+        if not text.lstrip().startswith('<task-notification>') or enqueued is None:
             return []
         h = hashlib.sha256(text.encode('utf-8', 'surrogatepass')).hexdigest()
         if item['operation'] == 'enqueue':
@@ -63,14 +76,18 @@ def native_ids(item, enqueued=None):
         if h not in enqueued:
             return []
         enqueued.discard(h)
+    elif item.get('type') == 'attachment':       # the queue's own entry can be megabytes back; this record says it all
+        a = item.get('attachment')
+        if not isinstance(a, dict) or a.get('type') != 'queued_command' or a.get('commandMode') != 'task-notification' or proactive_origin(a) != 'task':
+            return []
+        text = native_text(item)
     elif item.get('type') == 'user':
-        c = (item.get('message') or {}).get('content') if isinstance(item.get('message'), dict) else None
-        text = c if isinstance(c, str) else ''.join(b.get('text', '') for b in c if isinstance(b, dict)) if isinstance(c, list) else ''
+        text = native_text(item)
         if proactive_origin(item) != 'task':      # M2: Claude Code's record markers, never the words
             return []
     else:
         return []
-    if not isinstance(text, str) or not text.lstrip().startswith('<task-notification>') or re.search(r'<status>\s*(running|pending)\b', text):
+    if not text.lstrip().startswith('<task-notification>') or re.search(r'<status>\s*(running|pending)\b', text):
         return []
     return re.findall(r'<task-id>\s*([^<\s]+)\s*</task-id>', text)
 

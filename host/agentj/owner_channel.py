@@ -47,7 +47,7 @@ def binding(msg, src, dst):
 
 
 def caller(host, frame, kind):
-    from . import approval_material, provenance
+    from . import provenance
     if not frame or not frame._transport_live():
         return False
     if frame.kind == 'terminal':
@@ -56,12 +56,10 @@ def caller(host, frame, kind):
     if frame.kind == 'task_local':
         # A task from another host of the same owner counts as the owner's own message. The proof is the Host's: the
         # exact ForwardSend it minted for this turn, claimed, with that relationship generation still active.
-        # Files only: a message handed over between hosts does not yet say where it came from, so it installs no SSH key.
-        return kind == 'file' and provenance.verified_owner_turn(agent, same_owner_only=True)
-    if not provenance.owner_intent(provenance.turn_source(agent), getattr(agent, 'cur_send', None)):
-        return False
-    return (frame.kind == 'owner_local' or
-            (frame.kind == 'native' and approval_material.secret_request_origin(host, frame.pid) is not None))
+        # An SSH public key too (owner decision 2026-12-24), still only where both devices signed the SSH consent before.
+        return kind in ('file', 'ssh') and provenance.same_owner_turn(agent)
+    return (frame.kind == 'native'
+            and provenance.owner_intent(provenance.turn_source(agent), getattr(agent, 'cur_send', None)))
 
 
 def refused(why):

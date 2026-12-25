@@ -169,8 +169,7 @@ class OfficialReplyReachesIsolatedAgent(unittest.IsolatedAsyncioTestCase):
                                agent_notice=lambda message: None,
                                agent=SimpleNamespace(native_source=provenance.terminal(),
                                                      session={'pid': os.getpid(), 'procStart': proc[2]},
-                                                     # R-0052 r1: its main Stop reported no in-process work
-                                                     bg_live={}, bg_known=(os.getpid(), proc[2])))
+                                                     bg_live={}))
         from agentj.history import History
         from agentj.serve import Host
         # Use the production identity/lineage methods; the actual child socket
@@ -239,11 +238,12 @@ class OfficialReplyReachesIsolatedAgent(unittest.IsolatedAsyncioTestCase):
                 self.assertIn(tid, out)
 
     async def test_unknown_original_peer_context_cannot_review_or_send(self):
-        # 0311 always-send: a child born while a non-owner turn was open (no host-held owner input) is no longer
-        # refused — no source proof and no model review; the message reaches the desk
+        # 0311 always-send: a call from a guest's running turn (no host-held owner input) is no longer refused — no source
+        # proof and no model review; the message reaches the desk
+        from agentj import provenance
         host=self.el.host
         host.desktop_turn=-1  # no Host-held owner input for this actual child
-        host._nonowner_floor,host._nonowner_spans=float('-inf'),[[float('-inf'),None]]   # child born in a guest turn
+        host.agent.native_source=provenance.email_guest('fixture@example.test')
         self.jev_mock.reset_mock()
         before=set(self.worker.threads)
         rc,out,err=await self.agent('claude','feedback','Synthetic guest-turn request','--wait','0')

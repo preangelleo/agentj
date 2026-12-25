@@ -1287,18 +1287,18 @@
     "styles/05-composition-layout.css": "48a0f2d6bb2e599a19ab5904606212932ccaaae29f1dacd67a68e8eb92e790ae",
     "styles/19-hero.css": "0e945eb51f97b7e117d24d9af66b7ad7ceffa79428321770972e46f9a1d8fa3b",
     "styles/20-composition-rhythm.css": "eef8954791dbdfd0a29e02de76a7ff35c08f091f3d45b208496f52c1558eb56d",
-    "public/index.html": "72b45e8f8634b975814b66f052ac8dc447267113f5004f063580e6c5b92a3274",
+    "public/index.html": "04db1eb4cd4e524643b3d98dd71a7a548fa1d5a2df9ff3fca2b4925b29abc56e",
     "public/js/elevate.js": "9fcf7fc69936918ecd0ea3194c9b9062df6b6b518bc6b5a9faa981e66dc5ba2d",
-    "public/js/relay.js": "fd4d1a9705b966cc859183d92a151841d671312702b6adfd7d091d5b0e9a0890",
+    "public/js/relay.js": "24f331d2f2a6ebdc4bd769dc31e3c6c933fd40e2cf59a29a6b7586a994cdd754",
     "public/js/bots.js": "29752fd99e8be638ae0827a93a63bb8e35d9121223a65922cb9eb41edbe9b11a",
     "public/js/controls.js": "49eca00ab74a2d486c8f0f23998d42ffa598a5a65e57e858061cc70790020734",
     "public/js/friends.js": "5891bd45e04442aaabc652ace0114f060ae06c25299468517aa35a7118e59dc0",
     "public/js/version-notice.js": "bce3440c70ec9e6da8ae12db9fca9643b183647873dde5a2f4f3d60866cebc75",
-    "public/js/ui.js": "72bda6419d4adb3dd34a2457d40a47749d45541639f0304a01da50dfca9e9157",
+    "public/js/ui.js": "6136033d74b955d609c65bf3be2e9f8f6e2c14e2262d1a586876777d34969632",
     "public/js/copycode.js": "532771d02b97e947c3f464b597c0ea4f0b67abf225fef246390bc24fa38695c5",
     "public/js/bang.js": "7d6af4c80e22f5d3957a97baddd5a20b0f3d677e56be57313d742c6351d39d6a",
     "public/js/md.js": "853523d7c4c71c6c64b49dcbb4999f3dbec387794e045449d1d4e035fd5e9273",
-    "public/js/cardplace.js": "5b0da3fb7528b42b1040e4164e2ecdbf03fd8f708b31744d6fd7ca3614ede3bd",
-    "public/app.css": "9026cf0158624d3daff0d903bce4c1f25d04fe6cb5586c802418d8f6e1457356"
+    "public/js/cardplace.js": "f326601ada75537d5562ce857eeddb67f3d2948383b7dcdb50ae1c33f8e55e93",
+    "public/app.css": "d7a12cac3c938d190b2a2445ac624fd314c2a0f57f8ff67a8f2f429858276e15"
   }
 }

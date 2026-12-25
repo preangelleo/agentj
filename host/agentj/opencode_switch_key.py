@@ -73,24 +73,17 @@ class Origin:
                 and (not self.native_thread or current == self.native_thread))
 
     def report(self, host, zh, en):
-        """Only the original signed phone turn or verified terminal setup page owns the result."""
+        """The result goes into this chat, under the message that asked, while no newer message has arrived."""
         origins = host.__dict__.get('_approval_origins', {})
         message = self.source.get('message_id')
         if (not self.signing_key or host.st.sign_key(self.device) != self.signing_key
                 or host.stopped() or host.agent is not self.agent or host.hist.epoch != self.epoch
-                or self.source.get('session') != str(self.epoch) or message != self.latest
-                or max(origins, default=None) != message or origins.get(message) != self.source
+                or self.source.get('session') != str(self.epoch) or max(origins, default=0) != self.latest
+                or message is not None and (message != self.latest or origins.get(message) != self.source)
                 or not self.same_thread(host)):
             return
-        src = (host.hist.get(message) or {}).get('src') or {}
-        if src.get('k') == 'phone':
-            if (self.source.get('channel') != 'phone' or src.get('dev') != self.device or self.send is None
-                    or self.send.turn != message or self.send.approval_origin != self.source):
-                return
-        elif (src.get('k') != 'host' or self.source.get('channel') != 'host'
-              or set(host.st.devices()) != {self.device}):
-            return
-        host.hist_add({'k':'agent', 'text':'', 'quote':{'id':message}}, en if host.lang == 'en' else zh, 'done')
+        host.hist_add({'k':'agent', 'text':'', **({'quote':{'id':message}} if message is not None else {})},
+                      en if host.lang == 'en' else zh, 'done')
 
     def live(self, host):
         from . import provider_setup
@@ -105,29 +98,30 @@ class Origin:
                 and provider_setup.scope_stamp(host) == self.route_stamp)
 
 
-async def capture_after_delivery(host, req, pid):
-    if req.get('kind') == 'switch' and not req.get('dry_run') and not switch_harness.check_spec(req)[1]:
-        from . import approval_material
-        await approval_material.observe_phone_delivery(host, pid)
-    return capture(host, req, pid)
+def _device(host, send=None):
+    """The one phone that gets the key card: the one that asked, else a paired one, connected ones first."""
+    asked = getattr(send, 'device', None)
+    if isinstance(asked, str) and host.st.sign_key(asked):
+        return asked
+    signed, online = host._approvers(), host._online_approvers()
+    return next(iter(sorted(signed, key=lambda d: d not in online)), None)
 
 
 def capture(host, req, pid):
     if switch_harness.check_spec(req)[1] or req.get('kind') != 'switch' or req.get('dry_run'):
         return None
     from . import approval_material, approval_review, ctl_auth, provenance, provider_setup
-    proof = approval_material.verified_phone_chat(host, pid)
+    held = approval_material.scope(host, pid)
     agent = host.agent
     send = getattr(agent, 'cur_send', None)
-    if proof and proof[0] is agent:
-        source = proof[1]
-        device = getattr(send, 'device', None)
-    elif (type(pid) is int and ctl_auth.refusal(pid, os.getpid(), host._agent_pids()) is None
-          and ctl_auth.has_tty(pid) and len(host.st.devices()) == 1):
+    if held and held['kind'] != 'unit' and held['agent'] is agent:
+        source = held['origin']
+        device = _device(host, send)
+    elif type(pid) is int and ctl_auth.refusal(pid, os.getpid(), host._agent_pids()) is None and ctl_auth.has_tty(pid):
         label = switch_harness.LABEL.get(req.get('target'), 'Agent')
         row = host.hist_add({'k':'host', 'name':'Agent J', 'text':label + ' switch'}, '', 'done')
         source = approval_review.remember(host, row, provenance.terminal())
-        device = next(iter(host.st.devices()), None)
+        device = _device(host)
     else:
         return None
     key = host.st.sign_key(device) if device else None

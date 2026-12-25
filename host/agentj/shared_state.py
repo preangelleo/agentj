@@ -44,7 +44,7 @@ AGENT_TOOLS = ("Agent", "Task")
 class AgentState:
     def __init__(self, on_change=None, warn=None, scheduler=None, on_turn=None, on_drop=None):
         self._lock = threading.RLock()
-        self._on_drop = on_drop or (lambda aids, unnamed: None)
+        self._on_drop = on_drop or (lambda aids: None)
         self._on_change = on_change or (lambda snap: None)
         self._on_turn = on_turn or (lambda event, reply: None)
         self._warn = warn or (lambda msg: None)
@@ -207,7 +207,7 @@ class AgentState:
                 elif now - self._json_idle_since >= LOST_STOP_IDLE_S:
                     self._warn("lost Stop reconciled: session json idle and no hook traffic for 10s; going idle")
                     self._main_active = False
-                    self._on_drop([a for a, bg in self._agents.items() if not bg], self._subagent_depth)
+                    self._on_drop([a for a, bg in self._agents.items() if not bg])
                     self._agents = {a: bg for a, bg in self._agents.items() if bg}
                     self._subagent_depth = 0
                     self._deferred_stop = None
@@ -289,13 +289,6 @@ class AgentState:
 
     def _foreground_open(self) -> int:
         return sum(1 for v in self._agents.values() if not v) + self._subagent_depth
-
-    def named_foreground(self):
-        """IDs that can settle an empty inventory, only if every tracked child is named and foreground."""
-        with self._lock:
-            if self._subagent_depth or any(self._agents.values()):
-                return None
-            return frozenset(self._agents)
 
     def _close_agent(self, aid) -> bool:
         """Returns True if the closed agent was known to be background."""
@@ -428,7 +421,7 @@ class AgentState:
                        f"Stop; dropping foreground sub-agents {fg} "
                        f"(+{self._subagent_depth} unnamed) as lost and going idle")
             dropped = [a for a, v in self._agents.items() if not v]
-            self._on_drop(dropped, self._subagent_depth)
+            self._on_drop(dropped)
             for a in dropped:
                 del self._agents[a]
             self._subagent_depth = 0

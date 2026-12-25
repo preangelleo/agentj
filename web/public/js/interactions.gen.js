@@ -24,6 +24,7 @@ export const ROWS = [
   ["card.quote_selection",[],1],
   ["card.web_report",[["W","press"]],1],
   ["card.hot_pick",[],1],
+  ["card.pending",[],1],
   ["card.remote_reader",[["Enter","double"]],0],
   ["file.preview",[["v","press"]],1],
   ["file.download",[["Alt+Shift+D","press"],["d","press"]],1],

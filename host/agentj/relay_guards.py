@@ -85,18 +85,12 @@ class RelayGuards:
                     del d[terminal]
                 d[key] = {'friend': fid, 'mid': m['mid'], 'thread': m['thread'], 'relay': m['relay'],
                           'created': self.svc.clock(), 'state': 'pending', 'direction': direction}
-                from . import upgrade_friend
-                if (upgrade_friend.requested_version(m.get('text')) and self.svc.same_owner.active(fid)
-                        and not m.get('irt') and not m.get('end')):
-                    d[key]['target_upgrade'] = True
         return True
 
     def receipt(self, fid, mid, state):
         row = self.row(fid, mid) or {}
         reason = row.get('reason')
         self.svc._send(fid, {'t': 'relay_state', 'mid': mid, 'state': state,
-                             **({'upgrade_pending': True} if state == 'claimed' and row.get('target_upgrade')
-                                and row.get('upgrade_claimed') is None else {}),
                              **({'target_upgrade': True} if state == 'claimed' and row.get('upgrade_claimed') is not None else {}),
                              **({'why': reason} if isinstance(reason, str) and reason in ADMISSION else {})})
         # Stop the transport retry too. The richer state is an app receipt.
@@ -309,7 +303,7 @@ class RelayGuards:
         if state == 'claimed' and (bound or obj.get('upgrade_pending') is True) and self.svc.same_owner.active(fid):
             with self.store._edit('relay-requests.json', {}) as rows:
                 lease = rows[self.key(fid, mid, 'out')]
-                lease['target_upgrade'] = True  # hold the original claim while the addressed receiver binds the offer
+                lease['target_upgrade'] = True  # hold the original claim while that device upgrades (upgrade_pending: hosts ≤ 0.33)
                 if bound:
                     lease.setdefault('upgrade_claimed', self.svc.clock())
         why = obj.get('why')

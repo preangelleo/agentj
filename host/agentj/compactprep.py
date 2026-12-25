@@ -338,7 +338,7 @@ async def proactive(agent) -> bool:
         return False
     key = session_key(agent)
     ctx = _ctx(agent)
-    if key is None or not ctx or ctx[0] / ctx[1] < AUTO_PREP_AT:
+    if key is None or not ctx or not _reached(agent, AUTO_PREP_AT):
         return False
     st = agent.host.st
     d, r = record(st, key)
@@ -383,7 +383,7 @@ def resume(agent) -> bool:
         if not r.get("note") or not probe(agent.cfg["dir"], FILE):
             return False                           # nothing written before the compaction: nothing to read
         import secrets
-        from . import privacy, provenance
+        from . import owner_lineage, privacy, provenance
         from .compose import Send
         text = NOTE[lang(agent)].format(path=r["note"])
         r["note"] = None
@@ -392,6 +392,7 @@ def resume(agent) -> bool:
         s = Send("compact", secrets.token_urlsafe(16), page["id"], text=text, by="compact_resume")
         s.source = provenance.system()
         s.compact_resume = True
+        owner_lineage.stamp(s, owner_lineage.last(host))      # the request this conversation was working on
         first = getattr(agent, "submit_first", None)
         (first if callable(first) else submit)(s)     # 0385: ahead of the owner's message sent during the compaction
     except Exception as e:  # noqa: BLE001 — the compaction itself already succeeded; the note stays for the next message
@@ -419,12 +420,22 @@ def cleared(agent, key: str | None) -> None:
 
 # ------------------------------------------------------------------ the next user message
 def _ctx(agent):
+    """(used, limit) of the current reading; a reading with only a percentage is (percentage, 100)."""
     from . import context_snapshot
     if getattr(agent.host, 'agent', None) is not agent:
         return None
     c = context_snapshot.current(agent.host)
-    return (c['used'], c['max']) if isinstance(c, dict) and isinstance(c.get('used'), (int, float)) \
-        and isinstance(c.get('max'), (int, float)) and c['max'] > 0 else None
+    if c is None:
+        return None
+    limit = c.get('window', c.get('max'))
+    return (c['used'], limit) if c.get('used') is not None and limit else (c['pct'], 100)
+
+
+def _reached(agent, share) -> bool:
+    """The number the phone's water shows (context_snapshot.percent) is at or above `share`."""
+    from . import context_snapshot
+    p = context_snapshot.percent(context_snapshot.current(agent.host))
+    return p is not None and p >= 100 * share
 
 
 def due_note(agent) -> str | None:
@@ -478,7 +489,7 @@ def decorate(agent, send) -> str:
         r["note"] = None
         changed = True
     ctx = _ctx(agent)
-    if ctx and ctx[0] / ctx[1] >= REMIND_AT and r.get("rem_n") != r["n"] and ctx[0] != r.get("ctx_at"):
+    if ctx and _reached(agent, REMIND_AT) and r.get("rem_n") != r["n"] and ctx[0] != r.get("ctx_at"):
         tail = "\n\n" + REMIND[L]
         r["rem_n"] = r["n"]
         changed = True

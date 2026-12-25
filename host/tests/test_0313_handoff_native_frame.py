@@ -2,8 +2,8 @@
 
 ADR-0313-open-wechat-provenance left a GAP (Jarvis 12-07, OPEN): inside a live application-ingress frame,
 `AgentJSameOwnerAction`, `agentj mail send` and `agentj google gmail send` are answered without a card for any turn,
-the handed WeChat / held-channel turn included. owner_local and task_local are closed to that turn; the remaining
-`native` kind rests on `approval_material._direct_scope`. This module drives the REAL chain, no hand-built frame:
+the handed WeChat / held-channel turn included. That frame rests on `approval_material.scope`. This module drives the
+REAL chain, no hand-built frame:
 
   held record → owner's signed transfer card on the paired phone (real Noise wire, real signature check) or the owner's
   own claim → `WeChat.claim` / `ExternalChannels.claim` → `wechat.HandoffSend` → the harness's real queue loop
@@ -11,13 +11,12 @@ the handed WeChat / held-channel turn included. owner_local and task_local are c
   shell hop) connects to the real Agent socket (`Elevator.on_client`, kernel SO_PEERCRED) and asks `mail_send` /
   `google_api gmail_send`; heartbeat goes through the same frame to `AgentJSameOwnerAction`.
 
-What it pins: the frame kind is None (`application_ingress.actor`), `_direct_scope` is None, the host asks are refused
+What it pins: the frame kind is None (`application_ingress.actor`), the scope is None, the host asks are refused
 `application_ingress_unverified`, nothing is sent and no card frame reaches the phone. The positive control runs the
 same rig for an owner phone turn and gets the `native` frame (so the rig itself can reach it). Why it cannot be
-reached (see REPORT-relay-native-frame-0313.md): the HandoffSend carries no host `approval_origin` (`_root` None →
-no scope), its turn opens a non-owner span before the turn stamp (every process born in it is guest-born →
-`unknown_agent`), a delegated turn records no busy-unit launch reference, and the terminal kind refuses Agent
-descendants. Linux /proc branch (developer Linux hosts); synthetic state, HOME, device and addresses only.
+reached: the turn running now is a delegated one (`application_ingress._owner_turn`), a delegated turn records no
+busy-unit launch reference, and the terminal kind refuses Agent descendants. Linux /proc branch (developer Linux
+hosts); synthetic state, HOME, device and addresses only.
 """
 import _hermetic  # noqa: F401,I001
 import asyncio
@@ -160,15 +159,10 @@ class HandoffNativeFrame(unittest.IsolatedAsyncioTestCase):
         await p501.Channel.asyncTearDown(self)
 
     def frame(self, peer):
-        """What the host holds for this caller inside the live request: frame kind, the strict scope and its reason."""
-        probe = []
-        token = approval_material._SECRET_PROBE.set(probe)
-        try:
-            scope = approval_material._direct_scope(self.h, peer)
-        finally:
-            approval_material._SECRET_PROBE.reset(token)
+        """What the host holds for this caller inside the live request: the frame kind and the scope."""
+        scope = approval_material.scope(self.h, peer)
         return {'actor': application_ingress.actor(self.h), 'scope': scope and scope.get('kind'),
-                'why': probe[0] if probe else None, 'peer_is_anchor_descendant': peer != self.anchor.pid}
+                'peer_is_anchor_descendant': peer != self.anchor.pid}
 
     # ---- harnesses ------------------------------------------------------------------------------------------------
     def codex(self):
@@ -212,9 +206,7 @@ class HandoffNativeFrame(unittest.IsolatedAsyncioTestCase):
                 mock.patch('agentj.google_api.run', side_effect=lambda *a, **k: self.gmail.append(1) or {'ok': True}):
             mail = await asyncio.to_thread(self.anchor.call, self.sock, MAIL)
             gmail = await asyncio.to_thread(self.anchor.call, self.sock, GMAIL)
-        self.turns.set_result({'send': send, 'mail': mail, 'gmail': gmail, 'dispatch_turn': self.h._dispatch_turn(),
-                               'stamp': self.h.__dict__.get('_turn_started', (None,))[0] is send,
-                               'span_open': bool(spans := self.h.__dict__.get('_nonowner_spans')) and spans[-1][1] is None})
+        self.turns.set_result({'send': send, 'mail': mail, 'gmail': gmail, 'dispatch_turn': self.h._dispatch_turn()})
 
     def assert_refused(self, got, how):
         send = got['send']
@@ -222,7 +214,6 @@ class HandoffNativeFrame(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(provenance.normalize(send.source), {'kind': 'wechat_task', 'role': 'task'}, how)
         self.assertTrue(provenance.delegated_turn(SimpleNamespace(cur_send=send)), how)
         self.assertFalse(provenance.owner_intent(send.source, send), how)
-        self.assertTrue(got['stamp'], how + ': the real queue loop stamped this turn')
         # behaviour first: no application frame, the host asks refused, nothing sent, no card
         self.assertEqual(len(self.seen), 1, how)
         frame = self.seen[0]
@@ -237,10 +228,7 @@ class HandoffNativeFrame(unittest.IsolatedAsyncioTestCase):
         self.assertFalse([o for _, o in self.sent if isinstance(o, dict) and o.get('t') == 'ask'
                           and o.get('id') != getattr(self, 'card_id', None)], how + ': no card besides the transfer card')
         self.assertEqual(self.h.asks, {}, how)
-        # the two independent barriers (mutation runs in REPORT-relay-native-frame-0313: either alone keeps the refusal,
-        # both removed → `native` frame and both sends allowed without a card)
         self.assertIsNone(getattr(send, 'approval_origin', None), how + ': a handoff carries no host approval origin')
-        self.assertTrue(got['span_open'], how + ': the handed turn opened a non-owner span')
         # the `unit` scope: a delegated turn's `agentj busy run` records no launch reference (Host._peer_launch_note)
         self.assertFalse(got['dispatch_turn'], how + ': no busy-unit launch reference from this turn')
 
@@ -334,7 +322,6 @@ class HandoffNativeFrame(unittest.IsolatedAsyncioTestCase):
         from agentj import mail as mail_mod                 # the configured mailbox is unchanged after the allow
         with mock.patch.object(mail_mod, 'read_config', return_value=dict(MAIL_CFG)):
             got = await self.run_queue(agent, submit)
-        self.assertFalse(got['span_open'])
         frame = self.seen[0]
         self.assertEqual((frame['actor'], frame['scope']), ('native', 'agent'), frame)
         self.assertEqual(got['mail'].get('ok'), True, got['mail'])

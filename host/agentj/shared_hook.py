@@ -287,7 +287,7 @@ def _ppid(pid):
         from .fence import sysexe
         out = subprocess.run([sysexe('ps'), '-o', 'ppid=', '-p', str(pid)], capture_output=True, text=True, timeout=2).stdout
         return int(out.strip())
-    except (OSError, ValueError, subprocess.SubprocessError):
+    except (OSError, ValueError, ImportError, subprocess.SubprocessError):  # run as a script; the macOS fence hides the parent
         return None
 
 

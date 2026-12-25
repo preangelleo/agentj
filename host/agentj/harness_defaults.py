@@ -148,7 +148,7 @@ async def handle(host, req: dict, peer=None) -> dict:
             # review r2 F4: application_ingress.run rechecks the frame in the worker (row.worker_live); here only the
             # pure turn contract, never owner() (it needs the running loop)
             agent = host.agent
-            if not terminal and (getattr(getattr(agent, "cur_send", None), "hook_notice", None) or
+            if not terminal and not provenance.same_owner_turn(agent) and (getattr(getattr(agent, "cur_send", None), "hook_notice", None) or
                                  provenance.owner_turn_contract(agent) not in ("direct_owner_turn", "verified_owner_channel")):
                 raise application_ingress.Expired("owner_changed")
             return set_default(harness, model, effort)

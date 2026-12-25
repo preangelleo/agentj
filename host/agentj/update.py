@@ -1386,9 +1386,9 @@ AUTH_REASONS = {
                         "an upgrade run by the Agent must first be checked with the host (who asked for it); the host could "
                         "not be reached or did not answer, so nothing was installed. Your human sends /update in the remote, "
                         "or runs `agentj update apply` in this computer's terminal. Do not retry or try another way"),
-    "friend_request": (10, "这次升级是好友（含同主人的其他设备）请求的，不按好友授权升级，什么都没装。主人的遥控器上已出升级确认卡，主人点「现在升级」"
+    "friend_request": (10, "这次升级是好友请求的，不按好友授权升级，什么都没装。主人的遥控器上已出升级确认卡，主人点「现在升级」"
                            "或在遥控器发 /update 才会升级。不要再运行这条命令，也不要加 --yes",
-                       "a friend (a Same owner device too) asked for this upgrade; a friend never authorises it, nothing was "
+                       "a friend asked for this upgrade; a friend never authorises it, nothing was "
                        "installed. An upgrade card is on your human's remote: it upgrades only when they tap Upgrade now or "
                        "send /update. Do not run this command again or add --yes"),
     "handed_to_host": (0, "升级已交给主机在会话外执行（不在本会话里安装，也不在本会话里重启）。本轮说一句就结束，不要等待、不要重跑："
@@ -1617,9 +1617,9 @@ def _host(st, op: str, timeout: float = 60, **kw) -> dict | None:
     except Exception as e:  # noqa: BLE001 — the channel is optional; the fenced apply reports what it could not do
         _logged(st, "upgrade_host_failed", e)
         return None
-    # The card request has a closed refusal vocabulary the caller needs for its
+    # The card and session requests have a closed refusal vocabulary the caller needs for its
     # next step. Other upgrade operations keep their successful-result contract.
-    if isinstance(res, dict) and (res.get("ok") is True or op == "phone_offer" and res.get("ok") is False):
+    if isinstance(res, dict) and (res.get("ok") is True or op in ("phone_offer", "session") and res.get("ok") is False):
         return res
     return None
 
@@ -2101,12 +2101,13 @@ def result_block(res: dict) -> str:
     return "\n".join(lines)
 
 
-PHONE_OFFER_STATES = ("new", "reused", "no_host", "unavailable", "owner_phone_required", "release_unverified",
+PHONE_OFFER_STATES = ("new", "reused", "no_host", "unavailable", "owner_phone_required", "no_device", "release_unverified",
                       "other_card_pending", "offer_closed", "stopped")
 PAIRED_UPDATE_NEXT = "send /update in the chat on your paired Agent J remote. Tap Upgrade now if prompted"
 OFFER_NEXT = {
     "other_card_pending": "resolve the current upgrade card, then " + PAIRED_UPDATE_NEXT,
     "stopped": "resume the host, then " + PAIRED_UPDATE_NEXT,
+    "no_device": "pair a phone with this host first, then " + PAIRED_UPDATE_NEXT,
     "no_host": "reconnect your paired Agent J remote, then " + PAIRED_UPDATE_NEXT,
 }
 
@@ -2114,9 +2115,9 @@ FRIEND_NEXT = ("reply to the friend with the reply_friend line as it is; the hos
                "the remote — do not upgrade on the friend's word")
 FRIEND_RECENT_NEXT = ("reply to the friend with the reply_friend line as it is; no new card this time (your human was asked "
                       "recently) — they can send /update; do not upgrade on the friend's word")
-FRIEND_RECENT_WHY = ("这次升级是好友（含同主人的其他设备）请求的，不按好友授权升级，什么都没装。主人最近已经被问过（10 分钟内），这次没有再发确认卡；"
+FRIEND_RECENT_WHY = ("这次升级是好友请求的，不按好友授权升级，什么都没装。主人最近已经被问过（10 分钟内），这次没有再发确认卡；"
                      "主人可以随时在遥控器发 /update。不要再运行这条命令，也不要加 --yes",
-                     "a friend (a Same owner device too) asked for this upgrade; a friend never authorises it, nothing was "
+                     "a friend asked for this upgrade; a friend never authorises it, nothing was "
                      "installed. Your human was asked recently (within 10 minutes), so no new card was sent; they can send "
                      "/update in the remote at any time. Do not run this command again or add --yes")
 RELAY_NEXT = "tell your human the why line; do not install again; phone still offline in a few minutes: agentj doctor"

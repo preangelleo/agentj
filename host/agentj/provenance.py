@@ -256,7 +256,9 @@ def verified_owner_turn(agent, *, same_owner_only=False) -> bool:
     host, send = getattr(agent, "host", None), getattr(agent, "cur_send", None)
     if (send is None or getattr(host, "_turn_send", None) is not send or getattr(host, "agent", None) is not agent
             or getattr(send, "hook_notice", None) or getattr(send, "state", None) in ("failed", "cancelled")
-            or _REQUEST.get() is not _UNSET or _shared_child(agent) is not _UNSET or _paired_source() is not _UNSET):
+            or _paired_source() is not _UNSET
+            or any(v is not _UNSET and not (same_owner_only and _own_request(v, send))
+                   for v in (_REQUEST.get(), _shared_child(agent)))):
         return False
     source = turn_source(agent)
     if not same_owner_only and source["kind"] in OWNER_KINDS and owner_channel(source) is not None:
@@ -273,10 +275,45 @@ def verified_owner_turn(agent, *, same_owner_only=False) -> bool:
         return False
 
 
+def _own_request(source, send) -> bool:
+    """A sub-agent or a native call of this very Same owner turn: the host-minted source, and either the host's record of
+    the message it was started under or the broker's live hold on this turn's call. The source alone names no message, so
+    work left by another request never counts."""
+    from . import owner_call
+    from .approval_review import ORIGIN
+    origin, own = ORIGIN.get(), getattr(send, "approval_origin", None)
+    if type(source) is not HostDelegated or source != normalize(getattr(send, "source", None)):
+        return False
+    return owner_call.bound() or (isinstance(origin, dict) and isinstance(own, dict) and isinstance(own.get("task_record"), str)
+                                  and origin.get("task_record") == own["task_record"] and origin.get("verified") is True)
+
+
+def same_owner_turn(agent) -> bool:
+    """The running turn is a request from the owner's other device, proven by this host (signed link, still active)."""
+    return verified_owner_turn(agent, same_owner_only=True)
+
+
+def same_owner_send(host, send) -> bool:
+    """A queued or finished message from the owner's other device: minted by this host, the same link still active.
+    For what is decided outside its running turn (queue order, a check repeated later); a turn uses same_owner_turn."""
+    from .same_owner import live_forward
+    return not getattr(send, "hook_notice", None) and live_forward(host, send)
+
+
+def owner_request(agent) -> bool:
+    """owner_intent of the running turn, the owner's other device included."""
+    return owner_intent(turn_source(agent), getattr(agent, "cur_send", None)) or same_owner_turn(agent)
+
+
+def owner_present(agent) -> bool:
+    """The owner at this computer or paired remote, or the owner on their other paired device."""
+    return not untrusted_turn(agent) or same_owner_turn(agent)
+
+
 def owner_speaking(agent) -> bool:
-    """ADR-0303: mirror the Host.ask channel rule."""
-    return not untrusted_turn(agent) or (owner_channel_turn(agent) is not None
-                                         and owner_intent(turn_source(agent), getattr(agent, "cur_send", None)))
+    """ADR-0303: mirror the Host.ask channel rule. A verified Same owner request is the owner's own words."""
+    return owner_present(agent) or (owner_channel_turn(agent) is not None
+                                    and owner_intent(turn_source(agent), getattr(agent, "cur_send", None)))
 
 
 OUTSIDER_NEXT = ("这一轮不是主人本人发的消息（群聊、转发、访客邮件、好友 / 委托任务、自动化数据或系统提示），所以没有执行、也没有发卡片；"

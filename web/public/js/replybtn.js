@@ -60,28 +60,33 @@ export function onScreen(b) {
 const NOT_AGENT = ['sys', 'task', 'cmd', 'friend_report'];           // host-written pages: not the Agent's own words
 const SKIP = 'blockquote,pre,code,a,button,.mslot,.math,.mermaid-src,details';
 const picked = new Map();                           // page id → the words this phone sent (until the next page shows it)
+const lost = new Map();                             // the same key → the page of the answer that never arrived
 const ctxOf = new WeakMap();                        // root → the latest ctx (a click reads it)
 
 /** The words that answered `p` (null: not answered yet), from the page list: the owner's first page after it when its
     words are one of `says` and it quotes nothing else, or any later owner page quoting `p` with one of `says`. */
-function answerOf(p, pages, says) {
+function answerOf(p, pages, says, never) {
   const i = pages.indexOf(p);
   if (i < 0) return null;
   let first = true;
   for (const q of pages.slice(i + 1)) {
     const s = q && q.source;
     if (!ownerPage(q)) continue;      // only a page the owner wrote answers the reply before it
+    if (never && (q.end === 'failed' || q.end === 'stopped')) { never.push(q.id); first = false; continue; }
     const text = ownerWords(q), qid = s.quote ? s.quote.id : null;
     if (says.includes(text) && (qid === p.id || (first && qid === null))) return text;
     first = false;
   }
   return null;
 }
-/** This page's group state: {on, said} — on = the buttons can be tapped; said = the words chosen (shown 「已回复：…」). */
-export function stateOf(p, pages, says, group = 0) {
+/** This page's group state: {on, said} — on = the buttons can be tapped; said = the words chosen (shown 「已回复：…」).
+    waits (§10.2c): the computer lists this page as unanswered, so an answer whose own page failed or was taken back is none. */
+export function stateOf(p, pages, says, group = 0, waits = false) {
   if (!p || !Number.isInteger(p.id)) return { on: false, said: null };
-  const mine = picked.get(p.id + ':' + group);
-  const ans = answerOf(p, pages || [], mine && !says.includes(mine) ? [...says, mine] : says);
+  const key = p.id + ':' + group, never = waits ? [] : null;
+  const ans = answerOf(p, pages || [], picked.has(key) && !says.includes(picked.get(key)) ? [...says, picked.get(key)] : says, never);
+  if (never?.length && lost.get(key) !== never.at(-1)) { lost.set(key, never.at(-1)); picked.delete(key); }     // once per lost answer: the next tap counts
+  const mine = picked.get(key);
   if (ans !== null) return { on: false, said: ans };
   if (mine) return { on: false, said: mine };
   return { on: p.end !== 'open', said: null };
@@ -137,16 +142,20 @@ function upgrade(root, ownerRoot = root, cut = false) {
 async function tap(root, b) {
   const c = ctxOf.get(root);
   if (!c || b.disabled || b.getAttribute('aria-disabled') === 'true') return;
-  const st = stateOf(c.page, c.pages(), says(root, b.dataset.group), b.dataset.group);
+  const st = stateOf(c.page, c.pages(), says(root, b.dataset.group), b.dataset.group, c.waits?.(c.page.id));
   if (!st.on) return;
   if (!onScreen(b)) { b.scrollIntoView({ block: 'center', inline: 'nearest' }); return; }   // see it whole first
   const p = c.page, say = b.dataset.say;
   const key = p.id + ':' + b.dataset.group;
   picked.set(key, say); paintGroup(root, c);
   let ok = false;
-  // A connection check always starts a plain turn, without quoting even an older notice.
-  try { ok = await c.say(say, !p.refreshTurn && older(p, c.pages()) ? p : null); } catch (_) { ok = false; }
+  try { ok = await c.say(say, older(p, c.pages()) ? p : null, { id: p.id, g: b.dataset.group }); } catch (_) { ok = false; }
   if (!ok && picked.get(key) === say) { picked.delete(key); paintGroup(root, c); }
+}
+/** The answer this phone sent for a group was refused: the page no longer says it was given. */
+export function unsaid(id, group, roots) {
+  picked.delete(id + ':' + group);
+  for (const root of roots) { const c = ctxOf.get(root); if (c?.page.id === id) paintGroup(root, c); }
 }
 const says = (root, group) => [...root.querySelectorAll('button.rbtn')].filter(b => typeof b.dataset.say === 'string').filter(b => b.dataset.group === group).map(b => b.dataset.say);
 function paintGroup(root, c) {
@@ -154,7 +163,7 @@ function paintGroup(root, c) {
   if (!bs.length) return;
   for (const group of new Set(bs.map(b => b.dataset.group))) {
   const buttons = bs.filter(b => b.dataset.group === group);
-  const st = stateOf(c.page, c.pages(), buttons.map((b) => b.dataset.say), group);
+  const st = stateOf(c.page, c.pages(), buttons.map((b) => b.dataset.say), group, c.waits?.(c.page.id));
   for (const b of buttons) {
     b.setAttribute('aria-disabled', st.on ? 'false' : 'true');
     b.classList.toggle('rb-off', !st.on);
@@ -209,14 +218,12 @@ export function paint(root, page, ctx) {
   if (root.firstChild !== root._rb) {                 // other decorators still run once per rebuild
     root._rb = root.firstChild;
     if (page.source?.k === 'sys' && page.end !== 'open') {
-      if (page.refreshTurn || ['wsl', 'loop'].includes(page.source.guide)) {
+      if (['wsl', 'loop'].includes(page.source.guide)) {
         const block = document.createElement('p'), span = document.createElement('span');
         span.className = 'rlink';
-        span.dataset.say = page.refreshTurn ? t('p0322.checkChat') : t('p570c.' + page.source.guide + 'Guide');
-        span.textContent = page.refreshTurn ? t('p0311.stuck.recover') : span.dataset.say;
+        span.dataset.say = span.textContent = t('p570c.' + page.source.guide + 'Guide');
         block.append(span); root.append(block);
-        const [button] = upgrade(block, root);
-        if (page.refreshTurn && button) button.dataset.recovery = 'refresh_turn';
+        upgrade(block, root);
       }
     }
     if (ctx.find) tags(root, ctx.find);

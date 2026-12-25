@@ -43,6 +43,7 @@ const staticPages = {
   '#hotMenu': 'anchored command menu',
   '#keys': 'full-screen keyboard shortcuts page',
   '#menu': 'anchored command menu',
+  '#pendMenu': 'anchored command menu',
   '#rd': 'full-screen reply reader',
   '#settings': 'full-screen Settings page',
   '#silent': 'full-screen background activity page',

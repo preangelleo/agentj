@@ -39,7 +39,6 @@ class SecretValidation(unittest.IsolatedAsyncioTestCase):
             send.hook_notice = 'calendar'
         self.host.cur_turn = n
         self.host.agent.cur_send = send
-        approval_material.turn_start(self.host, send)
 
     def req(self, **extra):
         return {'t':'secret', 'name':'TEST_ONLY', 'dest':'file:' + str(self.d / 'value'),
@@ -134,7 +133,7 @@ class SecretValidation(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(path.exists())
 
     async def test_concurrent_file_operations_see_committed_target(self):
-        cards = [await self.wire_card(purpose=purpose) for purpose in ('first', 'second')]
+        cards = [await self.wire_card(name=name, purpose=purpose) for name, purpose in (('ONE', 'first'), ('TWO', 'second'))]
         pending = [self.el.cards[m['id']]['fut'] for m in cards]
         await asyncio.gather(*(self.host._app(self.s, answer(self.ph, m, True, m['purpose'])) for m in cards))
         results = await asyncio.gather(*pending)

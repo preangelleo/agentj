@@ -31,7 +31,7 @@ class LegacyCutover(unittest.TestCase):
                 patch.object(resource_policy.subprocess, 'run', return_value=CompletedProcess([], 1)) as manager:
             resource_policy._work_scope()
             resource_policy._work_scope(detached=True)
-        legacy, detached = (call.args[0] for call in manager.call_args_list)
+        legacy, detached = (call.args[0] for call in manager.call_args_list if 'StartTransientUnit' in call.args[0])
         self.assertIn('BindsTo', legacy)
         self.assertIn(self.unit, legacy)
         self.assertNotIn('BindsTo', detached)

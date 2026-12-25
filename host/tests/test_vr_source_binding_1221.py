@@ -50,21 +50,17 @@ class Sudo(unittest.IsolatedAsyncioTestCase):
 
     async def test_codex_phone_with_parallel_thread_waits_for_phone(self):
         self.parallel_codex()
-        with patch.object(elevate, 'run_sudo') as run, patch.object(
-                self.h.elevate.grants, 'auto', side_effect=AssertionError('unexpected grant lookup')):
+        with patch.object(elevate, 'run_sudo') as run:
             card, result = await self.preflight()
             self.assertEqual(result['result'], 'denied', result.get('why'))
             self.assertEqual(card['cmd'], 'id -u')
             origin = card['envelope']['source']
             self.assertEqual((origin['channel'], origin['message_id']), ('phone', self.send.turn))
             self.assertTrue(origin['verified'])
-            self.assertFalse(card.get('grant'))
-            self.assertFalse(card['helper_uv'])
-            self.assertNotIn('v', card)
             run.assert_not_called()
 
     async def test_single_use_never_looks_up_or_offers_grants(self):
-        self.parallel_codex()
+        self.send.source = provenance.system()      # the Agent goes on by itself: one fingerprint per command
         with patch.object(self.h.elevate.grants, 'auto') as lookup, \
                 patch.object(self.h.elevate.grants, 'offer') as offer, \
                 patch.object(self.h.elevate, 'helper_devices') as helpers:

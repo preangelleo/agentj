@@ -105,6 +105,7 @@ def record(host, s, sid: str, src: dict, blobs: list) -> tuple[compose.Send, dic
     """Start writing the message's page and receipt; memory knows both at once, in arrival order → (send, page, writes)."""
     page = host.hist.add(src, "", "open", {"queued": True})
     send = compose.Send(s.device, sid, page["id"], blobs=blobs, by=s.name or s.device)
+    send.stops = host.__dict__.get("_stops", 0)
     host.sends.add(send)
     writes = [asyncio.ensure_future(host.hist.durable())]
     if (rc := getattr(host, "receipts", None)) is not None:
@@ -136,6 +137,18 @@ async def recorded(host, send, page, writes: list) -> bool:
 
 
 # ------------------------------------------------------------ prepare
+def taken_back(host, send) -> bool:
+    """「全停」 was pressed after this message was recorded; lifting it does not bring back what was said before it."""
+    return send.stops != host.__dict__.get("_stops", 0)
+
+
+def unread(host, device: str, turn) -> bool:
+    """That message never reaches the Agent (stopped, taken back or failed first): the same words again are no re-send."""
+    send = next((x for x in host.sends.items.values() if x.device == device and x.turn == turn), None)
+    return send is not None and (send.state in ("cancelled", "failed") or send.state == "pending" and hasattr(send, "stops")
+                                 and taken_back(host, send))
+
+
 def undelivered(host, send, page) -> None:
     """Confirmed, but it could not go on: its page says it did not reach the Agent, and it can be sent again."""
     if send.state not in ("pending", "failed"):
@@ -149,6 +162,8 @@ def undelivered(host, send, page) -> None:
         rc.mark(send.device, send.sid, "done")
     if host.hist.get(page["id"]) is page and page["end"] == "open":
         host.hist_update(page["id"], text=humane.of(host, "say.restart_lost"), end="failed", card={})
+    if (pend := getattr(host, "pend", None)) is not None:
+        pend.unheard(send.device, send.sid, send.turn)      # §10.2c: what it answered waits again
     host._post(host._send_device, send.device, {"t": "say_state", "sid": send.sid, "s": "failed"})
 
 
@@ -164,7 +179,8 @@ async def prepare(host, s, send, page, answered: asyncio.Task, accept, clock: Cl
             if send.state != "pending":                     # taken back meanwhile
                 return
             paired = getattr(send, "paired", None)
-            if (paired is not None and not host.st.is_allowed(paired)) or host.stopped() or await accept() is None:
+            if (paired is not None and not host.st.is_allowed(paired)) or host.stopped() or taken_back(host, send) \
+                    or await accept() is None:
                 undelivered(host, send, page)               # e.g. its phone was removed, or 「全停」, while the disk was busy
                 return
         except Exception as e:  # noqa: BLE001 — the phone was told ok: the page must say what became of it

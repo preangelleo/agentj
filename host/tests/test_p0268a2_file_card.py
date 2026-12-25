@@ -14,7 +14,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-HUMAN = '未能核实这次调用。请在已配对的遥控器上重新连接此对话，保留当前上下文。'
+HUMAN = '没有读到这次调用的记录，命令没有执行。请原样再运行一次。'
 
 HARNESS = r'''
 import json,sys,socket,subprocess,pathlib,time
@@ -134,8 +134,7 @@ class RestartedServeOldSharedSession(unittest.IsolatedAsyncioTestCase):
             self.native.phone_turn = True
             self.native.pending_text = 'show the file'
             self.native.pending_source = self.native.native_source = provenance.phone()
-            # Only a delivered owner message carries the host attestation; without it no owner turn exists to wait for
-            # (shared.observe_phone_delivery waits NATIVE_FLUSH_WAIT only for a minted, not-yet-flushed record).
+            # Only a delivered owner message carries the host attestation; without it no owner turn exists to wait for.
             self.native._pending_envelope = text if prompt else None
             self.native.native_request = att if prompt else None
             self.host.peers.xfer.begin_execution(self.send)

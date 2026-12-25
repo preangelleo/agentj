@@ -107,8 +107,6 @@ class Channel:
         else:
             q = "?" + urllib.parse.urlencode({"after": after, "wait": wait})
             result = bearer_call("GET", self.base + path + q, self.install_id, None, timeout=wait + 15)
-        from . import approval_material
-        approval_material.observed_response(thread, *result)
         return result
 
 

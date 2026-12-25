@@ -307,20 +307,24 @@ test('release-heal.js: a page that did not start tries again after 1 s, 3 s and 
 
 test('release-start.js: the module starts only after every module passed; a browser that cannot check goes to the old page, once', () => {
   const code = now.all.get('js/release-start.js').toString(), D = `/r/${N}/`;
-  const page = ({ supports = true, search = '', cookies = true, known = false, had = '', list = true, names = ['js/a.js', 'version.js', 'app.js'] } = {}) => {
+  const page = ({ supports = true, search = '', cookies = true, known = false, had = '', list = true, names = ['js/a.js', 'version.js', 'app.js'], ua = 'UA' } = {}) => {
     const p = { on: {}, added: [], reloads: 0, went: [], store: new Map(known ? [['aj.releaseCheck', 'UA']] : []), clock: clock(0), jar: had };
     const Link = () => ({ relList: { supports: () => supports, contains: () => supports } });
     p.links = names.map((n) => ({ rel: 'modulepreload', integrity: 'sha256-' + n, href: D + n, entry: n === 'app.js' })); const style = { rel: 'stylesheet', integrity: 'sha256-s', href: D + 'app.css' }; p.style = style;
     const document = { currentScript: { src: D + 'js/release-start.js', integrity: 'sha256-me' }, addEventListener: (k, f) => { (p.on[k] ||= []).push(f); }, createElement: Link, getElementById: (id) => { assert.equal(id, 'aj-modules'); return list && { content: {} }; }, querySelector: () => p.links.find((l) => l.entry), querySelectorAll: () => [style, ...p.links, ...p.added], head: { appendChild: (n) => p.added.push(n) },
       get cookie() { return p.jar; }, set cookie(v) { assert.match(v, /^__Host-aj_plain=1; Path=\/; Max-Age=604800; SameSite=Strict; Secure$/); if (cookies) p.jar = v.split(';')[0]; } };
     const window = { addEventListener: (k, f) => { (p.on['w' + k] ||= []).push(f); } };
-    vm.runInNewContext(code, { window, document, navigator: { userAgent: 'UA' }, performance: {}, setTimeout: p.clock.setTimeout, localStorage: { getItem: (k) => p.store.get(k) ?? null, setItem: (k, v) => p.store.set(k, v) }, location: { protocol: 'https:', pathname: '/', search, hash: '#p=keep', reload: () => p.reloads++, replace: (u) => p.went.push(u) } });
+    vm.runInNewContext(code, { window, document, navigator: { userAgent: ua }, performance: {}, setTimeout: p.clock.setTimeout, localStorage: { getItem: (k) => p.store.get(k) ?? null, setItem: (k, v) => p.store.set(k, v) }, location: { protocol: 'https:', pathname: '/', search, hash: '#p=keep', reload: () => p.reloads++, replace: (u) => p.went.push(u) } });
     p.fire = (k, target) => { for (const f of p.on[k] || []) f({ target }); }; p.state = window.__ajRelease; p.entry = () => p.added.find((n) => n.type === 'module'); p.probe = (q) => p.added.find((n) => n.href?.endsWith(q)); return p;
   };
   let p = page(); assert.equal(p.probe('?wrong').integrity, 'sha256-' + 'A'.repeat(43) + '='); assert.equal(p.probe('?right').integrity, 'sha256-me');
   p.fire('DOMContentLoaded'); for (const l of p.links) p.fire('load', l); assert.equal(p.entry(), undefined, 'the browser has not shown yet that it refuses');
   p.probe('?wrong').onerror(); assert.equal(p.entry(), undefined, 'refused, but maybe nothing arrives at all'); p.probe('?right').onload();
   assert.equal(p.entry().integrity, 'sha256-app.js'); assert.equal(p.entry().src, D + 'app.js'); assert.equal(p.store.get('aj.releaseCheck'), 'UA'); assert.equal(p.state.ran, false); p.entry().onload(); assert.equal(p.state.ran, true);
+  // Chromium from the tested version on refuses for certain: nothing is asked that leaves a red line; that the file arrives is still seen
+  const chrome = (v) => `Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${v}.0.0.0 Mobile Safari/537.36`;
+  for (const v of [152, 160, 1000]) { p = page({ ua: chrome(v) }); assert.equal(p.probe('?wrong'), undefined, String(v)); p.fire('DOMContentLoaded'); for (const l of p.links) p.fire('load', l); assert.equal(p.entry(), undefined); p.probe('?right').onload(); assert.ok(p.entry()); assert.equal(p.store.get('aj.releaseCheck'), chrome(v)); }
+  for (const ua of [chrome(151), chrome(15), chrome(99), 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/153.0.0.0 Mobile/15E148 Safari/604.1']) { p = page({ ua }); assert.ok(p.probe('?wrong'), ua); }
   p = page({ known: true }); assert.equal(p.added.length, 0, 'asked once per browser version'); p.fire('DOMContentLoaded'); p.fire('load', p.links[2]); p.fire('load', p.links[0]); assert.equal(p.entry(), undefined); p.fire('load', p.links[1]); assert.ok(p.entry());
   p.fire('error', { integrity: 'sha256-x', href: 'late.css' }); assert.equal(p.state.failed, '', 'what a feature adds later does not reload the page');
   for (const n of [0, 1, 2]) { p = page({ known: true }); let told = 0; p.fire('error', p.links[n]); p.state.onfail = () => told++; p.fire('DOMContentLoaded'); for (const l of p.links) p.fire('load', l); assert.equal(p.entry(), undefined, 'one refused module, no start'); assert.equal(p.state.failed, p.links[n].href); }

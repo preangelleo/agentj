@@ -169,11 +169,11 @@ async def handle(host, req: dict, emit=None, *, _device_task=None, **run_kw) -> 
     flight = host.__dict__.setdefault("_plaza_installing", set())
     todo = [n for n in names if n not in flight]
     if early is None and not todo:
-        early = "busy"                                  # #437: this package is already installing / queued
+        early = "busy"                                 # #437: this package is already installing / queued
     if early is None and len(flight) + len(todo) > QUEUE_MAX:
         early = "queue_full"
     if early == "application_ingress_unverified" and _device_task is None and not terminal:
-        early = _ingress_refused(host)
+        application_ingress.refused(host, "plaza_install")
     if early:
         return _refuse(host, first, early, market)
     from .action_policy import display_normalizer
@@ -443,21 +443,6 @@ async def verify(host, req: dict) -> dict:
     if rc == 0 and row is None:
         _notice(host, _say(host, "verified" if ran else "not_run", name=name))
     return {"ok": rc == 0, "rc": rc, "out": buf.getvalue()[-MAX_OUT:]}
-
-
-def _ingress_refused(host) -> str:
-    """Taint clause: own words + one fixed owner notice per Send (the caller may be the sub-task). Grants nothing."""
-    from . import application_ingress, provenance
-    send = getattr(host.agent, "cur_send", None)
-    if application_ingress.tainted(host) and send is not None and provenance.owner_intent(send.source, send):
-        host.__dict__["_renew_own_claude"] = getattr(host.agent, "proc", None)   # jinghai-1216 ②: "ask again" renews own Claude
-    if application_ingress.refused(host, "plaza_install") != "anchor_tainted_background":
-        return "application_ingress_unverified"
-    src = provenance.normalize(getattr(send, "source", None))
-    if send is not None and src.get("kind") == "phone" and provenance.is_owner(src) and host.__dict__.get("_ingress_told") is not send:
-        host._ingress_told = send
-        _notice(host, _say(host, "ingress_background_running"))
-    return "ingress_background_running"
 
 
 def _notice(host, line: str) -> int | None:

@@ -1,8 +1,9 @@
-"""The source of a card is shown, never judged (vr-cloud-pickup-source-1224; the 0313-open refusal of external material,
-CONSTITUTION #537, was retired 2026-12-21).
+"""0313-open, reversed by vr-cloud-owner-false-reject-1224: reading outside material does not take the owner's approval away.
 
-A UV card opens only with this request's own signature and fingerprint, whatever its source: external material, the
-verified owner or a heartbeat. The recorded source stays as it was; approving never turns it into the owner's.
+0313-open refused a valid Face ID allow when the card's source had read support material (the old CONSTITUTION #537). The
+2026-12-21 rule replaced it: Agent J only guards the connection and the fingerprint inside its own commands, and that
+fingerprint is bound to the program, not to content or source. So a UV card asked after reading support material names the
+owner's message and the owner's fingerprint resolves it; without the fingerprint nothing happens.
 Real Host.ask → list_approval → signed phone answer (test_p541_material fixture); fake HOME only.
 """
 import _hermetic  # noqa: F401,I001
@@ -20,14 +21,6 @@ from agentj import approval_offlist, approval_review as review, provenance  # no
 # vehicle is one of Agent J's own UV commands (uv_list.COMMANDS).
 UV_TOOL, FINGERPRINT = 'agentj api manage', {'summary': 'synthetic contract change'}
 HEARTBEAT = approval_offlist._make('host_heartbeat', None, 'host')
-MARKERS = ('material_unknown', 'material_ref', 'trigger_record', 'external_message_id', 'authorization_origin')
-
-
-def material(source):
-    """The external-material markers, spelled out here so the non-refusal cases do not need the fix to run."""
-    return source.get('role') in ('unknown_external', 'external_advice') or any(source.get(k) for k in MARKERS)
-
-
 SANDBOX = {'reason': 'synthetic: the sandbox blocked a write outside the project'}   # agent.py's ordinary card
 
 
@@ -37,7 +30,7 @@ class UVLaunder(unittest.IsolatedAsyncioTestCase):
                                             p541.Material.cli_read, p541.Material.after)
 
     async def material_child(self):
-        """A sub-agent chain that has read support material (envelope role external_advice + material_ref)."""
+        """A sub-agent chain that has read support material."""
         output = await self.read()
         await self.after(output)
         await self.hook('PreToolUse', tool_name='Agent', tool_input={'subagent_type': 'worker'})
@@ -54,25 +47,23 @@ class UVLaunder(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(task.done(), 'a card is shown and waits for the phone')
         return task, next(iter(self.host.asks.values()))
 
-    async def allow(self, ask):
+    async def allow(self, ask, fingerprint=True):
         refused = len([m for _, m in self.sent if m.get('t') == 'answer_refused'])
-        await self.host._app(self.session, self.phone.answer(self.host._ask_msg(ask, self.session), True))
+        answer = self.phone.answer(self.host._ask_msg(ask, self.session), True)
+        if not fingerprint:
+            answer.pop('fa')
+        await self.host._app(self.session, answer)
         return [m for _, m in self.sent if m.get('t') == 'answer_refused'][refused:]
 
-    async def test_uv_card_from_external_material_needs_and_accepts_the_owner_face_id(self):
+    async def test_uv_card_after_reading_outside_material_takes_the_owners_fingerprint(self):
         task, ask = await self.card(await self.material_child())
         source = ask.envelope['source']
         self.assertTrue(ask.require_passkey)
-        self.assertEqual((source['channel'], source['role']), ('support', 'external_advice'))
-        self.assertTrue(material(source))
-        bare = self.phone.answer(self.host._ask_msg(ask, self.session), True)
-        bare.pop('fa')
-        await self.host._app(self.session, bare)
-        self.assertFalse(ask.fut.done(), 'a signature without the fingerprint opens nothing')
+        self.assertEqual((source['channel'], source['verified'], source['suspicious']), ('phone', True, False))
+        self.assertEqual([m['id'] for m in await self.allow(ask, fingerprint=False)], [ask.rid])
+        self.assertFalse(ask.fut.done(), 'no fingerprint, no approval')
         self.assertEqual(await self.allow(ask), [])
         self.assertEqual(ask.fut.result()[:2], ('allow', self.phone.did))
-        self.assertTrue(material(ask.envelope['source']), 'the recorded source does not change')
-        self.assertFalse(ask.envelope['source']['verified'])
         self.assertEqual((await task)['behavior'], 'allow')
 
     async def test_same_uv_card_from_the_verified_owner_resolves(self):
@@ -80,13 +71,12 @@ class UVLaunder(unittest.IsolatedAsyncioTestCase):
         source = ask.envelope['source']
         self.assertTrue(ask.require_passkey)
         self.assertEqual((source['channel'], source['verified'], source['suspicious']), ('phone', True, False))
-        self.assertFalse(material(source))
         self.assertEqual(await self.allow(ask), [])
         self.assertTrue(ask.fut.done())
         self.assertEqual(ask.fut.result()[:2], ('allow', self.phone.did))
         self.assertEqual((await task)['behavior'], 'allow')
 
-    async def test_heartbeat_uv_card_suspicious_without_material_stays_approvable(self):
+    async def test_heartbeat_uv_card_stays_approvable(self):
         turn = self.host.hist_add({'k': 'heartbeat', 'name': 'Agent J', 'text': '定时巡检'}, '', 'done')
         origin = review.remember(self.host, turn, provenance.system())
         with mock.patch.object(approval_offlist, 'source', return_value=HEARTBEAT):
@@ -94,28 +84,18 @@ class UVLaunder(unittest.IsolatedAsyncioTestCase):
         source = ask.envelope['source']
         self.assertTrue(ask.require_passkey)
         self.assertEqual((source['verified'], source['suspicious']), (False, True))
-        self.assertFalse(material(source))
         self.assertEqual(await self.allow(ask), [])
         self.assertEqual(ask.fut.result()[:2], ('allow', self.phone.did))
         self.assertEqual((await task)['behavior'], 'allow')
 
-    async def test_ordinary_card_from_external_material_keeps_adr_uv_list(self):
+    async def test_ordinary_card_after_reading_outside_material_keeps_adr_uv_list(self):
         task, ask = await self.card(await self.material_child(), tool='SandboxOnce', inp=SANDBOX, batch=False)
-        source = ask.envelope['source']
         self.assertFalse(ask.require_passkey)
         self.assertTrue(getattr(ask, 'list_model', False))
-        self.assertTrue(material(source))
-        self.assertEqual(await self.allow(ask), [])           # ADR-uv-list: the source is shown, not refused
+        self.assertEqual(await self.allow(ask), [])
         self.assertTrue(ask.fut.done())
         self.assertEqual(ask.fut.result()[0], 'allow')
         await task
-
-
-class Predicate(unittest.TestCase):
-    def test_no_source_predicate_is_left(self):
-        from agentj import approval_special
-        for name in ('external_material', 'pickup_source_allowed'):
-            self.assertFalse(hasattr(approval_special, name), name)
 
 
 if __name__ == '__main__':

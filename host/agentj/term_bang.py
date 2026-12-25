@@ -304,7 +304,7 @@ class BangDesk:
     # ------------------------------------------------------------ H2
     def untrusted(self, pid) -> bool:
         from . import provenance
-        if provenance.untrusted_turn(getattr(self.h, "agent", None)):
+        if not provenance.owner_present(getattr(self.h, "agent", None)):
             return True
         procs = set()
         with contextlib.suppress(Exception):

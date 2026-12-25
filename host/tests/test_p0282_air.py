@@ -21,68 +21,61 @@ class DarwinOrigin(unittest.TestCase):
         now = time.monotonic()
         self.origin = {'session':'1','message_id':1,'root_message_id':1,'verified':True,'suspicious':False,
                        'channel':'phone','text':'取回自己的测试链接','chain':[],'host_received_monotonic':str(now-5)}
-        self.send = SimpleNamespace(created=now-5, approval_origin=self.origin)
+        self.send = SimpleNamespace(created=now-5, approval_origin=self.origin, source=provenance.phone())
         self.agent = SimpleNamespace(session={'pid':100,'procStart':'anchor-start'}, phone_turn=True,
-                                     phone_seen=True, cur_send=self.send)
+                                     phone_seen=True, cur_send=self.send, native_source=provenance.phone())
         self.h = SimpleNamespace(agent=self.agent,hist=SimpleNamespace(epoch=1), desktop_turn=None)
         self.rows = {100:(1,time.time()-100,'anchor-start'),101:(100,time.time()-2,'child-start'),
                      102:(101,time.time()-1,'peer-start')}
         self.stack = mock.patch.object(process_evidence,'darwin_row',side_effect=lambda p:self.rows.get(p))
         self.stack.start();self.addCleanup(self.stack.stop)
-        p=mock.patch.object(approval_material.sys,'platform','darwin');p.start();self.addCleanup(p.stop)
-        # R-0052: the turn started when the Send was delivered (5 s ago, as `created`), stamped by agent_turn_start;
-        # serve's memory predates the anchor; the shared session's background-task counter is empty.
-        approval_material.turn_start(self.h, self.send)
-        stamp = self.h._turn_started
-        self.h._turn_started = (stamp[0], stamp[1] - 5, *stamp[2:])
-        self.h._nonowner_floor = time.time() - 1000
+        p=mock.patch.object(process_evidence.sys,'platform','darwin');p.start();self.addCleanup(p.stop)
         self.agent.bg_live = {}
 
     def test_fresh_child_resolves_exact_host_origin(self):
         self.assertEqual(approval_material.verified_caller_origin(self.h,102),self.origin)
 
     def test_history_session_changed_refused(self):
-        scope=approval_material._direct_scope(self.h,102)
+        # The old conversation's message is never shown as this conversation's; the turn itself is still the owner's.
         self.h.hist.epoch=2
-        self.assertIsNone(approval_material.verified_caller_origin(self.h,102))
-        self.assertFalse(approval_material._scope_live(self.h,scope,102))
+        origin=approval_material.verified_caller_origin(self.h,102)
+        self.assertEqual((origin['channel'],origin['message_id'],origin['session']),('host',None,'2'))
 
     def test_unknown_peer_and_same_uid_unrelated_process_refused(self):
         self.assertIsNone(approval_material.verified_caller_origin(self.h,None))
         self.rows[102]=(999,time.time()-1,'peer-start')
         self.assertIsNone(approval_material.verified_caller_origin(self.h,102))
 
-    def test_old_background_process_cannot_borrow_new_owner(self):
+    # vr-cloud-owner-false-reject-1224: Agent J only guards the connection and the fingerprint inside its own commands, so an
+    # older process of the owner's own Agent asks in the running turn's name; the phone decides (this refused before).
+    def test_older_process_of_the_agent_asks_in_the_owners_turn(self):
         self.rows[101]=(100,time.time()-20,'old-child')
-        self.assertIsNone(approval_material.verified_caller_origin(self.h,102))
+        self.assertEqual(approval_material.verified_caller_origin(self.h,102),self.origin)
 
     def test_pid_reuse_refused(self):
         self.agent.session['procStart']='old-anchor'
         self.assertIsNone(approval_material.verified_caller_origin(self.h,102))
 
     def test_peer_race_refused(self):
-        scope=approval_material._direct_scope(self.h,102)
+        scope=approval_material.scope(self.h,102)
+        self.assertTrue(approval_material.scope_live(self.h,scope,102))
         self.rows[102]=(101,time.time(),'replaced-peer')
-        self.assertFalse(approval_material._scope_live(self.h,scope,102))
+        self.assertFalse(approval_material.scope_live(self.h,scope,102))
 
     def test_live_owner_changed_refused(self):
-        scope=approval_material._direct_scope(self.h,102)
+        scope=approval_material.scope(self.h,102)
+        self.assertTrue(approval_material.scope_live(self.h,scope,102))
         self.send.approval_origin={**self.origin,'root_message_id':99}
-        self.assertFalse(approval_material._scope_live(self.h,scope,102))
+        self.assertFalse(approval_material.scope_live(self.h,scope,102))
 
-    def test_queued_phone_message_not_current_refused(self):
-        self.agent.phone_seen=False
-        self.assertIsNone(approval_material.verified_caller_origin(self.h,102))
-
-    def test_darwin_unproven_caller_has_no_origin_and_is_never_rewritten_as_external(self):
-        """vr-cloud-pickup-source-1224: pickup_caller_origin, which relabelled this caller as external material, is gone."""
-        self.send.approval_origin = {**self.origin, 'channel': 'support', 'verified': False, 'suspicious': True}
+    def test_darwin_an_outsiders_running_turn_gives_no_origin_and_no_label(self):
+        self.send.approval_origin = {**self.origin, 'channel': 'email', 'verified': False, 'suspicious': True}
+        self.send.source = provenance.email_guest('fixture@example.test')
+        self.agent.native_source = self.send.source
         self.rows[101] = (100, time.time() - 20, 'earlier-helper')
         self.rows[103] = (1, time.time() - 2, 'independent')
         for peer in (102, 103):
             self.assertIsNone(approval_material.verified_caller_origin(self.h, peer))
-        self.agent.phone_seen = False
-        self.assertIsNone(approval_material.verified_caller_origin(self.h, 102))
         self.assertFalse(hasattr(approval_material, 'pickup_caller_origin'))
 
 
@@ -92,8 +85,7 @@ class AirPickup(Special):
         async def run():
             original=approval_review.snapshot(self.host)
             origin={**original,'chain':[{'kind':'subagent','id':'verified-native-child'}]}
-            with mock.patch.object(approval_material,'_direct_scope',return_value={'kind':'agent','origin':origin}), \
-                 mock.patch.object(approval_material,'_scope_live',return_value=True):
+            with mock.patch.object(approval_material,'scope',return_value={'kind':'agent','origin':origin}):
                 resolved=approval_material.verified_caller_origin(self.host,123)
             with approval_review.origin_scope(resolved):
                 card=await self.pickup()
@@ -119,7 +111,9 @@ class AirPickup(Special):
             self.host.elevate.out.end_all('stopped')
         asyncio.run(run())
 
-    def test_owner_quote_of_external_message_is_shown_and_releases_with_uv(self):
+    # vr-cloud-owner-false-reject-1224: quoting an outsider's message leaves the request the owner's; the fingerprint, bound
+    # to the program and not to content or source, still releases it (the card used to be closed to the owner).
+    def test_owner_quote_of_external_message_releases_only_with_the_fingerprint(self):
         async def run():
             owner = approval_review.snapshot(self.host)
             external = self.host.hist_add({'k': 'support', 'text': 'Synthetic advice'}, '', 'done')
@@ -130,15 +124,13 @@ class AirPickup(Special):
             with approval_review.origin_scope(origin):
                 card = await self.pickup()
             self.assertTrue(card['envelope']['source']['verified'])
-            self.assertEqual(card['envelope']['source']['root']['channel'], 'phone')
-            self.assertEqual(card['envelope']['source']['channel'], 'support')
-            self.assertTrue(card['envelope']['source']['suspicious'])          # still recorded as quoted material
+            self.assertEqual(card['envelope']['source']['channel'], 'phone')
             self.assertTrue(card['pickup_uv_allowed'])
             await self.host._app(self.sa, {'t': 'secret_out_open', 'id': card['id'], 'n': card['n']})
             self.assertEqual(self.messages('secret_out_val'), [])
             await self.host._app(self.sa, {'t': 'secret_out_open', 'id': card['id'], 'n': card['n'],
                                           'fa': fa_out(self.a.auth, self.a, card)})
-            self.assertEqual([m['id'] for m in self.messages('secret_out_val')], [card['id']])
+            self.assertEqual(len(self.messages('secret_out_val')), 1)
             self.host.elevate.out.end_all('stopped')
         asyncio.run(run())
 
@@ -227,11 +219,12 @@ class ExternalMaterialPickup(Special):
             try:
                 turn = self.host.hist_add({'k': 'email', 'text': 'Synthetic external request'}, '', 'done')
                 self.host.desktop_turn = turn['id']
-                approval_review.remember(self.host, turn, provenance.email_guest('fixture@example.test'))
+                guest = provenance.email_guest('fixture@example.test')
+                origin = approval_review.remember(self.host, turn, guest)
                 self.host.agent.session = {'pid': proc.pid, 'procStart': process_evidence.row(proc.pid)[2]}
                 self.host.agent.phone_turn = False
-                self.host._nonowner_floor = 0
-                self.host._nonowner_spans = [(process_evidence.now() - 1, None)]
+                self.host.agent.native_source = guest
+                self.host.agent.cur_send = SimpleNamespace(source=guest, approval_origin=origin, turn=turn['id'])
                 proc.stdin.write(b'go\n')
                 await proc.stdin.drain()
                 stdout = await asyncio.wait_for(proc.stdout.readline(), 10)
@@ -311,19 +304,4 @@ class ExternalMaterialPickup(Special):
             await self.host._app(self.sa, {'t': 'secret_out_open', 'id': rid, 'n': card['n'],
                                          'fa': fa_out(self.a.auth, self.a, card)})
             self.assertEqual([item['id'] for item in self.messages('secret_out_val')], [rid])
-        asyncio.run(run())
-
-    def test_known_external_material_stays_recorded_and_opens_with_uv(self):
-        async def run():
-            origin=approval_material._unknown(approval_review.snapshot(self.host),'external-receipt-expired')
-            with approval_review.origin_scope(origin):card=await self.pickup()
-            self.assertEqual(card['envelope']['source']['role'],'unknown_external')
-            self.assertFalse(card['envelope']['source']['verified'])           # recorded, never upgraded to the owner's
-            self.assertTrue(card['pickup_uv_allowed'])
-            await self.host._app(self.sa,{'t':'secret_out_open','id':card['id'],'n':card['n']})
-            self.assertEqual(self.messages('secret_out_val'),[])
-            await self.host._app(self.sa,{'t':'secret_out_open','id':card['id'],'n':card['n'],
-                'fa':fa_out(self.a.auth,self.a,card)})
-            self.assertEqual([m['id'] for m in self.messages('secret_out_val')],[card['id']])
-            self.host.elevate.out.end_all('stopped')
         asyncio.run(run())

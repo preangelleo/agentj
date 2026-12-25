@@ -108,7 +108,6 @@ class Policy(unittest.TestCase):
                 host.agent = agent
                 host.busy.set_context('kimi', harness='kimi', cwd=tmp, pid=proc.pid)
                 self.assertIsNone(approval_material.verified_caller_origin(host, child))
-                self.assertIsNone(approval_material.secret_request_origin(host, child))
             finally:
                 proc.kill()
                 proc.wait()

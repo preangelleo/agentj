@@ -60,7 +60,6 @@ def owner_phone_turn(host, s):
     send.approval_origin = origin
     host.cur_turn = turn["id"]
     host.agent.cur_send = send
-    approval_material.turn_start(host, send)
     return patch.object(approval_material, "verified_phone_chat", return_value=(host.agent, origin))
 
 

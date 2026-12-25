@@ -23,6 +23,7 @@ import os
 import re
 import time
 
+from . import diskq
 
 _LOG = logging.getLogger(__name__)
 _WARNED_PRICE_MODELS: set[str] = set()
@@ -278,17 +279,21 @@ def _dir(st):
     return st.root / "usage"
 
 
-def record(st, kind: str, use: dict, **extra) -> None:
-    """Append one line (`kind` turn | task). Never raises — a full disk must not stop serve."""
+def record(st, kind: str, use: dict, **extra):
+    """Append one line (`kind` turn | task). Never raises — a full disk must not stop serve. → the future of the write."""
+    row = {"ts": int(time.time() * 1000), "k": kind, **{k: v for k, v in use.items()},
+           **{k: (v[:80] if isinstance(v, str) else v) for k, v in extra.items() if v is not None}}
+    day = time.strftime("%Y-%m-%d")
+    return diskq.later("usage:" + str(st.root), lambda: _append(st, row, day))       # every turn, on serve's loop
+
+
+def _append(st, row: dict, day: str) -> None:
     try:
         d = _dir(st)
         d.mkdir(mode=0o700, exist_ok=True)
-        day = time.strftime("%Y-%m-%d")
         p = d / f"{day}.jsonl"
         if p.exists() and p.stat().st_size > MAX_DAY:
             return
-        row = {"ts": int(time.time() * 1000), "k": kind, **{k: v for k, v in use.items()},
-               **{k: (v[:80] if isinstance(v, str) else v) for k, v in extra.items() if v is not None}}
         fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(fd, "a") as f:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")

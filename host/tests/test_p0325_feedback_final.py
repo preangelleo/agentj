@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import Mock, patch
 
-from agentj import privacy, privacy_host, application_ingress
+from agentj import privacy, privacy_host, application_ingress  # noqa: F401 — patched by name below
 
 
 class PrivacyHostFinal(unittest.IsolatedAsyncioTestCase):
@@ -38,11 +38,10 @@ class PrivacyHostFinal(unittest.IsolatedAsyncioTestCase):
 
 
 class OwnerIngress(unittest.TestCase):
-    def test_background_owner_tree_never_becomes_feedback_origin(self):
+    def test_unproven_caller_never_becomes_feedback_origin(self):
         host = NS(agent=NS(), st=NS(), stopped=lambda: False)
         with patch('agentj.approval_material.verified_caller_origin', return_value=None), \
-             patch('agentj.application_ingress._process', return_value=True), \
-             patch('agentj.application_ingress._owner_tree', return_value=True):
+             patch('agentj.application_ingress._process', return_value=True):
             self.assertIsNone(privacy_host._origin(host, 42))
 
 

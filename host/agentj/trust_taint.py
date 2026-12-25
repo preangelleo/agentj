@@ -13,7 +13,7 @@ from __future__ import annotations
 _ATTR = "_agentj_external_taint"
 KINDS = frozenset({"web", "mcp", "mail", "friend", "webhook", "channel", "external", "todo"})
 
-# Programs whose output is remote content (approval_material._external's list, plus other clients and remote shells).
+# Programs whose output is remote content: web clients and remote shells.
 _NET_READERS = frozenset({"curl", "wget", "http", "https", "xh", "xhs", "httpie", "lynx", "w3m", "links", "elinks", "aria2c",
                           "gh", "glab", "ssh", "mosh", "scp", "sftp", "rsync", "rclone", "nc", "ncat", "netcat", "socat",
                           "telnet", "yt-dlp", "youtube-dl"})

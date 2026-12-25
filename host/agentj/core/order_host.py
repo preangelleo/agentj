@@ -9,7 +9,7 @@ import os
 import re
 import time
 
-from .. import provenance
+from .. import owner_lineage, provenance
 from ..state_present import _present
 from . import dispatcher, enabled, orders, process_evidence
 
@@ -29,7 +29,9 @@ def authority(host, peer=None, internal=None):
         raise orders.OrderError('stopped_or_off')
     source = provenance.turn_source(ag)
     unattended = provenance.unattended_turn(ag)
-    owner = provenance.is_owner(source) and not provenance.untrusted_turn(ag) and not provenance.delegated_turn(ag)
+    from ..owner_grant import owner_grant_source
+    owner = (provenance.is_owner(source) and not provenance.untrusted_turn(ag) and not provenance.delegated_turn(ag)
+             or provenance.same_owner_turn(ag) and not owner_grant_source(ag))
     dispatch = getattr(host, '_dispatch_turn', None)
     foreign = getattr(host, '_foreign_seen', None)
     background = (unattended in ('system', 'same_host') and callable(dispatch) and dispatch()
@@ -84,18 +86,16 @@ def order_available(o, root):
 
 
 def turn_bound(host, peer=None, internal=None) -> bool:
-    """security 0310 H1-o/H1-o2: the caller belongs to the owner's CURRENT turn — the in-process core dispatch tool, or a
-    peer whose every hop was born after this turn began (approval_material._direct_scope kind agent / desktop; a hop
-    born earlier gives `unknown_agent`, a launch unit `unit` — neither counts). Never raises: cannot prove → False."""
+    """The caller belongs to the owner's CURRENT turn: the in-process core dispatch tool, or a process of the live Agent
+    while that turn runs (approval_material.scope; a launch unit does not count). Never raises: cannot prove → False."""
     if internal is not None and internal is getattr(host, 'agent', None):
         return True
     if peer is None:
         return False
     try:
         from .. import approval_material
-        scope = approval_material._direct_scope(host, peer)
-        return (isinstance(scope, dict) and scope.get('kind') in ('agent', 'desktop')
-                and approval_material._scope_live(host, scope, peer))
+        scope = approval_material.scope(host, peer)
+        return scope is not None and scope['kind'] in ('agent', 'desktop')
     except Exception:  # noqa: BLE001
         return False
 
@@ -169,6 +169,8 @@ async def handle(host, req, *, peer=None, internal=None):
                                   fence=cfg.get('fence', True), danger_extra=cfg.get('danger_extra'))
                 owner_dispatch = parent.get('kind') == 'owner_turn' and turn_bound(host, peer, internal)
                 o.event('origin', parent=parent, source=source, available_root=root, owner_dispatch=owner_dispatch)
+                if pins := owner_lineage.current(host):
+                    o.event('lineage', lineage=pins)      # order_gates.lineage reads it; the owner's own source says enough
                 text = await asyncio.to_thread(dispatcher.launch, o, st_root=host.st.root)
                 return {'result': 'ok', 'id': o.id, 'text': text}
             if not isinstance(args.get('id'), str) or not orders.ID_RE.fullmatch(args['id']):
@@ -189,6 +191,8 @@ async def handle(host, req, *, peer=None, internal=None):
                 return {'result': 'ok', 'text': f'preference appended #{n}'}
             if act == 'resume':
                 o.event('resume_source', source=source)
+                if pins := owner_lineage.current(host):
+                    o.event('lineage', lineage=pins)
             text = await asyncio.to_thread(dispatcher.tool, args, parent=parent, allowed_roots=[root],
                                            st_root=host.st.root)
             host.st.log('core_order', action=act, order=o.id, parent=parent)

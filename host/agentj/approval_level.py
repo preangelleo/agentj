@@ -636,6 +636,6 @@ def autonomous(host) -> bool:
     return (level(host.preferences, host.st) == "harness"
             and not external_request(host)
             and not provenance.owner_grant_required(agent)
-            and (not provenance.untrusted_turn(agent)
+            and (provenance.owner_present(agent)
                  or provenance.unattended_turn(agent) in ("system", "same_host", "scheduled_task")
                  or bool(provenance.owner_channel_turn(agent))))

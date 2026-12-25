@@ -18,6 +18,7 @@ def _ctx(host):
     try:
         from .context_snapshot import current, number, percent
         c = current(host)
+        c = {**c, "max": c.get("window", c.get("max"))}      # the limit the percentage is measured against
         out = {k: c[k] for k in ("used", "max", "pct", "at") if number(c.get(k))}
         if "pct" not in out and percent(c) is not None:
             out["pct"] = round(percent(c), 1)
